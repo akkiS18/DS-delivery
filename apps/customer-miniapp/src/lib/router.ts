@@ -42,6 +42,15 @@ export function parseRoute(hash: string): Route {
   return { name: 'home' };
 }
 
+/**
+ * A t.me link's startapp value -> the first screen. Only `m_<restaurantId>` (that restaurant's menu) is known; anything else -> null (home).
+ * Used for ads and QR codes: the link opens the Mini App straight in one shop.
+ */
+export function routeFromStartParam(p: string | null | undefined): Route | null {
+  const m = /^m_([A-Za-z0-9_-]{1,64})$/.exec(p ?? '');
+  return m && m[1] ? { name: 'menu', id: m[1] } : null;
+}
+
 export function routeToHash(r: Route): string {
   switch (r.name) {
     case 'home': return '#/';

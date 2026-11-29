@@ -4,7 +4,7 @@ import { cartCount, cartReducer, cartTotal, cartView, emptyCart, loadCart, MAX_Q
 import { describeCheckoutError } from '../src/lib/checkoutErrors';
 import { mmss, opensText, som } from '../src/lib/format';
 import { isTerminal, pollIntervalMs, timeline } from '../src/lib/order';
-import { parentOf, parseRoute, routeToHash } from '../src/lib/router';
+import { parentOf, parseRoute, routeFromStartParam, routeToHash } from '../src/lib/router';
 import { checkoutReady, formatPhone, normalizePhone, validateAddress } from '../src/lib/validation';
 
 const add = (s = emptyCart(), id = 'p1', price = 10000, r = 'r1') => cartReducer(s, { type: 'add', restaurantId: r, restaurantName: 'R', product: { id, name: id, priceSom: price } });
@@ -91,6 +91,10 @@ describe('validation', () => {
 });
 
 describe('router', () => {
+  it('maps a t.me startapp value to a menu, nothing else', () => {
+    expect(routeFromStartParam('m_cmwknlqt40035pa07tdfylz9j')).toEqual({ name: 'menu', id: 'cmwknlqt40035pa07tdfylz9j' });
+    for (const bad of [null, undefined, '', 'm_', 'cmwknlqt40035pa07tdfylz9j', 'x_abc', 'm_a/b', 'm_a b', `m_${'a'.repeat(65)}`]) expect(routeFromStartParam(bad)).toBeNull();
+  });
   it('round-trips and rejects junk', () => {
     for (const r of [{ name: 'home' }, { name: 'cart' }, { name: 'checkout' }, { name: 'orders' }, { name: 'profile' }, { name: 'menu', id: 'abc_1' }, { name: 'order', id: 'o-9' }] as const) {
       expect(parseRoute(routeToHash(r))).toEqual(r);

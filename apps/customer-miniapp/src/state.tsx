@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError } from './lib/api';
 import { cartReducer, emptyCart, loadCart, saveCart, type CartAction } from './lib/cart';
-import { parseRoute, routeToHash, type Route } from './lib/router';
+import { parseRoute, routeFromStartParam, routeToHash, type Route } from './lib/router';
+import { startParam } from './lib/telegram';
 import type { AppConfig, CartState, Profile } from './lib/types';
 
 const storage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
@@ -62,8 +63,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
 }
 
 // ---- routing
+let startParamUsed = false;
+
 export function useRoute(): [Route, (r: Route, opts?: { replace?: boolean }) => void] {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
+  // Opened from a t.me/<bot>?startapp=m_<id> link (ad, QR): go straight to that menu, once per launch, only from the home screen.
+  // replace, so back still leads home and a pull-to-refresh keeps the menu.
+  useEffect(() => {
+    if (startParamUsed) return;
+    startParamUsed = true;
+    const first = routeFromStartParam(startParam());
+    if (first && parseRoute(window.location.hash).name === 'home') {
+      window.location.replace(`${window.location.pathname}${window.location.search}${routeToHash(first)}`);
+    }
+  }, []);
   useEffect(() => {
     const on = () => { setRoute(parseRoute(window.location.hash)); window.scrollTo(0, 0); };
     window.addEventListener('hashchange', on);

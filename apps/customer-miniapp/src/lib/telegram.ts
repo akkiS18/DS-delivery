@@ -9,6 +9,8 @@ import { isAndroidApp } from './platform';
  */
 interface TgWebApp {
   initData: string;
+  /** Unsigned copy of initData: used ONLY for start_param (which screen to open), never for who the customer is. */
+  initDataUnsafe?: { start_param?: string };
   colorScheme?: string;
   ready(): void;
   expand(): void;
@@ -45,6 +47,18 @@ export function getInitData(): string {
 }
 
 export const insideTelegram = (): boolean => Boolean(webApp()?.initData);
+
+/**
+ * The `startapp` value of a t.me link (t.me/<bot>?startapp=m_<restaurantId>), used only to pick the first screen.
+ * Telegram puts it in initDataUnsafe.start_param and, for the bot's main Mini App, also in the tgWebAppStartParam URL parameter.
+ */
+export function startParam(): string | null {
+  try {
+    const fromTg = webApp()?.initDataUnsafe?.start_param;
+    if (fromTg) return fromTg;
+    return new URLSearchParams(window.location.search).get('tgWebAppStartParam');
+  } catch { return null; }
+}
 
 /** 'light' or 'dark' as Telegram reports it; undefined outside Telegram (or on a client too old to say). */
 export const telegramColorScheme = (): string | undefined => (insideTelegram() ? webApp()?.colorScheme : undefined);
