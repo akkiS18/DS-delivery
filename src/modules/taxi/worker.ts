@@ -7,7 +7,6 @@ import { needsCancellationAcknowledgement } from './workflow.js';
 import { escalateSilentDispatch } from './recovery.js';
 import { mapLinks } from './map-links.js';
 import { activeLandmarks, landmarkNote } from '../landmarks/service.js';
-import { autoCompleteDeliveries } from './service.js';
 import { supportAdminIds } from '../support/service.js';
 
 const responseSeconds = Number(process.env.TAXI_OPERATOR_RESPONSE_SECONDS ?? 180);
@@ -295,7 +294,7 @@ async function notifyOutcomes(bot: Bot, onlyOrderId?: string, operatorBot: Bot =
 export async function runTaxiDispatchCycle(bot: Bot, onlyOrderId?: string, operatorBot: Bot = bot): Promise<void> {
   await dispatchDue(operatorBot, onlyOrderId);
   await enforceTimeout(operatorBot, onlyOrderId);
-  await autoCompleteDeliveries({ ...(onlyOrderId ? { onlyOrderId } : {}) }); // owner decision 2026-10-31: no "Yetkazildi" within 20 min of "Taksi yuborildi" = delivered (audited as assumed)
+  // No automatic "Yetkazildi" (owner decision 2026-11-29): an order stays READY until the taxi operator presses it.
   await notifyOutcomes(bot, onlyOrderId, operatorBot);
 }
 

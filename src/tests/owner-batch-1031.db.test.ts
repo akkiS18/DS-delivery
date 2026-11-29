@@ -8,12 +8,13 @@ import { quoteCheckout } from '../modules/orders/contract.js';
 import { performOrderAction } from '../modules/restaurant-orders/service.js';
 import { autoConfirmRealOrders } from '../modules/restaurant-orders/auto.js';
 import { customerOrderView, loadCustomerOrder } from '../modules/miniapp/views.js';
-import { autoCompleteDeliveries } from '../modules/taxi/service.js';
+import { completeDelivery } from '../modules/taxi/service.js';
+import { runTaxiDispatchCycle } from '../modules/taxi/worker.js';
 import { loadCashMaxOrderSom, setCashMaxOrderSom, CASH_MAX_KEY } from '../modules/payment/method.js';
 import { setFeeMode, loadFeeConfig } from '../modules/pricing/config.js';
 
-// Owner batch 2026-10-31: walking only where the restaurant allows it, cancellation closes once the restaurant accepted, the taxi's 20-minute
-// auto "delivered", the administrator's cash cap and the separate platform line. ds_delivery_test only; rows are deleted by id in after().
+// Owner batch 2026-10-31: walking only where the restaurant allows it, cancellation closes once the restaurant accepted, only the taxi operator
+// presses "delivered" (the 20-minute auto close was removed 2026-11-29), the administrator's cash cap and the separate platform line. ds_delivery_test only; rows are deleted by id in after().
 delete process.env.GMAIL_AUTO_CONFIRM;
 process.env.MAX_OPEN_UNPAID_ORDERS = '0';
 const ADMIN = String(randomInt(500000000001, 600000000000));
@@ -116,36 +117,30 @@ test('cancellation: open until the restaurant presses "Qabul qildim", closed aft
   assert.deepEqual([v.awaitingRestaurant, v.restaurantAccepted, v.cancel.allowed, v.cancel.kind], [false, true, false, null]);
 });
 
-test('auto "delivered": not before the minutes pass, once after, with the commission once and an audit row that says it was assumed', async () => {
+test('no automatic "delivered": a driver sent hours ago stays READY until the taxi operator presses "Yetkazildi"', async () => {
   const id = await paidOrder();
   assert.equal((await performOrderAction(engine, restaurantId, id, 'MARK_READY', {})).ok, true);
   const d = await db.taxiDispatch.findFirstOrThrow({ where: { orderId: id } });
-  const sent = new Date(Date.now() - 5 * 60_000);
-  await db.taxiDispatch.update({ where: { id: d.id }, data: { status: 'ASSIGNED', dispatchedAt: sent } });
-  assert.deepEqual(await autoCompleteDeliveries({ onlyOrderId: id }), [], '5 minutes is too early');
+  await db.taxiDispatch.update({ where: { id: d.id }, data: { status: 'ASSIGNED', dispatchedAt: new Date(Date.now() - 3 * 60 * 60_000) } });
+  // Any Telegram call made by the cycle just "succeeds"; nothing leaves the test.
+  const telegram = new Proxy({}, { get: () => async () => ({ message_id: 1 }) });
+  const bot = { telegram } as unknown as Parameters<typeof runTaxiDispatchCycle>[0];
+  process.env.TAXI_AUTO_DELIVER_MINUTES = '1'; // the old switch must not bring it back
+  try {
+    await runTaxiDispatchCycle(bot, id, bot);
+    await runTaxiDispatchCycle(bot, id, bot);
+  } finally { delete process.env.TAXI_AUTO_DELIVER_MINUTES; }
   assert.equal((await order(id)).status, 'READY');
-
-  await db.taxiDispatch.update({ where: { id: d.id }, data: { dispatchedAt: new Date(Date.now() - 21 * 60_000) } });
-  const done = await Promise.all([1, 2, 3].map(() => autoCompleteDeliveries({ onlyOrderId: id })));
-  assert.equal(done.flat().length, 1, 'three sweeps together close it once');
-  assert.equal((await order(id)).status, 'COMPLETED');
-  assert.equal(await db.orderEvent.count({ where: { orderId: id, action: 'DELIVERY_AUTO_ASSUMED' } }), 1);
-  assert.equal(await db.orderEvent.count({ where: { orderId: id, action: 'DELIVERY_CONFIRMED' } }), 0, 'never recorded as a human confirmation');
-  assert.equal(await db.commissionEntry.count({ where: { orderId: id } }), 1);
-  assert.deepEqual(await autoCompleteDeliveries({ onlyOrderId: id }), []);
-});
-
-test('auto "delivered" leaves an order with an open refund alone', async () => {
-  const id = await paidOrder();
-  assert.equal((await performOrderAction(engine, restaurantId, id, 'MARK_READY', {})).ok, true);
-  const d = await db.taxiDispatch.findFirstOrThrow({ where: { orderId: id } });
-  const sent = new Date(Date.now() - 60 * 60_000);
-  await db.taxiDispatch.update({ where: { id: d.id }, data: { status: 'ASSIGNED', dispatchedAt: sent } });
-  const pay = await db.payment.findFirstOrThrow({ where: { orderId: id } });
-  await db.refundRequest.create({ data: { orderId: id, paymentId: pay.id, kind: 'CUSTOMER_CANCEL', status: 'REQUESTED', reasonCode: 'POLICY', requestedBy: 'test', requestedByType: 'CUSTOMER', paidAmountTiyin: pay.amountTiyin, orderStatusBefore: 'READY', paymentStatusAtRequest: pay.status } });
-  assert.deepEqual(await autoCompleteDeliveries({ onlyOrderId: id }), []);
-  assert.equal((await order(id)).status, 'READY');
+  assert.equal((await db.taxiDispatch.findUniqueOrThrow({ where: { id: d.id } })).status, 'ASSIGNED');
+  assert.equal(await db.orderEvent.count({ where: { orderId: id, action: { in: ['DELIVERY_AUTO_ASSUMED', 'DELIVERY_CONFIRMED'] } } }), 0);
   assert.equal(await db.commissionEntry.count({ where: { orderId: id } }), 0);
+
+  await assert.rejects(() => completeDelivery({ actorTelegramId: 'SYSTEM:auto-delivery', dispatchId: d.id }), /TAKSI_OPERATOR_RUXSAT_YOQ/);
+  const r = await completeDelivery({ actorTelegramId: operatorTg, dispatchId: d.id });
+  assert.equal(r.changed, true);
+  assert.equal((await order(id)).status, 'COMPLETED');
+  assert.equal(await db.orderEvent.count({ where: { orderId: id, action: 'DELIVERY_CONFIRMED', actorType: 'TAXI_OPERATOR' } }), 1);
+  assert.equal(await db.commissionEntry.count({ where: { orderId: id } }), 1);
 });
 
 test('cash cap: 500 000 by default, the administrator can change it, bad values and strangers are refused, every change is audited', async () => {
