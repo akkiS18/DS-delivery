@@ -12,6 +12,8 @@ interface TgWebApp {
   /** Unsigned copy of initData: used ONLY for start_param (which screen to open), never for who the customer is. */
   initDataUnsafe?: { start_param?: string };
   colorScheme?: string;
+  /** Telegram's client: 'android', 'android_x', 'ios', 'tdesktop', 'macos', 'weba', 'webk'... */
+  platform?: string;
   ready(): void;
   expand(): void;
   close(): void;
@@ -21,6 +23,7 @@ interface TgWebApp {
   BackButton?: { show(): void; hide(): void; onClick(cb: () => void): void; offClick(cb: () => void): void };
   HapticFeedback?: { impactOccurred(style: string): void; notificationOccurred(type: string): void };
   openTelegramLink?(url: string): void;
+  openLink?(url: string, options?: { try_browser?: string }): void;
   onEvent?(name: string, cb: () => void): void;
   offEvent?(name: string, cb: () => void): void;
   showConfirm?(message: string, cb: (ok: boolean) => void): void;
@@ -59,6 +62,8 @@ export function startParam(): string | null {
     return new URLSearchParams(window.location.search).get('tgWebAppStartParam');
   } catch { return null; }
 }
+
+export const telegramPlatform = (): string | undefined => webApp()?.platform;
 
 /** 'light' or 'dark' as Telegram reports it; undefined outside Telegram (or on a client too old to say). */
 export const telegramColorScheme = (): string | undefined => (insideTelegram() ? webApp()?.colorScheme : undefined);
@@ -121,6 +126,14 @@ export function pushBackHandler(fn: () => void): () => void {
 export async function openExternal(url: string): Promise<void> {
   if (!/^https:\/\//i.test(url)) return;
   if (isAndroidApp) { await Browser.open({ url }); return; }
+  window.open(url, '_blank', 'noopener');
+}
+
+/** Leaves the Mini App for the phone's own browser or Play Market app (not Telegram's built-in browser, where the client lets us choose). Call from a tap. */
+export function openOutside(url: string): void {
+  if (!/^https:\/\//i.test(url)) return;
+  const tg = webApp();
+  try { if (tg?.openLink) { tg.openLink(url, { try_browser: 'chrome' }); return; } } catch { /* old clients */ }
   window.open(url, '_blank', 'noopener');
 }
 

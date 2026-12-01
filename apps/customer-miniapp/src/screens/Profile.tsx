@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronRight, House, MapPin, Pencil, UserRound } from 'lucide-react';
+import { ChevronRight, Download, House, MapPin, Pencil, UserRound } from 'lucide-react';
 import { CottonPattern } from '../components/CottonPattern';
 import { LocationPicker } from '../components/LocationPicker';
 import type { Route } from '../lib/router';
@@ -9,6 +9,7 @@ import { api, ApiError } from '../lib/api';
 import { deletionErrorText } from '../lib/accountDeletion';
 import { forgetGuestToken } from '../lib/session';
 import { apiOrigin, isAndroidApp } from '../lib/platform';
+import { openPlayStore, usePlayOffer } from '../lib/playStore';
 import { confirmDialog, openExternal } from '../lib/telegram';
 import type { Address } from '../lib/types';
 import { formatPhone, hasErrors, normalizePhone, validateAddress } from '../lib/validation';
@@ -31,6 +32,7 @@ export function Profile({ go }: { go: (r: Route) => void }) {
   const [mapState, setMapState] = useState<MapState>('loading');
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
+  const play = usePlayOffer();
 
   if (!profile) return <div className="page"><Spinner /></div>;
   const normalized = normalizePhone(phone);
@@ -89,6 +91,16 @@ export function Profile({ go }: { go: (r: Route) => void }) {
         <LanguageSwitch />
       </header>
       <div className="page prof-page">
+      {play.offered && (
+        <section className="setgroup" aria-label={t('Ilova')}>
+          <button type="button" className="setrow phone" onClick={openPlayStore}>
+            <span className="addr-row-ico" aria-hidden><Icon as={Download} size={22} /></span>
+            <span className="setrow-body"><span className="setrow-val">{t('Ilovani Play Marketdan yuklash')}</span><span className="setrow-sub">{t('Telefoningizga o‘rnating va Telegramsiz buyurtma bering')}</span></span>
+            {play.unread && <span className="setrow-dot" aria-hidden>1</span>}
+            <Icon as={ChevronRight} size={20} />
+          </button>
+        </section>
+      )}
       <section className="stack" aria-label={t('Manzillar')}>
         <div className="row between"><h2 className="sec-title">{t('Manzillarim')}</h2><button type="button" className="pill-add" onClick={() => { setForm({ id: null, label: '', addressText: '', lat: null, lng: null }); setTouched(false); }}>{t('+ Qo‘shish')}</button></div>
         {profile.addresses.length === 0 && <Empty icon={<Icon as={MapPin} size={44} />} title={t('Manzil saqlanmagan')} hint={t('Buyurtma paytida ham saqlashingiz mumkin.')} />}

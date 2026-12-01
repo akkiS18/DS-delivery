@@ -573,4 +573,8 @@ export const RU: Record<string, string> = {
   'Restoran telefoni: {phone}': 'Телефон ресторана: {phone}',
   'Kassada to‘lanadigan summa': 'Сумма к оплате на кассе',
   'Taom narxini olib ketayotganda restoran kassasiga to‘laysiz.': 'Стоимость блюд оплатите на кассе ресторана, когда заберёте заказ.',
+  // Play Market offer (Android phones in Telegram, 2026-12-01)
+  'Ilova': 'Приложение',
+  'Ilovani Play Marketdan yuklash': 'Скачать приложение в Play Market',
+  'Telefoningizga o‘rnating va Telegramsiz buyurtma bering': 'Установите на телефон и заказывайте без Telegram',
 };

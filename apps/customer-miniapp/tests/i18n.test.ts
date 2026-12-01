@@ -110,7 +110,7 @@ describe('every text has its translations', () => {
     for (const k of keys.keys()) {
       const c = translate('uz-Cyrl', k);
       if (placeholders(k).join() !== placeholders(c).join() || tags(k).join() !== tags(c).join()) bad.push(`placeholders: ${k}`);
-      const rest = c.replace(/\{\w+\}|<\/?b>/g, '').replace(/\b(?:DS|Delivery|Telegram\w*|QR|SMS)\b/g, '');
+      const rest = c.replace(/\{\w+\}|<\/?b>/g, '').replace(/\b(?:DS|Delivery|Telegram\w*|QR|SMS|Play)\b|\bMarket/g, '');
       if (/[A-Za-z]/.test(rest)) bad.push(`latin left: ${c}`);
     }
     expect(bad).toEqual([]);

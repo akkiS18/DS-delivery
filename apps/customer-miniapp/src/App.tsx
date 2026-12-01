@@ -21,6 +21,7 @@ import { Profile } from './screens/Profile';
 import { Support } from './screens/Support';
 import { SupportNew } from './screens/SupportNew';
 import { Ticket } from './screens/Ticket';
+import { usePlayOffer } from './lib/playStore';
 import { useSupportUnread } from './lib/support';
 import { useRefreshEpoch } from './lib/refresh';
 import { useApp, useRoute } from './state';
@@ -32,6 +33,7 @@ export function App() {
   const [route, go] = useRoute();
   useViewportLayout();
   const supportUnread = useSupportUnread(route.name === 'ticket' ? 'ticket' : route.name);
+  const playOffer = usePlayOffer();
   // Pull down / coming back to the app reloads the current screen (not the checkout or reservation form: typed input must survive).
   const { epoch, pull, refreshing } = useRefreshEpoch(route.name !== 'checkout' && route.name !== 'reserve');
 
@@ -60,7 +62,7 @@ export function App() {
       <OfflineBar />
       <main className={`app-main ${route.name === 'ticket' ? 'chatmain' : ''}`} key={`${route.name}:${'id' in route ? route.id : ''}:${epoch}:${lang}`}>{screen(route, go)}</main>
       <CartBar route={route} go={go} />
-      <TabBar route={route} go={r => go(r)} orders={0} support={supportUnread} />
+      <TabBar route={route} go={r => go(r)} orders={0} support={supportUnread} profile={playOffer.unread ? 1 : 0} />
     </div>
   );
 }

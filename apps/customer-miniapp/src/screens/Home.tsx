@@ -4,6 +4,7 @@ import { ActiveOrderStrip } from '../components/ActiveOrderStrip';
 import { AddressChip } from '../components/AddressChip';
 import { BannerCarousel } from '../components/BannerCarousel';
 import { CottonPattern } from '../components/CottonPattern';
+import { PlayStrip } from '../components/PlayStrip';
 import { PriceTag } from '../components/FeeProgress';
 import { RestaurantPhoto } from '../components/RestaurantPhoto';
 import { Empty, ErrorBox, Icon, Skeletons } from '../components/ui';
@@ -151,6 +152,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
     <>
       <header className={`home-head ${active ? 'searching' : ''}`}>
         {!active && <CottonPattern key="cotton" id="cottonHome" />}
+        {!active && <PlayStrip key="play" />}
         {!active && <AddressChip key="addr" go={go} />}
         {!active && <h1 key="title" className="home-title">{t('Bugun nima yeymiz?')}</h1>}
         {active && <button key="back" type="button" className="round-back" onClick={closeSearch} aria-label={t('Ortga')}><Icon as={ChevronLeft} size={22} /></button>}
