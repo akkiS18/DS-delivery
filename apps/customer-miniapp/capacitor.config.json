@@ -1,6 +1,6 @@
 {
   "appId": "com.dsdelivery.customer",
-  "appName": "DS Delivery",
+  "appName": "DS Buyurtma",
   "webDir": "dist-android",
   "backgroundColor": "#F5FBF7",
   "server": { "androidScheme": "https" },

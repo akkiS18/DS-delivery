@@ -15,7 +15,7 @@ android {
             applicationIdSuffix ".test"
             manifestPlaceholders = [appLabel: "DS Test"]
         } else {
-            manifestPlaceholders = [appLabel: "DS Delivery"]
+            manifestPlaceholders = [appLabel: "DS Buyurtma"]  // the name under the icon (owner 2026-12-02; Play listing: "DS onlayn buyurtma")
         }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
