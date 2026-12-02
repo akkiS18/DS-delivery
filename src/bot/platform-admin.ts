@@ -3,6 +3,7 @@ import { isSupportAdmin, supportAdminIds } from '../modules/support/service.js';
 import { paymentsPanel, setRealPaymentsOpen } from '../modules/platform/settings.js';
 import { cashEnabled, loadCashMaxOrderSom, setCashEnabled } from '../modules/payment/method.js';
 import { pickupOpen, setPickupOpen } from '../modules/orders/pickup.js';
+import { androidAppVersions, parseAppVersionCommand, setAndroidAppVersions } from '../modules/platform/app-version.js';
 import { loadTaxiMode, setTaxiMode, type TaxiDispatchMode } from '../modules/taxi/mode.js';
 import { loadFeeConfig, setFeeMode } from '../modules/pricing/config.js';
 import { type FeeConfig, type FeeMode } from '../modules/pricing/fee.js';
@@ -274,6 +275,25 @@ export function registerPlatformAdminHandlers<C extends Context>(bot: Telegraf<C
     if (!admin(ctx)) return;
     const v = await renderPickup();
     await ctx.reply(v.text, { parse_mode: 'HTML', reply_markup: v.keyboard.reply_markup });
+  });
+
+  // /appversion [latest [min]] | off — the customer Android app's "new version" strip / forced update (modules/platform/app-version.ts).
+  bot.command('appversion', async ctx => {
+    const adminId = admin(ctx);
+    if (!adminId) return;
+    const cmd = parseAppVersionCommand(ctx.message.text.replace(/^\/appversion(@\S+)?/i, ''));
+    if (cmd.kind === 'INVALID') { await ctx.reply(`⚠️ ${cmd.reason}`); return; }
+    const v = cmd.kind === 'SHOW' ? await androidAppVersions() : await setAndroidAppVersions({ adminId, command: cmd });
+    await ctx.reply([
+      cmd.kind === 'SHOW' ? '📲 <b>Mijoz ilovasi (Android) versiyasi</b>' : '✅ <b>Saqlandi</b>',
+      v.latestVersionCode ? `Oxirgi versiya (Play): <b>${v.latestVersionCode}</b> — eskisida «Yangi versiya bor» chiqadi.` : 'Oxirgi versiya: <b>belgilanmagan</b> — hech kimga xabar chiqmaydi.',
+      v.minVersionCode ? `Eng kichik ruxsat: <b>${v.minVersionCode}</b> — undan eskisi «Ilovani yangilang» ekranida qoladi.` : 'Eng kichik ruxsat: <b>yo‘q</b> — eski ilova ham ishlayveradi.',
+      '',
+      'Google versiyani chiqarib bo‘lgandan KEYIN yozing (Play Console → Production → «Available on Google Play»).',
+      '<code>/appversion 27</code> — oxirgi versiya 27',
+      '<code>/appversion 27 25</code> — oxirgi 27, 25 dan eskisi ishlamaydi',
+      '<code>/appversion off</code> — xabarni o‘chirish',
+    ].join('\n'), { parse_mode: 'HTML' });
   });
 
   bot.action(/^pickup:set:([01])$/, async ctx => {

@@ -73,7 +73,11 @@ export interface Profile {
   lastUsedAddressId: string | null;
 }
 
-export interface AppConfig { paymentMode: 'MOCK' | 'REAL'; mockPaymentAvailable: boolean; currency: string }
+export interface AppConfig {
+  paymentMode: 'MOCK' | 'REAL'; mockPaymentAvailable: boolean; currency: string;
+  /** Play versions of the customer APK (absent from an older server, null until an administrator sets them with /appversion). */
+  androidApp?: { latestVersionCode: number | null; minVersionCode: number | null };
+}
 
 /** unitSom / subtotalSom are what the customer pays; baseUnitSom is the restaurant's own price (absent from an older backend: then they are the same). */
 export interface QuoteLine { productId: string; name: string; unitSom: number; baseUnitSom?: number; quantity: number; subtotalSom: number; free?: boolean; packaging?: boolean }

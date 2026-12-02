@@ -577,4 +577,9 @@ export const RU: Record<string, string> = {
   'Ilova': 'Приложение',
   'Ilovani Play Marketdan yuklash': 'Скачать приложение в Play Market',
   'Telefoningizga o‘rnating va Telegramsiz buyurtma bering': 'Установите на телефон и заказывайте без Telegram',
+  // New app version on Play (APK only, 2026-12-02)
+  'Yangi versiya bor — yangilash': 'Есть новая версия — обновить',
+  'Ilovani yangilang': 'Обновите приложение',
+  'Bu versiya eskirgan. Buyurtma berish uchun Play Marketdan yangi versiyani o‘rnating.': 'Эта версия устарела. Чтобы сделать заказ, установите новую версию из Play Market.',
+  'Yangilash': 'Обновить',
 };

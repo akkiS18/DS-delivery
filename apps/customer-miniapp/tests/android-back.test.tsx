@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const back: { fn: (() => void) | null } = { fn: null };
-vi.mock('@capacitor/app', () => ({ App: { addListener: (_e: string, fn: () => void) => { back.fn = fn; return Promise.resolve({ remove: () => undefined }); }, exitApp: vi.fn() } }));
+vi.mock('@capacitor/app', () => ({ App: { addListener: (_e: string, fn: () => void) => { back.fn = fn; return Promise.resolve({ remove: () => undefined }); }, exitApp: vi.fn(), getInfo: async () => ({ build: '27' }) } }));
 vi.mock('@capacitor/browser', () => ({ Browser: { open: vi.fn() } }));
 const flags = { android: true };
 vi.mock('../src/lib/platform', async orig => {

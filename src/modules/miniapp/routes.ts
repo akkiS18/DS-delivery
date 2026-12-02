@@ -7,6 +7,7 @@ import { switchOrderToCash } from '../orders/cash.js';
 import { placeOrder } from '../orders/service.js';
 import type { PaymentEngineV3 } from '../payment/engine.js';
 import { paymentMode } from '../payment/requisites.js';
+import { androidAppVersions } from '../platform/app-version.js';
 import { cancelUnpaidOrder, requestCancellation } from '../refunds/service.js';
 import { readReceipt } from '../refunds/receipts.js';
 import { advanceMockOrder } from '../restaurant-orders/auto.js';
@@ -156,7 +157,8 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
   // ------------------------------------------------------------------ config & profile
   app.get('/config', async () => {
     const mode = paymentMode();
-    return { paymentMode: mode, mockPaymentAvailable: mode === 'MOCK' && process.env.NODE_ENV !== 'production', currency: 'UZS' };
+    // androidApp: the Play versions the customer APK compares itself with (update strip / forced update); null until /appversion sets them.
+    return { paymentMode: mode, mockPaymentAvailable: mode === 'MOCK' && process.env.NODE_ENV !== 'production', currency: 'UZS', androidApp: await androidAppVersions() };
   });
 
   app.get('/me', async request => getProfile(owner(request)));

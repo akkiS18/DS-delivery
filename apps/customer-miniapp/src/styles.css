@@ -257,6 +257,9 @@ h1, h2, h3, p { margin: 0; }
 .openintg .big { width: 96px; height: 96px; border-radius: 50%; background: var(--card); color: var(--primary-fg); display: flex; align-items: center; justify-content: center; }
 .openintg h2 { font-size: 22px; font-weight: 800; }
 .openintg p { font-size: 15px; color: var(--on-dark); }
+/* Forced update (lib/appUpdate.ts): the same dark panel, a white button on it. */
+.update-wall { margin-top: 12vh; gap: 14px; }
+.update-wall .btn { margin-top: 6px; background: #fff; color: var(--primary-text); }
 
 /* Keyboard-sized viewports: icon-only bar, labels stay available to screen readers. */
 :root[data-nav='compact'] .tabbar .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { Smartphone } from 'lucide-react';
 import { CartBar } from './components/CartBar';
 import { OfflineBar } from './components/OfflineBar';
+import { UpdateWall } from './components/UpdateStrip';
+import { useAppUpdate } from './lib/appUpdate';
 import { Button, ErrorBox, Icon, Skeletons, TabBar } from './components/ui';
 import { isTab, parentOf, type Route } from './lib/router';
 import { useViewportLayout } from './lib/viewport';
@@ -28,7 +30,8 @@ import { useApp, useRoute } from './state';
 import { t, useLang } from './i18n';
 
 export function App() {
-  const { status, error, reload } = useApp();
+  const { status, error, reload, config } = useApp();
+  const update = useAppUpdate(config);
   const lang = useLang(); // a language change re-renders the whole screen tree (the key below remounts <main>)
   const [route, go] = useRoute();
   useViewportLayout();
@@ -56,6 +59,8 @@ export function App() {
       </div>
     );
   }
+  // A version older than the allowed minimum (/appversion): nothing but the way to Play Market.
+  if (update.need === 'REQUIRED') return <UpdateWall />;
   return (
     <div className="app">
       {(pull > 0 || refreshing) && <div className="ptr" style={{ height: refreshing ? 52 : pull }} aria-hidden><div><span className="spinner" style={{ width: 18, height: 18, margin: 0, borderWidth: 2, animationPlayState: refreshing || pull >= 60 ? 'running' : 'paused' }} /></div></div>}
