@@ -58,17 +58,19 @@ export function categoryArtKey(name: string): ArtKey {
 }
 
 /** Card colours: [left (darker, under the text), right]. White text stays readable on the left colour. */
+// Owner 2026-12-02: no candy colours (pink/purple looked like a kids' app); calm tones that sit next to the brand green #087f5b and the dark
+// teal #1b3031, warm and cool in turn so two neighbours never look alike.
 export const CARD_COLORS: ReadonlyArray<readonly [string, string]> = [
-  ['#1e9e55', '#3cc472'], // green
-  ['#e06c00', '#f7a024'], // orange
-  ['#e0457a', '#f9779c'], // pink
-  ['#2563eb', '#4f8ff7'], // blue
-  ['#7c3aed', '#a175f9'], // purple
-  ['#0d9488', '#2cc4b4'], // teal
+  ['#066a4c', '#0e9369'], // brand green
+  ['#a8701c', '#cf9636'], // saffron (osh rice)
+  ['#1b3031', '#335a5b'], // dark teal (brand ink)
+  ['#9c4527', '#c2663e'], // terracotta
+  ['#4a6531', '#6f8f48'], // olive
+  ['#135e6b', '#23808c'], // petrol
 ];
-export const PROMO_COLORS: readonly [string, string] = ['#c8202f', '#ee4b4b'];
-/** The n-th (non-offer) card's colours: green, orange, pink, blue, purple, teal, then again. */
-export const cardColors = (n: number): readonly [string, string] => CARD_COLORS[((n % CARD_COLORS.length) + CARD_COLORS.length) % CARD_COLORS.length] ?? ['#1e9e55', '#3cc472'];
+export const PROMO_COLORS: readonly [string, string] = ['#b3202c', '#d93b3b'];
+/** The n-th (non-offer) card's colours: green, saffron, dark teal, terracotta, olive, petrol, then again. */
+export const cardColors = (n: number): readonly [string, string] => CARD_COLORS[((n % CARD_COLORS.length) + CARD_COLORS.length) % CARD_COLORS.length] ?? ['#066a4c', '#0e9369'];
 
 // ---- the pictures (viewBox 0 0 120 120; may reach past the card's top edge) ----
 

@@ -101,25 +101,39 @@ export function onTelegramViewport(cb: () => void): () => void {
   return () => tg.offEvent?.('viewportChanged', cb);
 }
 
-// ---- Android back button. Handlers form a stack: the newest (a sheet/modal) closes first, then the screen's parent route; with nothing
-// left the system's normal behaviour applies (leave the app).
+// ---- Back: the Android back button in the APK, Telegram's back arrow in the Mini App. Handlers form a stack: the newest (a sheet/modal,
+// the search view) closes first, then the screen's parent route. With nothing left: the APK leaves the app, Telegram hides its arrow.
+// (Until 2026-12-02 only the APK used the stack: in Telegram the arrow skipped an open dish card and left for the category list.)
 const backStack: Array<{ id: number; fn: () => void }> = [];
 let backSeq = 0;
 let backReady = false;
+const backTop = (): void => { backStack[backStack.length - 1]?.fn(); };
 function initAndroidBack(): void {
   if (backReady) return;
   backReady = true;
   void CapApp.addListener('backButton', () => {
-    const top = backStack[backStack.length - 1];
-    if (top) top.fn(); else void CapApp.exitApp();
+    if (backStack.length) backTop(); else void CapApp.exitApp();
   });
 }
-/** Registers a back handler (modals call this while open). Returns the unregister function. Telegram has its own native back button. */
+let tgBackButton: NonNullable<TgWebApp['BackButton']> | null = null;
+/** Telegram: one click handler for the whole stack; the arrow shows while anything is on it. */
+function syncTelegramBack(): void {
+  const b = webApp()?.BackButton;
+  if (!b) return;
+  if (tgBackButton !== b) { tgBackButton = b; b.onClick(backTop); }
+  if (backStack.length) b.show(); else b.hide();
+}
+/** Registers a back handler (screens with a parent, open sheets, the search view). Returns the unregister function. */
 export function pushBackHandler(fn: () => void): () => void {
-  if (!isAndroidApp) return () => undefined;
+  if (!isAndroidApp && !webApp()?.BackButton) return () => undefined;
   const entry = { id: ++backSeq, fn };
   backStack.push(entry);
-  return () => { const i = backStack.indexOf(entry); if (i >= 0) backStack.splice(i, 1); };
+  if (!isAndroidApp) syncTelegramBack();
+  return () => {
+    const i = backStack.indexOf(entry);
+    if (i >= 0) backStack.splice(i, 1);
+    if (!isAndroidApp) syncTelegramBack();
+  };
 }
 
 /** External links (Telegram deep link, maps): the in-app browser on Android, a normal tab elsewhere. */
@@ -137,12 +151,9 @@ export function openOutside(url: string): void {
   window.open(url, '_blank', 'noopener');
 }
 
+/** The screen's own back step (to its parent route), at the bottom of the back stack. */
 export function setBackButton(visible: boolean, onBack: () => void): () => void {
-  if (isAndroidApp) return visible ? pushBackHandler(onBack) : () => undefined;
-  const b = webApp()?.BackButton;
-  if (!b) return () => undefined;
-  if (visible) { b.show(); b.onClick(onBack); } else b.hide();
-  return () => { b.offClick(onBack); };
+  return visible ? pushBackHandler(onBack) : () => undefined;
 }
 
 export const haptic = {
