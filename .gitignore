@@ -54,3 +54,6 @@ apps/admin-android/local.properties
 
 # Rendered print files (rebuild with docs/print/ds-reklama/build.py)
 docs/print/ds-reklama/out/
+
+# Rendered Play screenshots (rebuild with docs/play-store/screenshots/build.py)
+docs/play-store/screenshots/out/
