@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { CalendarClock, ChevronLeft, ChevronRight, Clock3, Plus, Star, UtensilsCrossed } from 'lucide-react';
 import { PriceTag } from '../components/FeeProgress';
 import { RestaurantPhoto } from '../components/RestaurantPhoto';
 import { Button, Empty, ErrorBox, Icon, Qty, Sheet, Skeletons } from '../components/ui';
 import { api } from '../lib/api';
 import { cartBase, catalogAction, qtyOf } from '../lib/cart';
+import { CATEGORY_ART, PROMO_COLORS, cardColors, categoryArtKey, type ArtKey } from '../lib/categoryArt';
 import { FLAT_PRICING, referenceUnitPrice, unitPrice } from '../lib/fee';
 import { opensText, som } from '../lib/format';
 import { mediaUrl } from '../lib/platform';
@@ -88,7 +89,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
   return (
     <>
       {!active ? (
-        // Categories: the restaurant's logo, dimmed, behind its name; the groups are wide chips that fill the screen width without scrolling.
+        // Categories: the restaurant's logo, dimmed, behind its name; then one coloured card per group with a drawn food picture.
         <header className="rest-head">
           <div className={`rphoto ${r.isOpen ? '' : 'closed'}`} aria-hidden><RestaurantPhoto name={r.name} url={r.imageUrl} slot="cover" /></div>
           <span className="rest-head-dim" aria-hidden />
@@ -135,12 +136,22 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
       {showGrid && !active && (
         <>
           <h2 className="cats-title">{t('Nimani tanlaysiz?')}</h2>
-          <div className="cat-chips" role="list" aria-label={t('Toifalar')}>
-            {groups.map(g => (
-              <button key={g.id} type="button" role="listitem" className={`cat-chip ${isRed(g) ? 'red' : ''}`} onClick={() => go?.({ name: 'menu', id, cat: g.id })}>
-                {g.id === PROMO_CATEGORY ? '1+1' : g.name}{g.id !== PROMO_CATEGORY && <span className="n">{g.count}</span>}
-              </button>
-            ))}
+          <div className="cat-cards" role="list" aria-label={t('Toifalar')}>
+            {groups.map((g, i) => {
+              // Offer groups are red with a badge; the others take the colours in turn and a picture chosen from their name.
+              const promo = g.id === PROMO_CATEGORY || isDealGroup(g.name);
+              const art: ArtKey = g.id === PROMO_CATEGORY ? 'oneplus' : promo ? 'promo' : g.id === OTHER_CATEGORY ? 'main' : categoryArtKey(g.name);
+              const [c2, c] = promo ? PROMO_COLORS : cardColors(groups.slice(0, i).filter(x => x.id !== PROMO_CATEGORY && !isDealGroup(x.name)).length);
+              return (
+                <button key={g.id} type="button" role="listitem" className="cat-card" style={{ '--cc': c, '--cc2': c2 } as CSSProperties} onClick={() => go?.({ name: 'menu', id, cat: g.id })}>
+                  <span className="cat-card-text">
+                    <span className="cat-card-name">{g.name}</span>
+                    <span className="cat-card-n">{t('{n} ta taom', { n: g.count })}</span>
+                  </span>
+                  <svg className="cat-card-art" viewBox="0 0 120 120" aria-hidden dangerouslySetInnerHTML={{ __html: CATEGORY_ART[art] }} />
+                </button>
+              );
+            })}
           </div>
         </>
       )}

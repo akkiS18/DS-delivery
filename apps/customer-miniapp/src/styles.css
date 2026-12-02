@@ -117,11 +117,18 @@ h1, h2, h3, p { margin: 0; }
 .round-back { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--mint-soft); color: var(--primary-text); display: inline-flex; align-items: center; justify-content: center; }
 .round-back.on-photo { align-self: flex-start; background: rgba(255, 255, 255, 0.16); color: #fff; }
 .cats-title { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; padding-top: 6px; }
-.cat-chips { display: flex; flex-wrap: wrap; gap: 10px; }
-.cat-chip { flex: 1 1 auto; min-height: 56px; padding: 0 18px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); font-size: 17px; font-weight: 700; }
-.cat-chip .n { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
-.cat-chip.red { background: #c8202f; border-color: transparent; color: #fff; font-weight: 800; }
-.cat-chip:active { transform: scale(0.98); }
+/* Category cards (owner 2026-12-02): one coloured card per category, its name on the left and a drawn food picture (lib/categoryArt.ts) on the right
+   that sticks out over the top edge. Fixed colours: the same in light and dark. --cc2 (darker) sits under the white text. */
+.cat-cards { display: flex; flex-direction: column; gap: 26px; padding-top: 18px; }
+.cat-card { position: relative; display: flex; align-items: center; min-height: 104px; padding: 16px 138px 16px 20px; border: 0; border-radius: 26px; color: #fff; text-align: left;
+  background: radial-gradient(circle at calc(100% - 70px) 50%, rgba(255, 255, 255, 0.22) 0 46px, transparent 47px), radial-gradient(circle at 100% 0, rgba(255, 255, 255, 0.12) 0 64px, transparent 65px), linear-gradient(100deg, var(--cc2), var(--cc));
+  box-shadow: 0 10px 20px -12px var(--cc2); -webkit-tap-highlight-color: transparent; }
+.cat-card:active { transform: scale(0.985); }
+.cat-card-text { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.cat-card-name { font-size: 22px; font-weight: 800; line-height: 1.12; letter-spacing: -0.01em; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cat-card-n { font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.92; }
+.cat-card-art { position: absolute; right: 2px; top: -26px; width: 136px; height: 136px; filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.28)); pointer-events: none; }
+@media (max-width: 340px) { .cat-card { padding-right: 116px; } .cat-card-art { width: 116px; height: 116px; top: -18px; } .cat-card-name { font-size: 19px; } }
 
 /* Inside a category: a bar that stays on top (restaurant + the other groups as pills), then the dishes. */
 .menu-top { position: sticky; top: 0; z-index: 20; background: var(--card); border-bottom: 1px solid var(--line); }
