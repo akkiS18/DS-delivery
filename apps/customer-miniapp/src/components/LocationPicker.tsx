@@ -13,7 +13,7 @@ class Guard extends Component<{ onFail: () => void; children: ReactNode }, { fai
   render() { return this.state.failed ? null : this.props.children; }
 }
 
-export function LocationPicker({ value, onPick, onState }: { value: LatLng | null; onPick: (p: LatLng) => void; onState: (s: MapState) => void }) {
+export function LocationPicker({ value, onPick, onState }: { value: LatLng | null; onPick: (p: LatLng, hint: string | null) => void; onState: (s: MapState) => void }) {
   return (
     <Guard onFail={() => onState('failed')}>
       <Suspense fallback={<div className="map-box"><Spinner /></div>}>

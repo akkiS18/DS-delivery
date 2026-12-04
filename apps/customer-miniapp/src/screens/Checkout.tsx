@@ -7,6 +7,7 @@ import { PlatformLine, TaxiFareBox } from '../components/PriceLines';
 import { Button, Empty, Icon, Sheet, Spinner, StickyAction } from '../components/ui';
 import { api, ApiError, type CheckoutBody } from '../lib/api';
 import { cartView } from '../lib/cart';
+import { autoAddress } from '../lib/landmarks';
 import { describeCheckoutError, type Described } from '../lib/checkoutErrors';
 import { courierCheckoutState } from '../lib/courierCheckout';
 import { newKey, som } from '../lib/format';
@@ -39,6 +40,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
   const [selected, setSelected] = useState<string | 'new' | null>(null);
   const [text, setText] = useState('');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const autoText = useRef<string | null>(null); // the address text the map filled in last (replaced on the next pin until the customer edits it)
   const [mapState, setMapState] = useState<MapState>('loading');
   const [save, setSave] = useState(true);
   const [phoneInput, setPhoneInput] = useState('');
@@ -281,7 +283,11 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
               <textarea id="adr" className={`input ${touched && newErrors.addressText ? 'invalid' : ''}`} rows={3} value={text} maxLength={500} onChange={e => setText(e.target.value)} placeholder={t('Ko‘cha, uy, kvartira, mo‘ljal')} />
               {touched && newErrors.addressText && <div className="err">{newErrors.addressText}</div>}</div>
             {mapState !== 'failed'
-              ? <LocationPicker value={coords} onPick={setCoords} onState={setMapState} />
+              ? <LocationPicker value={coords} onState={setMapState} onPick={(p, hint) => {
+                  setCoords(p);
+                  const next = autoAddress(text, autoText.current, hint);
+                  if (next !== null) { setText(next); autoText.current = next || null; }
+                }} />
               : <Button variant="secondary" onClick={locate}><Icon as={coords ? CircleCheck : MapPin} />{coords ? t('Joylashuv qo‘shildi') : t('Joylashuvni qo‘shish (ixtiyoriy)')}</Button>}
             <label className="switchrow"><span>{t('Keyingi buyurtmalar uchun saqlash')}</span><input type="checkbox" role="switch" checked={save} onChange={e => setSave(e.target.checked)} /><span className="switch" aria-hidden /></label>
           </div>

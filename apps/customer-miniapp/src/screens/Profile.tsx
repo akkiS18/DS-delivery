@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ChevronRight, Download, House, MapPin, Pencil, UserRound } from 'lucide-react';
 import { CottonPattern } from '../components/CottonPattern';
 import { LocationPicker } from '../components/LocationPicker';
@@ -6,6 +6,7 @@ import type { Route } from '../lib/router';
 import { Button, Empty, Icon, Sheet, Spinner } from '../components/ui';
 import type { MapState } from '../lib/mapConfig';
 import { api, ApiError } from '../lib/api';
+import { autoAddress } from '../lib/landmarks';
 import { deletionErrorText } from '../lib/accountDeletion';
 import { forgetGuestToken } from '../lib/session';
 import { apiOrigin, isAndroidApp } from '../lib/platform';
@@ -30,6 +31,7 @@ export function Profile({ go }: { go: (r: Route) => void }) {
   const [editPhone, setEditPhone] = useState(false);
   const [form, setForm] = useState<{ id: string | null; label: string; addressText: string; lat: number | null; lng: number | null } | null>(null);
   const [mapState, setMapState] = useState<MapState>('loading');
+  const autoText = useRef<string | null>(null); // the address text the map filled in last
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const play = usePlayOffer();
@@ -102,7 +104,7 @@ export function Profile({ go }: { go: (r: Route) => void }) {
         </section>
       )}
       <section className="stack" aria-label={t('Manzillar')}>
-        <div className="row between"><h2 className="sec-title">{t('Manzillarim')}</h2><button type="button" className="pill-add" onClick={() => { setForm({ id: null, label: '', addressText: '', lat: null, lng: null }); setTouched(false); }}>{t('+ Qo‘shish')}</button></div>
+        <div className="row between"><h2 className="sec-title">{t('Manzillarim')}</h2><button type="button" className="pill-add" onClick={() => { autoText.current = null; setForm({ id: null, label: '', addressText: '', lat: null, lng: null }); setTouched(false); }}>{t('+ Qo‘shish')}</button></div>
         {profile.addresses.length === 0 && <Empty icon={<Icon as={MapPin} size={44} />} title={t('Manzil saqlanmagan')} hint={t('Buyurtma paytida ham saqlashingiz mumkin.')} />}
         {profile.addresses.map(a => (
           <article key={a.id} className={`addr-row ${a.isDefault ? 'main' : ''}`}>
@@ -111,7 +113,7 @@ export function Profile({ go }: { go: (r: Route) => void }) {
               <span className="addr-row-name">{a.label}{a.isDefault && <span className="tbadge">{t('Asosiy manzil')}</span>}</span>
               <span className="addr-row-addr">{a.addressText}</span>
             </div>
-            <button type="button" className="icon-btn" aria-label={`${a.label}: ${t('Tahrirlash')}`} onClick={() => { setForm({ id: a.id, label: a.label, addressText: a.addressText, lat: a.lat, lng: a.lng }); setTouched(false); }}><Icon as={Pencil} size={20} /></button>
+            <button type="button" className="icon-btn" aria-label={`${a.label}: ${t('Tahrirlash')}`} onClick={() => { autoText.current = null; setForm({ id: a.id, label: a.label, addressText: a.addressText, lat: a.lat, lng: a.lng }); setTouched(false); }}><Icon as={Pencil} size={20} /></button>
           </article>
         ))}
       </section>
@@ -160,7 +162,12 @@ export function Profile({ go }: { go: (r: Route) => void }) {
               {touched && errors.addressText && <div className="err">{errors.addressText}</div>}</div>
             {mapState !== 'failed' && (
               <LocationPicker value={form.lat !== null && form.lng !== null ? { lat: form.lat, lng: form.lng } : null}
-                onPick={p => setForm(f => (f ? { ...f, lat: p.lat, lng: p.lng } : f))} onState={setMapState} />
+                onPick={(p, hint) => setForm(f => {
+                  if (!f) return f;
+                  const next = autoAddress(f.addressText, autoText.current, hint);
+                  if (next !== null) autoText.current = next || null;
+                  return { ...f, lat: p.lat, lng: p.lng, ...(next !== null ? { addressText: next } : {}) };
+                })} onState={setMapState} />
             )}
             <Button loading={busy} onClick={() => void saveAddress()}>{t('Saqlash')}</Button>
             {editing && !editing.isDefault && <Button variant="secondary" disabled={busy} onClick={() => void run(() => api.setDefaultAddress(editing.id), t('Asosiy manzil o‘zgardi')).then(ok => { if (ok) setForm(null); })}>{t('Asosiy qilish')}</Button>}
