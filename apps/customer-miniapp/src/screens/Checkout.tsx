@@ -8,11 +8,12 @@ import { Button, Empty, Icon, Sheet, Spinner, StickyAction } from '../components
 import { api, ApiError, type CheckoutBody } from '../lib/api';
 import { cartView } from '../lib/cart';
 import { describeCheckoutError, type Described } from '../lib/checkoutErrors';
+import { courierCheckoutState } from '../lib/courierCheckout';
 import { newKey, som } from '../lib/format';
 import { mediaUrl } from '../lib/platform';
 import { effectiveMethod, methodChoices } from '../lib/payMethod';
 import { loadTaxiChoice, pickTaxi, saveTaxiChoice } from '../lib/taxi';
-import type { PaymentMethod, PaymentOptions, TaxiOption } from '../lib/types';
+import type { CourierQuote, PaymentMethod, PaymentOptions, TaxiOption } from '../lib/types';
 import type { Route } from '../lib/router';
 import { haptic } from '../lib/telegram';
 import { checkoutReady, formatPhone, hasErrors, normalizePhone, validateAddress } from '../lib/validation';
@@ -63,6 +64,8 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
   // What the server says the customer may choose for the food payment (null = unknown: card only). `chosen` is the customer's own tap, if any.
   const [payOptions, setPayOptions] = useState<PaymentOptions | null>(null);
   const [chosen, setChosen] = useState<PaymentMethod | null>(null);
+  const [courierQuote, setCourierQuote] = useState<CourierQuote | null>(null);
+  const [quoteTick, setQuoteTick] = useState(0);
 
   const loadTaxis = useCallback(() => {
     setTaxiFailed(false);
@@ -81,13 +84,19 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
     setSelected(profile.defaultAddressId ?? profile.lastUsedAddressId ?? addresses[0]?.id ?? 'new');
   }, [profile, selected, addresses]);
 
+  const savedAddress = addresses.find(a => a.id === selected) ?? null;
+  const activeCoords = selected === 'new'
+    ? coords
+    : (savedAddress?.lat != null && savedAddress?.lng != null ? { lat: savedAddress.lat, lng: savedAddress.lng } : null);
+
   const itemsKey = useMemo(() => cart.lines.map(l => `${l.productId}:${l.quantity}`).join(','), [cart.lines]);
   useEffect(() => {
     if (!cart.restaurantId || cart.lines.length === 0) return;
     const ac = new AbortController();
-    api.quote(cart.restaurantId, cart.lines.map(l => ({ productId: l.productId, quantity: l.quantity })), ac.signal)
+    api.quote(cart.restaurantId, cart.lines.map(l => ({ productId: l.productId, quantity: l.quantity })), activeCoords, ac.signal)
       .then(q => {
         setPayOptions(q.ok ? q.paymentOptions ?? null : null);
+        setCourierQuote(q.ok ? q.courier ?? null : null);
         const can = q.ok && q.walkingAvailable === true;
         setWalkingAvailable(can);
         if (!can) setWalk(false);
@@ -95,43 +104,53 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         setPickupAvailable(canPick);
         setPickupAddress(q.ok ? q.pickupAddress ?? null : null);
         if (!canPick) setPickup(false);
-      }, () => { /* no advice: card only, no walking, no pickup */ });
+      }, () => { setCourierQuote(null); /* no advice: card only, no walking, no pickup */ });
     return () => ac.abort();
-  }, [cart.restaurantId, itemsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cart.restaurantId, itemsKey, activeCoords?.lat, activeCoords?.lng, quoteTick]);
   const method = effectiveMethod(chosen, payOptions);
   const choices = methodChoices(payOptions);
+  const view = cartView(cart);
+  const total = view.totalSom;
+  const courierState = courierCheckoutState({
+    courierQuote,
+    pickup,
+    walk,
+    foodTotalSom: total,
+    hasTaxiOptions: (taxiOptions?.length ?? 0) > 0,
+  });
 
-  const signature = useMemo(() => `${cart.restaurantId}|${itemsKey}|${pickup ? 'pickup' : taxiId ?? ''}|${method}|${walk ? 'walk' : ''}`, [cart.restaurantId, itemsKey, taxiId, method, walk, pickup]);
+  const signature = useMemo(() => `${cart.restaurantId}|${itemsKey}|${pickup ? 'pickup' : courierState.useCourier ? `courier:${courierState.courierPrice}` : taxiId ?? ''}|${method}|${walk ? 'walk' : ''}`, [cart.restaurantId, itemsKey, taxiId, method, walk, pickup, courierState.useCourier, courierState.courierPrice]);
 
   if (cart.lines.length === 0) return <div className="page"><Empty icon={<Icon as={ShoppingBasket} size={44} />} title={t('Savat bo‘sh')} action={<Button onClick={() => go({ name: 'home' })}>{t('Restoranlar')}</Button>} /></div>;
   if (!profile) return <div className="page"><Spinner /></div>;
 
-  const savedAddress = addresses.find(a => a.id === selected) ?? null;
   const newErrors = selected === 'new' ? validateAddress({ addressText: text, lat: coords?.lat ?? null, lng: coords?.lng ?? null }) : {};
   const phone = normalizePhone(phoneInput);
   // A pickup needs only the phone: the customer gives no address and books no taxi.
   const ready = pickup ? checkoutReady({ addressText: 'pickup', phone }) : checkoutReady({ addressText: selected === 'new' ? text : savedAddress?.addressText ?? null, phone });
+  const taxiNeeded = !pickup && !courierState.hideTaxi && !(courierState.courierMode && walk);
   // Several services and none picked yet: the customer must choose. No services at all (or the list failed): the server answers with the reason.
-  const taxiMissing = !pickup && taxiOptions !== null && taxiOptions.length > 1 && taxiId === null;
-  // A new address needs a spot on the map (the taxi navigates to it). Only when the map itself cannot be shown does the text address stand alone.
+  const taxiMissing = taxiNeeded && taxiOptions !== null && taxiOptions.length > 1 && taxiId === null;
+  // A new address needs a spot on the map (courier zone pricing and taxi navigation use it). Only when the map itself cannot be shown does text stand alone.
   const needPin = !pickup && selected === 'new' && mapState !== 'failed' && !coords;
   const addressBad = !pickup && selected === 'new' && hasErrors(newErrors);
-  const canSubmit = ready.ok && !addressBad && !needPin && !submitting && (pickup || taxiOptions !== null) && !taxiMissing;
-  const view = cartView(cart);
-  const total = view.totalSom;
+  const canSubmit = ready.ok && !addressBad && !needPin && !submitting && !courierState.deliveryBlocked && (!taxiNeeded || taxiOptions !== null) && !taxiMissing;
 
   const addressValue = selected === 'new' ? text.trim() : savedAddress ? `${savedAddress.label} • ${savedAddress.addressText}` : '';
   const addressProblem = (selected === 'new' && hasErrors(newErrors)) || ready.missing.includes('address') ? t('Manzilni kiriting') : needPin ? t('Xaritada joyni belgilang') : '';
 
   const missingText = [
     ready.missing.includes('address') || addressBad ? t('Manzilni kiriting') : '',
-    needPin ? t('Xaritada joyni belgilang') : '',
+    needPin || (courierState.deliveryBlocked && courierState.courierNeedsPoint) ? t('Xaritada joyni belgilang') : '',
     ready.missing.includes('phone') ? t('Telefon raqamini kiriting') : '',
+    courierState.deliveryBlocked && courierState.courierClosed ? t('Hozir bo‘sh kuryer yo‘q') : '',
     taxiMissing ? t('Taksi xizmatini tanlang') : '',
   ].filter(Boolean).join(' • ');
-  const stickyHint = touched && !canSubmit && (pickup || taxiOptions !== null) && missingText
+  const stickyHint = touched && !canSubmit && (pickup || !taxiNeeded || taxiOptions !== null) && missingText
     ? missingText
-    : method === 'CASH' ? (pickup ? t('Restoran tasdiqlagach taom tayyorlanadi, pulni kassada berasiz') : t('Restoran tasdiqlagach taom tayyorlanadi, pulni haydovchiga berasiz')) : t('Keyingi ekranda restoran kartasiga o‘tkazma qilasiz');
+    : method === 'CASH'
+      ? (pickup ? t('Restoran tasdiqlagach taom tayyorlanadi, pulni kassada berasiz') : courierState.useCourier ? t('Restoran tasdiqlagach taom tayyorlanadi, pulni kuryerga berasiz') : t('Restoran tasdiqlagach taom tayyorlanadi, pulni haydovchiga berasiz'))
+      : t('Keyingi ekranda restoran kartasiga o‘tkazma qilasiz');
 
   const locate = () => {
     if (!navigator.geolocation) { toast(t('Joylashuvni aniqlab bo‘lmadi')); return; }
@@ -146,12 +165,12 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
     if (!canSubmit) {
       // Not silently disabled: say what is missing and take the customer to it.
       // Address and phone live in sheets: open the one that is missing; the delivery choice is on the page itself.
-      if (addressBad || ready.missing.includes('address') || needPin) setSheet('address');
+      if (addressBad || ready.missing.includes('address') || needPin || (courierState.deliveryBlocked && courierState.courierNeedsPoint)) setSheet('address');
       else if (ready.missing.includes('phone')) setSheet('phone');
-      else if (taxiMissing) window.setTimeout(() => document.getElementById('co-delivery')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+      else if (taxiMissing || courierState.deliveryBlocked) window.setTimeout(() => document.getElementById('co-delivery')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
       return;
     }
-    if (pickup) { void place(); return; } // no taxi, so no "the taxi fare is separate" question
+    if (pickup || courierState.useCourier) { void place(); return; } // fixed courier fee / pickup: no "the taxi fare is separate" question
     setAsking(true); // the order is placed by place(), after the customer has seen that the taxi fare is separate and said "Ha"
   };
 
@@ -169,13 +188,19 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         ? { address: { addressText: text.trim(), ...(coords ?? {}), save } }
         : { addressId: selected! }),
       ...(phone && phone !== profile.phone ? { phone } : {}),
-      ...(!pickup && taxiId ? { taxiCompanyId: taxiId } : {}),
+      ...(!pickup && !courierState.useCourier && taxiId ? { taxiCompanyId: taxiId } : {}),
       ...(method === 'CASH' ? { paymentMethod: 'CASH' as const } : {}),
-      ...(pickup ? { deliveryPreference: 'PICKUP' as const } : walk ? { deliveryPreference: 'WALK_OK' as const } : {}),
+      ...(pickup
+        ? { deliveryPreference: 'PICKUP' as const }
+        : walk
+          ? { deliveryPreference: 'WALK_OK' as const }
+          : courierState.useCourier && courierState.courierPrice !== null
+            ? { deliveryPreference: 'COURIER' as const, expectedDeliveryFeeSom: courierState.courierPrice }
+            : {}),
     };
     try {
       const { order } = await api.createOrder(body);
-      if (taxiId && !pickup) saveTaxiChoice(taxiId);
+      if (taxiId && !pickup && !courierState.useCourier) saveTaxiChoice(taxiId);
       forgetKey(); haptic.success();
       dispatch({ type: 'clear' });
       void refreshProfile();
@@ -185,6 +210,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
       const d = describeCheckoutError(e);
       if (d.kind === 'PRICE' && d.pricing) dispatch({ type: 'pricing', pricing: d.pricing });
       if (d.kind === 'PRICE' && d.currentLines) dispatch({ type: 'reprice', lines: d.currentLines.filter(l => !l.free && !l.packaging).map(l => ({ productId: l.productId, unitSom: l.baseUnitSom ?? l.unitSom })) });
+      if (d.kind === 'PRICE' || d.kind === 'NO_COURIER') setQuoteTick(n => n + 1);
       if (d.kind === 'UNAVAILABLE' && d.unavailableIds?.length) dispatch({ type: 'drop', productIds: d.unavailableIds });
       if (d.kind === 'NO_TAXI') { setTaxiId(null); loadTaxis(); } // the chosen service went away: show the current list
       if (d.kind === 'NO_PICKUP') { setPickup(false); setPickupAvailable(false); } // switched off meanwhile: choose a delivery
@@ -280,20 +306,33 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
 
       <section className="stack" id="co-delivery" aria-label={t('Yetkazish usuli')}>
         <h2 className="co-h">{t('Yetkazish usuli')}</h2>
-        {taxiOptions === null && !taxiFailed && <Spinner />}
-        {taxiFailed && !pickup && <div className="banner warn" role="alert">{t('Taksi xizmatlari ro‘yxatini yuklab bo‘lmadi.')} <Button small variant="secondary" onClick={loadTaxis}>{t('Qayta urinish')}</Button></div>}
-        {taxiOptions !== null && taxiOptions.length === 0 && !pickup && <div className="banner warn" role="alert">{t('Hozir yetkazib berish uchun taksi xizmati mavjud emas. Birozdan keyin urinib ko‘ring.')}</div>}
-        {((taxiOptions !== null && taxiOptions.length > 0) || pickupAvailable) && (
+        {!courierState.hideTaxi && taxiOptions === null && !taxiFailed && <Spinner />}
+        {!courierState.hideTaxi && taxiFailed && !pickup && <div className="banner warn" role="alert">{t('Taksi xizmatlari ro‘yxatini yuklab bo‘lmadi.')} <Button small variant="secondary" onClick={loadTaxis}>{t('Qayta urinish')}</Button></div>}
+        {!courierState.hideTaxi && !courierState.courierMode && taxiOptions !== null && taxiOptions.length === 0 && !pickup && <div className="banner warn" role="alert">{t('Hozir yetkazib berish uchun taksi xizmati mavjud emas. Birozdan keyin urinib ko‘ring.')}</div>}
+        {courierState.courierClosed && !pickup && (
+          <div className="banner warn" role="alert">{t('Hozir kuryer yo‘q. Olib ketish yoki piyoda yetkazishni tanlashingiz mumkin.')}</div>
+        )}
+        {courierState.courierNeedsPoint && !pickup && !walk && (
+          <div className="banner warn" role="note">
+            {t('DS kuryer narxini hisoblash uchun xaritada manzil nuqtasini belgilang.')}
+            {selected !== 'new' && <div style={{ marginTop: 8 }}><Button small variant="secondary" onClick={() => { setSelected('new'); setSheet('address'); }}>{t('Xaritada belgilash')}</Button></div>}
+          </div>
+        )}
+        {(courierState.courierPrice !== null || (!courierState.hideTaxi && taxiOptions !== null && taxiOptions.length > 0) || walkingAvailable || pickupAvailable) && (
           <div className="tiles" role="radiogroup" aria-label={t('Yetkazish usuli')}>
-            {(taxiOptions ?? []).map(opt => (
+            {courierState.courierPrice !== null && (
+              <Tile icon={Truck} title={t('DS kuryer')} sub={t('Qat’iy narx: {sum}', { sum: som(courierState.courierPrice) })} on={!walk && !pickup}
+                onPick={() => { setWalk(false); setPickup(false); }} />
+            )}
+            {!courierState.hideTaxi && (taxiOptions ?? []).map(opt => (
               <TaxiTile key={opt.id} name={opt.name} number={opt.phone} on={!walk && !pickup && taxiId === opt.id} onPick={() => { setTaxiId(opt.id); setWalk(false); setPickup(false); }} />
             ))}
-            {walkingAvailable && taxiOptions !== null && taxiOptions.length > 0 && (
+            {walkingAvailable && ((taxiOptions !== null && taxiOptions.length > 0) || courierState.courierMode) && (
               <Tile icon={Footprints} title={t('Piyoda')} sub={t('Restoran rozi bo‘lsa, haq yo‘q')} on={walk}
-                onPick={() => { setWalk(true); setPickup(false); if (!taxiId && taxiOptions.length > 0) setTaxiId(taxiOptions[0]!.id); }} />
+                onPick={() => { setWalk(true); setPickup(false); if (!courierState.courierMode && !taxiId && taxiOptions && taxiOptions.length > 0) setTaxiId(taxiOptions[0]!.id); }} />
             )}
             {pickupAvailable && (
-              <Tile icon={ShoppingBag} title={t('O‘zim olib ketaman')} sub={t('Restorandan, taksi haqi yo‘q')} on={pickup}
+              <Tile icon={ShoppingBag} title={t('O‘zim olib ketaman')} sub={t('Restorandan, haq yo‘q')} on={pickup}
                 onPick={() => { setPickup(true); setWalk(false); }} />
             )}
           </div>
@@ -303,10 +342,10 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
 
       {choices.cash && (
         <section className="stack" aria-label={t('To‘lov usuli')}>
-          <h2 className="co-h">{t('Taom uchun to‘lov')}</h2>
+          <h2 className="co-h">{courierState.useCourier ? t('To‘lov usuli') : t('Taom uchun to‘lov')}</h2>
           <div className="paytiles" role="radiogroup" aria-label={t('To‘lov usuli')}>
             {choices.card && <PayTile icon={CreditCard} title={t('Karta')} sub={choices.cardBusy ? t('Navbat bo‘lishi mumkin') : t('Kartaga o‘tkazma')} on={method === 'CARD'} onPick={() => setChosen('CARD')} />}
-            <PayTile icon={Banknote} title={t('Naqd pul')} sub={pickup ? t('Kassada to‘laysiz') : t('Haydovchiga berasiz')} on={method === 'CASH'} onPick={() => setChosen('CASH')} />
+            <PayTile icon={Banknote} title={t('Naqd pul')} sub={pickup ? t('Kassada to‘laysiz') : courierState.useCourier ? t('Kuryerga berasiz') : t('Haydovchiga berasiz')} on={method === 'CASH'} onPick={() => setChosen('CASH')} />
           </div>
         </section>
       )}
@@ -319,15 +358,25 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         {view.dealSavedSom > 0 && <div className="row between small saved"><span>{t('Aksiya chegirmasi')}</span><span className="mono">−{som(view.dealSavedSom)}</span></div>}
         {view.promoSavedSom > 0 && <div className="row between small saved"><span>{t('Aksiya (1+1)')}</span><span className="mono">−{som(view.promoSavedSom)}</span></div>}
         <PlatformLine pricing={view.pricing} />
+        {courierState.useCourier && courierState.courierPrice !== null && (
+          <div className="row between small"><span>{t('DS kuryer')}</span><span className="mono">{som(courierState.courierPrice)}</span></div>
+        )}
         <Fold title={t('Qo‘shimcha')}>
           {pickup
             ? <p className="sub small">{t('Buyurtmani restorandan o‘zingiz olib ketasiz: taksi chaqirilmaydi. Tayyor bo‘lganda xabar beramiz.')}</p>
-            : <TaxiFareBox walk={walk && walkingAvailable} taxiName={taxiOptions?.find(o => o.id === taxiId)?.name ?? null} />}
-          <p className="sub small">{method === 'CASH' ? (pickup ? t('Naqd to‘lov: restoran tasdiqlagach taom tayyorlanadi, pulni olib ketayotganda kassaga berasiz.') : t('Naqd to‘lov: restoran tasdiqlagach taom tayyorlanadi, pulni yetkazib berganda haydovchiga berasiz.')) : t('Taom uchun to‘lov to‘g‘ridan-to‘g‘ri restoranga. Keyingi qadam — to‘lov.')}</p>
+            : courierState.useCourier && courierState.courierPrice !== null
+              ? <p className="sub small">{t('Yetkazib berish DS kuryer orqali ({sum}), narxi qat’iy.', { sum: som(courierState.courierPrice) })}</p>
+              : <TaxiFareBox walk={walk && walkingAvailable} taxiName={taxiOptions?.find(o => o.id === taxiId)?.name ?? null} />}
+          <p className="sub small">{method === 'CASH'
+            ? (pickup ? t('Naqd to‘lov: restoran tasdiqlagach taom tayyorlanadi, pulni olib ketayotganda kassaga berasiz.') : courierState.useCourier ? t('Naqd to‘lov: taom va yetkazish haqini buyurtmani olganda kuryerga berasiz.') : t('Naqd to‘lov: restoran tasdiqlagach taom tayyorlanadi, pulni yetkazib berganda haydovchiga berasiz.'))
+            : courierState.useCourier ? t('Karta bilan to‘lovga taom va yetkazish haqi kiradi. Keyingi qadam — to‘lov.') : t('Taom uchun to‘lov to‘g‘ridan-to‘g‘ri restoranga. Keyingi qadam — to‘lov.')}</p>
         </Fold>
        </div>
        <div className="receipt-notch" aria-hidden><i /></div>
-       <div className="receipt-total"><span className="bold">{pickup ? t('Jami') : t('Jami (taksidan tashqari)')}</span><span className="receipt-sum mono">{som(total)}</span></div>
+       <div className="receipt-total">
+         <span className="bold">{pickup ? t('Jami') : courierState.useCourier ? (method === 'CASH' ? t('Kuryerga beriladi') : t('Jami (yetkazish bilan)')) : t('Jami (taksidan tashqari)')}</span>
+         <span className="receipt-sum mono">{som(courierState.grandTotalSom)}</span>
+       </div>
       </section>
 
       {problem && (
@@ -357,9 +406,9 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         </Sheet>
       )}
 
-      <StickyAction tone={touched && !canSubmit && (pickup || taxiOptions !== null) ? 'bad' : 'soft'} hint={stickyHint}>
-        <Button loading={submitting} disabled={!pickup && taxiOptions === null} onClick={() => void submit()}>
-          <span className="btn-split"><span>{method === 'CASH' ? t('Buyurtma berish') : problem?.kind === 'PRICE' ? t('Yangi narxda to‘lovga o‘tish') : t('To‘lovga o‘tish')}</span><span className="mono">{som(total)}</span></span>
+      <StickyAction tone={touched && !canSubmit && (pickup || !taxiNeeded || taxiOptions !== null) ? 'bad' : 'soft'} hint={stickyHint}>
+        <Button loading={submitting} disabled={taxiNeeded && taxiOptions === null} onClick={() => void submit()}>
+          <span className="btn-split"><span>{method === 'CASH' ? t('Buyurtma berish') : problem?.kind === 'PRICE' ? t('Yangi narxda to‘lovga o‘tish') : t('To‘lovga o‘tish')}</span><span className="mono">{som(courierState.grandTotalSom)}</span></span>
         </Button>
       </StickyAction>
     </div>

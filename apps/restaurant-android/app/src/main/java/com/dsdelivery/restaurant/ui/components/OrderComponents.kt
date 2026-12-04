@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dsdelivery.restaurant.data.model.CourierDeliveryStatus
 import com.dsdelivery.restaurant.data.model.Order
 import com.dsdelivery.restaurant.data.model.OrderAction
 import com.dsdelivery.restaurant.data.model.OrderStatus
@@ -212,6 +213,7 @@ fun CashDueLine(order: Order, modifier: Modifier = Modifier) {
         text = when {
             order.pickup -> "Mijoz kassada $amount so‘m to‘laydi"
             order.selfDelivery -> "Mijozdan $amount so‘m naqd oling"
+            order.isCourier -> "DS kuryer olib ketadi • $amount so‘m DS kun oxirida o‘tkazadi"
             else -> "Haydovchi restoranga $amount so‘m to‘laydi"
         },
         modifier = modifier.padding(top = 6.dp),
@@ -238,6 +240,16 @@ fun taxiStageText(stage: TaxiStage): String = when (stage) {
     TaxiStage.DELIVERED -> "yetkazildi"
     TaxiStage.NEEDS_HELP -> "yordam kerak"
     TaxiStage.CANCELLED -> "bekor qilingan"
+}
+
+fun courierStatusText(status: CourierDeliveryStatus): String = when (status) {
+    CourierDeliveryStatus.SEARCHING, CourierDeliveryStatus.OFFERED -> "qidirilmoqda"
+    CourierDeliveryStatus.ASSIGNED -> "tayinlandi"
+    CourierDeliveryStatus.PICKED_UP -> "yo‘lda"
+    CourierDeliveryStatus.DELIVERED -> "yetkazildi"
+    CourierDeliveryStatus.NO_SHOW -> "mijoz olmadi"
+    CourierDeliveryStatus.CANCELLED -> "bekor qilindi"
+    CourierDeliveryStatus.FALLBACK_TAXI -> "taksiga o‘tdi"
 }
 
 /** "Mijoz piyoda olib borishga rozi" / "O'zimiz yetkazamiz", with the address the restaurant would walk to. */
@@ -466,8 +478,24 @@ fun OrderCard(
                     PickupLine(order)
                 }
 
-                // 5. taxi, visually separate from the food/payment state
-                order.taxiStage?.let { stage ->
+                // 5. DS kuryer or taxi, visually separate from the food/payment state
+                val cInfo = order.courier
+                if (cInfo != null || order.isCourier) {
+                    val cStatus = cInfo?.status ?: CourierDeliveryStatus.SEARCHING
+                    val isBad = cStatus == CourierDeliveryStatus.NO_SHOW || cStatus == CourierDeliveryStatus.CANCELLED
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Surface(shape = RoundedCornerShape(8.dp), color = if (isBad) ErrorRed.copy(alpha = 0.10f) else BrandMint.copy(alpha = 0.25f)) {
+                        Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(imageVector = Icons.Default.Person, contentDescription = null, tint = if (isBad) ErrorRed else BrandDark, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Kuryer: ${courierStatusText(cStatus)}" + (cInfo?.name?.let { " • $it" } ?: ""),
+                                style = MaterialTheme.typography.bodySmall, color = if (isBad) ErrorRed else BrandDark, fontWeight = FontWeight.Medium,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else order.taxiStage?.let { stage ->
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(shape = RoundedCornerShape(8.dp), color = if (stage == TaxiStage.NEEDS_HELP) ErrorRed.copy(alpha = 0.10f) else BrandMint.copy(alpha = 0.25f)) {
                         Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

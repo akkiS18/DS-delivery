@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import { AlertTriangle, CarFront, ChefHat, ChevronRight, Clock3, CreditCard, Footprints, History, MessageCircle, PackageCheck, ReceiptText, ShoppingBag, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, CarFront, ChefHat, ChevronRight, Clock3, CreditCard, Footprints, History, MessageCircle, PackageCheck, ReceiptText, ShoppingBag, Truck, type LucideIcon } from 'lucide-react';
 import { OrdersSwitch } from '../components/OrdersSwitch';
 import { Button, Empty, ErrorBox, Icon, Skeletons } from '../components/ui';
 import { clock, som } from '../lib/format';
@@ -11,8 +11,9 @@ import { useOrders } from '../lib/useOrders';
 import { t } from '../i18n';
 
 const STAGE_ICON: Record<CustomerStage, LucideIcon> = {
-  PAYMENT_PENDING: CreditCard, PAYMENT_CHECKING: Clock3, PREPARING: ChefHat, READY: PackageCheck, SELF_DELIVERY: Footprints, PICKUP_READY: ShoppingBag, TAXI_REQUESTED: CarFront,
-  TAXI_ACCEPTED: CarFront, TAXI_SENT: CarFront, DELIVERED: PackageCheck, CANCELLATION_REQUESTED: Clock3, CANCELLED: AlertTriangle,
+  PAYMENT_PENDING: CreditCard, PAYMENT_CHECKING: Clock3, PREPARING: ChefHat, READY: PackageCheck, SELF_DELIVERY: Footprints, PICKUP_READY: ShoppingBag,
+  COURIER_SEARCHING: Truck, COURIER_ASSIGNED: Truck, COURIER_ON_WAY: Truck,
+  TAXI_REQUESTED: CarFront, TAXI_ACCEPTED: CarFront, TAXI_SENT: CarFront, DELIVERED: PackageCheck, CANCELLATION_REQUESTED: Clock3, CANCELLED: AlertTriangle,
   EXPIRED: AlertTriangle, NEEDS_HELP: AlertTriangle,
 };
 
@@ -33,7 +34,9 @@ export function Orders({ go }: { go: (r: Route) => void }) {
 
   // A payment waiting for the customer is yellow (like the notice on the payment screen); everything else that is going on is dark with its progress.
   const activeCard = (o: OrderSummary) => {
-    const taxi = o.stage.startsWith('TAXI_') && o.taxi?.companyName ? o.taxi.companyName : null;
+    const carrier = o.courier?.name
+      ? t('Kuryer: {name}', { name: o.courier.name })
+      : o.stage.startsWith('TAXI_') && o.taxi?.companyName ? o.taxi.companyName : null;
     const attn = needsAttention(o.stage, o.method);
     const steps = attn ? null : heroSteps(o.stage, o.deliveryMode === 'PICKUP');
     return (
@@ -44,7 +47,7 @@ export function Orders({ go }: { go: (r: Route) => void }) {
           <span className="ocard-stage"><span className="ocard-ico" aria-hidden><Icon as={STAGE_ICON[o.stage]} size={22} /></span><span>{t(STAGE_LABEL[o.stage])}</span></span>
           <span className="ocard-go">{nextAction(o.stage, o.method)}<Icon as={ChevronRight} size={18} /></span>
         </div>
-        {taxi && <div className="ocard-sub">{taxi}</div>}
+        {carrier && <div className="ocard-sub">{carrier}</div>}
         <div className="ocard-sub">{clock(o.createdAt)} • {t('{n} ta', { n: o.itemsCount })}</div>
         {steps && <span className="live-strip-steps" aria-hidden>{steps.map(s => <span key={s.key} className={s.state === 'todo' ? '' : 'on'} />)}</span>}
       </div>

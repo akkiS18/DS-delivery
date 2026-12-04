@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
+import { loadZoneData } from '../courier/admin.js';
+import { hasOnlineCourier } from '../courier/dispatch.js';
+import type { LatLng } from '../courier/geo.js';
+import { quoteCourier, type CourierQuote as PricingCourierQuote } from '../courier/pricing.js';
+import { loadCourierSettings } from '../courier/settings.js';
 import { CUSTOMER_REASONS } from '../refunds/workflow.js';
 import { paymentOptions, type PaymentOptions } from '../payment/options.js';
 import { loadFeeConfig } from '../pricing/config.js';
@@ -21,7 +26,12 @@ import { pickupAvailable, pickupOpen } from './pickup.js';
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 const items = z.array(z.object({ productId: id, quantity: z.number().int().min(1).max(30) }).strict()).min(1).max(20);
 
-export const quoteRequestSchema = z.object({ restaurantId: id, items }).strict();
+export const quoteRequestSchema = z.object({
+  restaurantId: id,
+  items,
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+}).strict().refine(x => (x.lat === undefined) === (x.lng === undefined), { message: 'lat/lng together' });
 
 /** An address sent inline with the order (not yet saved). `save` stores it in the customer's profile after the order is created. */
 const inlineAddress = z.object({
@@ -50,30 +60,64 @@ export const checkoutRequestSchema = z.object({
   /** How the customer pays. Omitted (older app versions): CARD, exactly as before. */
   paymentMethod: z.enum(['CARD', 'CASH']).optional(),
   /** Omitted (older app versions): TAXI. WALK_OK = the customer allows the restaurant to bring the order on foot (the restaurant still decides).
-   *  PICKUP = "O‘zim olib ketaman": the customer collects it at the restaurant; no address and no taxi service are sent. */
-  deliveryPreference: z.enum(['TAXI', 'WALK_OK', 'PICKUP']).optional(),
+   *  PICKUP = "O‘zim olib ketaman": the customer collects it at the restaurant; no address and no taxi service are sent.
+   *  COURIER = fixed-price DS Kuryer delivery inside mapped zones. */
+  deliveryPreference: z.enum(['TAXI', 'WALK_OK', 'PICKUP', 'COURIER']).optional(),
+  /** Client-seen courier delivery fee (checked server-side on COURIER checkout). */
+  expectedDeliveryFeeSom: z.number().int().min(0).max(10_000_000).optional(),
 }).strict().refine(x => x.deliveryPreference === 'PICKUP'
   ? x.addressId === undefined && x.address === undefined && x.taxiCompanyId === undefined
-  : (x.addressId === undefined) !== (x.address === undefined), { message: 'addressId yoki address' });
+  : (x.addressId === undefined) !== (x.address === undefined), { message: 'addressId yoki address' })
+  .refine(x => x.deliveryPreference !== 'COURIER' || x.taxiCompanyId === undefined, { message: 'Kuryer buyurtmasida taksi tanlanmaydi' });
 // A chosen company is the customer's decision (the delivery price is the taxi service's own): no silent fallback to another one.
 
 export const customerCancelRequestSchema = z.object({ reasonCode: z.enum(CUSTOMER_REASONS).optional() }).strict();
 
+export type CourierQuote =
+  | { modeEnabled: false }
+  | { modeEnabled: true; available: true; priceSom: number; taxiBackup: boolean }
+  | { modeEnabled: true; available: false; reason: 'NO_COURIER' | 'NO_POINT' | Extract<PricingCourierQuote, { ok: false }>['reason']; taxiBackup: boolean };
+
 export type QuoteResponse =
   | { ok: true; lines: CheckoutLine[]; totalSom: number; baseTotalSom: number; pricing: PublicPricing; paymentOptions: PaymentOptions; estimatedPrepMinutes: number; walkingAvailable: boolean;
     /** "O‘zim olib ketaman" may be chosen (the restaurant allows it and the administrator opened it), and where the customer collects the order. */
-    pickupAvailable: boolean; pickupAddress: string | null }
+    pickupAvailable: boolean; pickupAddress: string | null; courier?: CourierQuote }
   | { ok: false; issues: CheckoutIssue[]; lines: CheckoutLine[]; totalSom: number; baseTotalSom: number; pricing: PublicPricing };
+
+async function buildCourierQuote(
+  input: { lat?: number | undefined; lng?: number | undefined },
+  restaurant: { pickupLat: number | null; pickupLng: number | null },
+): Promise<CourierQuote> {
+  const settings = await loadCourierSettings(db);
+  if (!settings.modeEnabled) return { modeEnabled: false };
+  if (!(await hasOnlineCourier(db)) && !settings.taxiBackup) {
+    return { modeEnabled: true, available: false, reason: 'NO_COURIER', taxiBackup: false };
+  }
+  if (input.lat === undefined || input.lng === undefined) {
+    return { modeEnabled: true, available: false, reason: 'NO_POINT', taxiBackup: settings.taxiBackup };
+  }
+  const restPoint: LatLng | null = restaurant.pickupLat !== null && restaurant.pickupLng !== null ? [restaurant.pickupLat, restaurant.pickupLng] : null;
+  const zoneData = await loadZoneData(db);
+  const q = quoteCourier({ restaurant: restPoint, customer: [input.lat, input.lng], zones: zoneData.zones, prices: zoneData.prices, sharePercent: settings.sharePercent });
+  return q.ok
+    ? { modeEnabled: true, available: true, priceSom: q.priceSom, taxiBackup: settings.taxiBackup }
+    : { modeEnabled: true, available: false, reason: q.reason, taxiBackup: settings.taxiBackup };
+}
 
 /** Price/availability preview without creating anything. Same validation the order creation runs. */
 export async function quoteCheckout(input: z.infer<typeof quoteRequestSchema>, opts: { isTest?: boolean } = {}): Promise<QuoteResponse> {
   const r = await validateCheckout(db, input);
   const pricing = publicPricing(await loadFeeConfig(db)); // lets the app show the same prices locally while the customer edits the cart
-  return r.ok
-    ? { ok: true, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing,
-      paymentOptions: await paymentOptions({ restaurantId: input.restaurantId, totalSom: r.totalSom, isTest: opts.isTest ?? false }), estimatedPrepMinutes: r.restaurant.defaultPrepMinutes, walkingAvailable: r.restaurant.walkingDeliveryEnabled,
-      pickupAvailable: pickupAvailable(r.restaurant, await pickupOpen(db)), pickupAddress: r.restaurant.pickupAddress?.trim() || null }
-    : { ok: false, issues: r.issues, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing };
+  if (!r.ok) return { ok: false, issues: r.issues, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing };
+  const courier = await buildCourierQuote(input, r.restaurant);
+  const cardTotalSom = courier.modeEnabled && courier.available ? r.totalSom + courier.priceSom : r.totalSom;
+  return {
+    ok: true, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing,
+    paymentOptions: await paymentOptions({ restaurantId: input.restaurantId, totalSom: r.totalSom, cardTotalSom, isTest: opts.isTest ?? false }),
+    estimatedPrepMinutes: r.restaurant.defaultPrepMinutes, walkingAvailable: r.restaurant.walkingDeliveryEnabled,
+    pickupAvailable: pickupAvailable(r.restaurant, await pickupOpen(db)), pickupAddress: r.restaurant.pickupAddress?.trim() || null,
+    courier,
+  };
 }
 
 /** The only place the customer identity enters: the owner must come from verified initData (Telegram id) or a server-side guest session (customer id), never from the request. */
@@ -81,16 +125,22 @@ export function toPlaceOrderInput(
   owner: string | { customerId: string }, customerName: string | undefined,
   /** addressText is omitted only for a pickup order. */
   resolved: { phone: string; addressText?: string | undefined; lat?: number | null; lng?: number | null },
-  req: Pick<z.infer<typeof checkoutRequestSchema>, 'checkoutKey' | 'restaurantId' | 'items' | 'expectedTotalSom' | 'expectedUnitPrices'> & { taxiCompanyId?: string | undefined; paymentMethod?: 'CARD' | 'CASH' | undefined; deliveryPreference?: 'TAXI' | 'WALK_OK' | 'PICKUP' | undefined },
+  req: Pick<z.infer<typeof checkoutRequestSchema>, 'checkoutKey' | 'restaurantId' | 'items' | 'expectedTotalSom' | 'expectedUnitPrices'> & {
+    taxiCompanyId?: string | undefined; paymentMethod?: 'CARD' | 'CASH' | undefined;
+    deliveryPreference?: 'TAXI' | 'WALK_OK' | 'PICKUP' | 'COURIER' | undefined;
+    expectedDeliveryFeeSom?: number | undefined;
+  },
   paymentMode: 'MOCK' | 'REAL',
 ): PlaceOrderInput {
   const pickup = req.deliveryPreference === 'PICKUP'; // no address, no map point, no taxi
+  const courier = req.deliveryPreference === 'COURIER';
   return {
     restaurantId: req.restaurantId, ...(typeof owner === 'string' ? { telegramUserId: owner } : { customerId: owner.customerId }), ...(customerName ? { customerName } : {}), phone: resolved.phone,
     ...(!pickup && resolved.addressText !== undefined ? { addressText: resolved.addressText } : {}),
     ...(!pickup && resolved.lat != null && resolved.lng != null ? { deliveryLat: resolved.lat, deliveryLng: resolved.lng } : {}),
     checkoutKey: req.checkoutKey, createdViaBot: true, paymentMode, paymentMethod: req.paymentMethod ?? 'CARD', ...(req.deliveryPreference ? { deliveryPreference: req.deliveryPreference } : {}), items: req.items, expectedTotalSom: req.expectedTotalSom,
-    ...(pickup ? {} : req.taxiCompanyId ? { taxiCompanyId: req.taxiCompanyId } : { autoTaxi: true }),
+    ...(req.expectedDeliveryFeeSom !== undefined ? { expectedDeliveryFeeSom: req.expectedDeliveryFeeSom } : {}),
+    ...(pickup || courier ? {} : req.taxiCompanyId ? { taxiCompanyId: req.taxiCompanyId } : { autoTaxi: true }),
     ...(req.expectedUnitPrices ? { expectedUnitPrices: req.expectedUnitPrices } : {}),
   };
 }

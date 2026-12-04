@@ -33,7 +33,7 @@ export async function switchOrderToCash(engine: PaymentEngineV3, input: { telegr
         status: { in: ['PAYMENT_PENDING', 'PAYMENT_CONFIRMED', 'PREPARING', 'READY', 'TAXI_REQUESTED', 'DRIVER_ASSIGNED', 'DELIVERY_ASSUMED'] } },
     });
     if (active >= CASH_ACTIVE_LIMIT) return 'LIMIT';
-    const r = await engine.switchQueuedToCash(tx, owned.id, now, { type: 'CUSTOMER', id: input.telegramUserId });
+    const r = await engine.switchQueuedToCash(tx, owned.id, now, { type: 'CUSTOMER', id: input.telegramUserId }, BigInt(order.totalSom) * 100n);
     if (r !== 'SWITCHED') return 'NOT_ALLOWED';
     await tx.orderEvent.create({ data: {
       orderId: owned.id, actorTelegramId: input.telegramUserId, actorType: 'CUSTOMER', action: 'SWITCH_TO_CASH', fromStatus: 'PAYMENT_PENDING', toStatus: 'PAYMENT_PENDING',

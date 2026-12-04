@@ -210,6 +210,15 @@ fun OrdersContent(
                 onTaxi = { confirmReadyFor = null; onMarkReady?.invoke(id, false) },
                 onDismiss = { confirmReadyFor = null }
             )
+        } else if (target?.isCourier == true) {
+            ActionConfirmDialog(
+                title = "Buyurtma tayyor",
+                message = "DS kuryeriga xabar yuboriladi.",
+                confirmText = "Tayyor",
+                confirmButtonColor = SuccessGreen,
+                onConfirm = { confirmReadyFor = null; onMarkReady?.invoke(id, false) },
+                onDismiss = { confirmReadyFor = null }
+            )
         } else {
             ActionConfirmDialog(
                 title = "Buyurtma tayyor",

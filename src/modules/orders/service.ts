@@ -9,7 +9,11 @@ import { realPaymentsGateActive, realPaymentsOpen } from '../platform/settings.j
 import { CASH_ACCEPTED, CASH_ACTIVE_LIMIT, CASH_PENDING, cashEnabled, loadCashMaxOrderSom } from '../payment/method.js';
 import { usableCardCount } from '../payment/pool.js';
 import { PICKUP_ADDRESS_LABEL, pickupAvailable, pickupOpen } from './pickup.js';
+import { loadZoneData } from '../courier/admin.js';
 import { checkCourierCheckoutAvailability } from '../courier/dispatch.js';
+import type { LatLng } from '../courier/geo.js';
+import { quoteCourier } from '../courier/pricing.js';
+import { loadCourierSettings } from '../courier/settings.js';
 import { orderVerdict } from '../customer-strikes/service.js';
 import { loadFeeConfig } from '../pricing/config.js';
 import { feeRuleCode, priceBasket, publicPricing, type PublicPricing } from '../pricing/fee.js';
@@ -42,6 +46,8 @@ export const orderSchema = z.object({
   /** What the customer saw. A mismatch refuses the order (409 NARX_OZGARGAN) instead of charging a different amount. */
   expectedTotalSom: z.number().int().min(0).max(100_000_000).optional(),
   expectedUnitPrices: z.record(z.string(), z.number().int().min(0)).optional(),
+  /** Client-seen fixed DS courier fee (checked server-side on COURIER checkout). */
+  expectedDeliveryFeeSom: z.number().int().min(0).max(10_000_000).optional(),
 }).refine(x => (x.telegramUserId === undefined) !== (x.customerId === undefined), {
   message: 'Xaridor aniqlanmadi.',
 }).refine(x => (x.deliveryLat === undefined) === (x.deliveryLng === undefined), {
@@ -108,11 +114,11 @@ async function guestCustomer(tx: Prisma.TransactionClient, customerId: string, d
 export async function validateCheckout(tx: Tx, input: {
   restaurantId: string; items: Array<{ productId: string; quantity: number }>;
   expectedTotalSom?: number | undefined; expectedUnitPrices?: Record<string, number> | undefined;
-}): Promise<{ ok: true; lines: CheckoutLine[]; totalSom: number; fee: CheckoutFee; restaurant: { defaultPrepMinutes: number; pickupAddress: string | null; walkingDeliveryEnabled: boolean; customerPickupEnabled: boolean } }
+}): Promise<{ ok: true; lines: CheckoutLine[]; totalSom: number; fee: CheckoutFee; restaurant: { defaultPrepMinutes: number; pickupAddress: string | null; pickupLat: number | null; pickupLng: number | null; walkingDeliveryEnabled: boolean; customerPickupEnabled: boolean } }
   | { ok: false; issues: CheckoutIssue[]; lines: CheckoutLine[]; totalSom: number; fee: CheckoutFee }> {
   const amounts = new Map<string, number>();
   for (const i of input.items) amounts.set(i.productId, (amounts.get(i.productId) ?? 0) + i.quantity);
-  const restaurant = await tx.restaurant.findUnique({ where: { id: input.restaurantId }, select: { isActive: true, isPaused: true, defaultPrepMinutes: true, pickupAddress: true, workingHours: true, timezone: true, walkingDeliveryEnabled: true, customerPickupEnabled: true } });
+  const restaurant = await tx.restaurant.findUnique({ where: { id: input.restaurantId }, select: { isActive: true, isPaused: true, defaultPrepMinutes: true, pickupAddress: true, pickupLat: true, pickupLng: true, workingHours: true, timezone: true, walkingDeliveryEnabled: true, customerPickupEnabled: true } });
   if (!restaurant?.isActive || restaurant.isPaused) return { ok: false, issues: [{ kind: 'RESTAURANT_UNAVAILABLE' }], lines: [], totalSom: 0, fee: NO_FEE };
   // Stage 7A: new checkouts respect the configured working hours, in the restaurant's own time zone.
   const hours = openState(restaurant);
@@ -317,6 +323,33 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
       if (data.deliveryPreference === 'WALK_OK' && !checked.restaurant.walkingDeliveryEnabled) throw new CheckoutError('PIYODA_YETKAZISH_MAVJUD_EMAS', 409);
       // Pickup: only where the restaurant allows it and after the administrator opened it (/pickup); never silently turned into a taxi.
       if (isPickup && !pickupAvailable(checked.restaurant, await pickupOpen(tx))) throw new CheckoutError('OLIB_KETISH_MAVJUD_EMAS', 409);
+      let courierFields: { deliveryMode: 'COURIER'; courierFeeSom: number; courierDsShareSom: number; courierFromZoneId: string; courierToZoneId: string } | null = null;
+      if (data.deliveryPreference === 'COURIER') {
+        const courierSettings = await loadCourierSettings(tx);
+        if (!courierSettings.modeEnabled) throw new CheckoutError('KURYER_MAVJUD_EMAS', 409);
+        if (data.deliveryLat === undefined || data.deliveryLng === undefined) throw new CheckoutError('KURYER_NUQTA_KERAK', 400);
+        const restPoint: LatLng | null = checked.restaurant.pickupLat !== null && checked.restaurant.pickupLng !== null
+          ? [checked.restaurant.pickupLat, checked.restaurant.pickupLng] : null;
+        const zoneData = await loadZoneData(tx);
+        const q = quoteCourier({
+          restaurant: restPoint,
+          customer: [data.deliveryLat, data.deliveryLng],
+          zones: zoneData.zones,
+          prices: zoneData.prices,
+          sharePercent: courierSettings.sharePercent,
+        });
+        if (!q.ok) throw new CheckoutError('KURYER_ZONA_TASHQARISIDA', 409, { reason: q.reason });
+        if (data.expectedDeliveryFeeSom !== undefined && data.expectedDeliveryFeeSom !== q.priceSom) {
+          throw new CheckoutError('NARX_OZGARGAN', 409, { currentTotalSom: checked.totalSom, currentDeliveryFeeSom: q.priceSom });
+        }
+        courierFields = {
+          deliveryMode: 'COURIER',
+          courierFeeSom: q.priceSom,
+          courierDsShareSom: q.dsShareSom,
+          courierFromZoneId: q.fromZoneId,
+          courierToZoneId: q.toZoneId,
+        };
+      }
       if (isCash) {
         if (!(await cashEnabled(tx))) throw new CheckoutError('NAQD_TOLOV_YOPIQ', 409);
         const cashMax = await loadCashMaxOrderSom(tx);
@@ -326,7 +359,8 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
       // keeps its old behaviour: the restaurant sets the pickup address before accepting.)
       if (!waiting && data.paymentMode === 'REAL' && !checked.restaurant.pickupAddress?.trim()) throw new CheckoutError('RESTORAN_OLIB_KETISH_MANZILI_YOQ', 409);
       // Stage 8B: a REAL order needs at least one approved, enabled card; otherwise the payment would wait in the queue and expire.
-      if (!isCash && data.paymentMode === 'REAL' && (await usableCardCount(tx, data.restaurantId, checked.totalSom)) === 0) {
+      const cardChargeSom = checked.totalSom + (courierFields?.courierFeeSom ?? 0);
+      if (!isCash && data.paymentMode === 'REAL' && (await usableCardCount(tx, data.restaurantId, cardChargeSom)) === 0) {
         throw new CheckoutError('RESTORAN_TOLOV_QABUL_QILMAYDI', 409);
       }
       if (!isPickup && data.deliveryPreference !== 'COURIER' && !data.taxiCompanyId && data.autoTaxi) {
@@ -375,7 +409,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
           deliveryLat: data.deliveryLat, deliveryLng: data.deliveryLng,
           phoneSnapshot: data.phone, taxiCompanyId: data.taxiCompanyId, deliveryPreference: data.deliveryPreference,
           // A pickup order is a pickup from the start: the customer chose it, nobody decides later (database check Order_pickup_consistent).
-          ...(isPickup ? { deliveryMode: 'PICKUP' } : data.deliveryPreference === 'COURIER' ? { deliveryMode: 'COURIER' } : {}),
+          ...(courierFields ?? (isPickup ? { deliveryMode: 'PICKUP' } : {})),
           checkoutKey: data.checkoutKey, createdViaBot: data.createdViaBot,
           allowTaxiFallback: !isPickup && (data.allowTaxiFallback || data.autoTaxi), // automatic assignment implies trying another company when one declines
           totalSom, status: waiting ? 'WAITING_RESTAURANT' : 'PAYMENT_PENDING',

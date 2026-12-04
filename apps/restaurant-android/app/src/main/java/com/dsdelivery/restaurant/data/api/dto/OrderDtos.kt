@@ -1,5 +1,7 @@
 package com.dsdelivery.restaurant.data.api.dto
 
+import com.dsdelivery.restaurant.data.model.CourierDeliveryStatus
+import com.dsdelivery.restaurant.data.model.CourierInfo
 import com.dsdelivery.restaurant.data.model.Order
 import com.dsdelivery.restaurant.data.model.PaymentEvidence
 import com.dsdelivery.restaurant.data.model.PrepInfo
@@ -94,6 +96,15 @@ data class OrderTaxiDto(
     @SerializedName("deliveredAt") val deliveredAt: String? = null
 )
 
+data class OrderCourierDto(
+    @SerializedName("status") val status: String,
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("phone") val phone: String? = null,
+    @SerializedName("assignedAt") val assignedAt: String? = null,
+    @SerializedName("pickedUpAt") val pickedUpAt: String? = null,
+    @SerializedName("deliveredAt") val deliveredAt: String? = null
+)
+
 data class LatLngDto(
     @SerializedName("lat") val lat: Double? = null,
     @SerializedName("lng") val lng: Double? = null
@@ -122,6 +133,7 @@ data class OrderDto(
     @SerializedName("payment") val payment: OrderPaymentDto? = null,
     @SerializedName("cash") val cash: OrderCashDto? = null,
     @SerializedName("taxi") val taxi: OrderTaxiDto? = null,
+    @SerializedName("courier") val courier: OrderCourierDto? = null,
     @SerializedName("taxiCompanyName") val taxiCompanyName: String? = null,
     @SerializedName("delivery") val delivery: OrderDeliveryDto? = null,
     @SerializedName("customerName") val customerName: String? = null,
@@ -234,6 +246,19 @@ fun OrderDto.toDomain(): Order {
         taxiAcceptedAt = taxi?.acceptedAt,
         taxiDispatchedAt = taxi?.dispatchedAt,
         taxiDeliveredAt = taxi?.deliveredAt,
+        isCourier = delivery?.mode == "COURIER",
+        courier = courier?.let { c ->
+            CourierDeliveryStatus.fromRaw(c.status)?.let { st ->
+                CourierInfo(
+                    status = st,
+                    name = c.name,
+                    phone = c.phone,
+                    assignedAt = c.assignedAt,
+                    pickedUpAt = c.pickedUpAt,
+                    deliveredAt = c.deliveredAt
+                )
+            }
+        },
         walkOk = delivery?.preference == "WALK_OK",
         selfDelivery = delivery?.mode == "SELF",
         pickup = delivery?.mode == "PICKUP",

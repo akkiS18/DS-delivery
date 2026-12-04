@@ -29,6 +29,9 @@ export const STAGE_LABEL: Record<CustomerStage, string> = {
   READY: T('Taom tayyor'),
   SELF_DELIVERY: T('Restoran olib bormoqda'),
   PICKUP_READY: T('Tayyor, olib keting'),
+  COURIER_SEARCHING: T('Kuryer qidirilmoqda'),
+  COURIER_ASSIGNED: T('Kuryer tayinlandi'),
+  COURIER_ON_WAY: T('Kuryer yo‘lda'),
   TAXI_REQUESTED: T('Taksi so‘ralgan'),
   TAXI_ACCEPTED: T('Taksi operatori qabul qildi'),
   TAXI_SENT: T('Taksi yo‘lga chiqdi'),
@@ -40,7 +43,11 @@ export const STAGE_LABEL: Record<CustomerStage, string> = {
 };
 
 export const isTerminal = (s: CustomerStage): boolean => s === 'DELIVERED' || s === 'CANCELLED' || s === 'EXPIRED';
-const PAID_STAGES: CustomerStage[] = ['PREPARING', 'READY', 'SELF_DELIVERY', 'PICKUP_READY', 'TAXI_REQUESTED', 'TAXI_ACCEPTED', 'TAXI_SENT', 'DELIVERED'];
+const PAID_STAGES: CustomerStage[] = [
+  'PREPARING', 'READY', 'SELF_DELIVERY', 'PICKUP_READY',
+  'COURIER_SEARCHING', 'COURIER_ASSIGNED', 'COURIER_ON_WAY',
+  'TAXI_REQUESTED', 'TAXI_ACCEPTED', 'TAXI_SENT', 'DELIVERED',
+];
 const WAITING_FOR_PAYMENT: CustomerStage[] = ['PAYMENT_PENDING', 'PAYMENT_CHECKING'];
 /** A payment that was accepted this recently still counts as "just now" when the screen is opened for the first time. */
 const JUST_NOW_MS = 2 * 60_000;
@@ -64,13 +71,17 @@ export const pollIntervalMs = (s: CustomerStage): number | null => (isTerminal(s
 export type StepState = 'done' | 'current' | 'todo' | 'bad';
 export interface Step { key: string; label: string; state: StepState; note?: string }
 
-const ORDER: CustomerStage[] = ['PAYMENT_PENDING', 'PAYMENT_CHECKING', 'PREPARING', 'READY', 'SELF_DELIVERY', 'PICKUP_READY', 'TAXI_REQUESTED', 'TAXI_ACCEPTED', 'TAXI_SENT', 'DELIVERED'];
+const ORDER: CustomerStage[] = [
+  'PAYMENT_PENDING', 'PAYMENT_CHECKING', 'PREPARING', 'READY', 'SELF_DELIVERY', 'PICKUP_READY',
+  'COURIER_SEARCHING', 'COURIER_ASSIGNED', 'COURIER_ON_WAY',
+  'TAXI_REQUESTED', 'TAXI_ACCEPTED', 'TAXI_SENT', 'DELIVERED',
+];
 
 /**
  * The tracking timeline, built only from the real stage. "Taxi accepted" and "Taxi sent" are separate steps (an accepted booking is
  * not a dispatched taxi), and nothing is shown as delivered before the operator-confirmed DELIVERED.
  */
-export function timeline(o: Pick<OrderView, 'stage'> & { deliveryMode?: 'TAXI' | 'SELF' | 'PICKUP' }): Step[] {
+export function timeline(o: Pick<OrderView, 'stage'> & { deliveryMode?: 'TAXI' | 'SELF' | 'PICKUP' | 'COURIER' }): Step[] {
   const stage = o.stage;
   if (stage === 'CANCELLED' || stage === 'EXPIRED') {
     return [{ key: 'placed', label: t('Buyurtma berildi'), state: 'done' }, { key: 'end', label: t(STAGE_LABEL[stage]), state: 'bad' }];
@@ -94,6 +105,8 @@ export function timeline(o: Pick<OrderView, 'stage'> & { deliveryMode?: 'TAXI' |
       ? [step('PICKUP_READY', t('Olib ketishingizni kutmoqda'))]
       : o.deliveryMode === 'SELF' || stage === 'SELF_DELIVERY'
       ? [step('SELF_DELIVERY', t('Restoran olib bormoqda'))]
+      : o.deliveryMode === 'COURIER' || stage.startsWith('COURIER_')
+      ? [step('COURIER_SEARCHING', t('Kuryer qidirilmoqda')), step('COURIER_ASSIGNED', t('Kuryer tayinlandi')), step('COURIER_ON_WAY', t('Kuryer yo‘lda'))]
       : [step('TAXI_REQUESTED', t('Taksi so‘raldi')), step('TAXI_ACCEPTED', t('Operator qabul qildi')), step('TAXI_SENT', t('Taksi yo‘lda'))]),
     step('DELIVERED', o.deliveryMode === 'PICKUP' ? t('Olib ketildi') : t('Yetkazildi')),
   ];
@@ -117,7 +130,9 @@ export interface HeroStep { key: HeroKey; label: string; state: 'done' | 'curren
 const HERO_DONE: Partial<Record<CustomerStage, number>> = {
   PAYMENT_PENDING: 0, PAYMENT_CHECKING: 0,
   PREPARING: 1,
-  READY: 2, SELF_DELIVERY: 2, PICKUP_READY: 2, TAXI_REQUESTED: 2, TAXI_ACCEPTED: 2, TAXI_SENT: 2,
+  READY: 2, SELF_DELIVERY: 2, PICKUP_READY: 2,
+  COURIER_SEARCHING: 2, COURIER_ASSIGNED: 2, COURIER_ON_WAY: 2,
+  TAXI_REQUESTED: 2, TAXI_ACCEPTED: 2, TAXI_SENT: 2,
   DELIVERED: 3,
 };
 

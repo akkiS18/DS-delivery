@@ -110,7 +110,8 @@ export async function takeStaffAction(input: StaffActor & {
       // Stage 4A: a mail match is only a signal. The restaurant actor confirms it against the real bank
       // statement, and the stored match must still be consistent (same order amount, one linked transaction).
       const pay = order.payment;
-      if (!pay || pay.amountTiyin !== BigInt(order.totalSom) * 100n) throw new Error('TOLOV_SUMMASI_MOS_EMAS');
+      const expectedSom = order.totalSom + (order.deliveryMode === 'COURIER' ? (order.courierFeeSom ?? 0) : 0);
+      if (!pay || pay.amountTiyin !== BigInt(expectedSom) * 100n) throw new Error('TOLOV_SUMMASI_MOS_EMAS');
       if (!pay.isTest) {
         const incoming = pay.matchedTransactionId
           ? await tx.incomingTransaction.findUnique({ where: { id: pay.matchedTransactionId } }) : null;

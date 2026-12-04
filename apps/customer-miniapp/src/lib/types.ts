@@ -95,14 +95,21 @@ export interface PaymentOptions {
 }
 export type PaymentMethod = 'CARD' | 'CASH';
 
+export type CourierQuote =
+  | { modeEnabled: false }
+  | { modeEnabled: true; available: true; priceSom: number; taxiBackup: boolean }
+  | { modeEnabled: true; available: false; reason: 'NO_COURIER' | 'NO_POINT' | 'RESTAURANT_NO_POINT' | 'RESTAURANT_OUTSIDE' | 'RESTAURANT_AMBIGUOUS' | 'CUSTOMER_OUTSIDE' | 'CUSTOMER_AMBIGUOUS' | 'NO_PRICE'; taxiBackup: boolean };
+
 export type QuoteResponse =
   | { ok: true; lines: QuoteLine[]; totalSom: number; baseTotalSom?: number; pricing?: PublicPricing; paymentOptions?: PaymentOptions; estimatedPrepMinutes: number; walkingAvailable?: boolean;
     /** "O‘zim olib ketaman" may be chosen here, and where the customer collects the order. Missing (older server) = not offered. */
-    pickupAvailable?: boolean; pickupAddress?: string | null }
+    pickupAvailable?: boolean; pickupAddress?: string | null; courier?: CourierQuote }
   | { ok: false; issues: CheckoutIssue[]; lines: QuoteLine[]; totalSom: number; baseTotalSom?: number; pricing?: PublicPricing };
 
 export type CustomerStage =
-  | 'PAYMENT_PENDING' | 'PAYMENT_CHECKING' | 'PREPARING' | 'READY' | 'SELF_DELIVERY' | 'PICKUP_READY' | 'TAXI_REQUESTED' | 'TAXI_ACCEPTED' | 'TAXI_SENT'
+  | 'PAYMENT_PENDING' | 'PAYMENT_CHECKING' | 'PREPARING' | 'READY' | 'SELF_DELIVERY' | 'PICKUP_READY'
+  | 'COURIER_SEARCHING' | 'COURIER_ASSIGNED' | 'COURIER_ON_WAY'
+  | 'TAXI_REQUESTED' | 'TAXI_ACCEPTED' | 'TAXI_SENT'
   | 'DELIVERED' | 'CANCELLATION_REQUESTED' | 'CANCELLED' | 'EXPIRED' | 'NEEDS_HELP';
 
 export interface PaymentInstructions {
@@ -174,7 +181,7 @@ export interface OrderView {
   platformLine?: { chargedSom: number; waivedSom: number } | null;
   /** Menu value of the free units of a 1+1 promotion (those lines are priced 0); absent/0 = none. */
   promoDiscountSom?: number;
-  delivery: { feeSom: null; note: 'TAXI_TARIFF' };
+  delivery: { feeSom: number | null; note: 'TAXI_TARIFF' | 'DS_COURIER'; payAtDoor?: boolean };
   address: string;
   phone: string | null;
   isTest: boolean;
@@ -182,18 +189,20 @@ export interface OrderView {
     status: string; amountSom: number; mode: 'MOCK' | 'REAL'; queued: boolean; instructions: PaymentInstructions | null;
     /** Absent from an older backend: card. */
     method?: PaymentMethod;
-    /** Cash on delivery: dueSom is handed to the driver; acceptBy = when the restaurant's answer is due (null once accepted). */
-    cash?: { dueSom: number; accepted: boolean; acceptBy: string | null } | null;
+    /** Cash on delivery: dueSom is handed to the driver/courier; acceptBy = when the restaurant's answer is due (null once accepted). */
+    cash?: { dueSom: number; foodSom?: number; deliveryFeeSom?: number; accepted: boolean; acceptBy: string | null } | null;
   } | null;
   prep: PrepClock;
   readyAt: string | null;
   taxi: { stage: string | null; companyName: string } | null;
+  /** DS Kuryer assignment details (absent on non-courier orders and older backends; name/phone appear once ASSIGNED). */
+  courier?: { status: string; name: string | null; phone: string | null } | null;
   /** The taxi service chosen at checkout; known before any dispatch exists. */
   taxiCompanyName?: string | null;
   deliveredAt: string | null;
   /** Walking delivery: what the customer allowed at checkout, and what the restaurant decided at "Tayyor" (absent from an older backend: taxi). */
-  deliveryPreference?: 'TAXI' | 'WALK_OK' | 'PICKUP';
-  deliveryMode?: 'TAXI' | 'SELF' | 'PICKUP';
+  deliveryPreference?: 'TAXI' | 'WALK_OK' | 'PICKUP' | 'COURIER';
+  deliveryMode?: 'TAXI' | 'SELF' | 'PICKUP' | 'COURIER';
   /** Pickup only: the restaurant's address, where the customer collects the order. */
   pickupAddress?: string | null;
   /** "Did you receive it?" is asked once the taxi is on its way; a signal only. */
@@ -230,7 +239,8 @@ export interface OrderSummary {
   itemsMore?: number;
   method?: PaymentMethod;
   /** PICKUP = the customer collects it at the restaurant. An older backend omits it. */
-  deliveryMode?: 'TAXI' | 'SELF' | 'PICKUP';
+  deliveryMode?: 'TAXI' | 'SELF' | 'PICKUP' | 'COURIER';
+  deliveryFeeSom?: number | null;
   /** Stars given to the food (null = not rated) and whether the 24 h window is still open. */
   rating?: number | null;
   canRate?: boolean;
@@ -239,6 +249,7 @@ export interface OrderSummary {
   serverNow?: string;
   prep?: PrepClock;
   taxi?: { stage: string | null; companyName: string } | null;
+  courier?: { status: string; name: string | null; phone: string | null } | null;
 }
 
 /** `priceSom` is the restaurant's own menu price; the customer-facing price comes from pricing (lib/fee.ts). */

@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.dsdelivery.restaurant.data.model.CancelReason
+import com.dsdelivery.restaurant.data.model.CourierDeliveryStatus
 import com.dsdelivery.restaurant.data.model.Order
 import com.dsdelivery.restaurant.data.model.RefundRejectReason
 import com.dsdelivery.restaurant.data.model.OrderAction
@@ -93,6 +94,7 @@ import com.dsdelivery.restaurant.ui.components.ATTENTION_TEXT
 import com.dsdelivery.restaurant.ui.components.ActionConfirmDialog
 import com.dsdelivery.restaurant.ui.components.PaymentPill
 import com.dsdelivery.restaurant.ui.components.rememberNowElapsed
+import com.dsdelivery.restaurant.ui.components.courierStatusText
 import com.dsdelivery.restaurant.ui.components.taxiStageText
 import androidx.compose.runtime.State
 import com.dsdelivery.restaurant.data.model.PaymentStatus
@@ -394,6 +396,9 @@ fun OrderDetailContent(
                     PaymentEvidenceCard(order)
                     RefundCard(order)
 
+                    if (order.courier != null || order.isCourier) {
+                        CourierProgressCard(order)
+                    }
 
                     TimelineCard(order)
 
@@ -582,6 +587,15 @@ fun OrderDetailContent(
                     onTaxi = { callbacks.confirmReady(false) },
                     onDismiss = { callbacks.showReadyConfirm(false) }
                 )
+            } else if (ready?.isCourier == true) {
+                ActionConfirmDialog(
+                    title = "Buyurtma tayyor",
+                    message = "DS kuryeriga xabar yuboriladi.",
+                    confirmText = "Tayyor",
+                    confirmButtonColor = SuccessGreen,
+                    onConfirm = { callbacks.confirmReady(false) },
+                    onDismiss = { callbacks.showReadyConfirm(false) }
+                )
             } else {
                 ActionConfirmDialog(
                     title = "Buyurtma tayyor",
@@ -679,6 +693,7 @@ private fun SummaryCard(order: Order, nowElapsed: State<Long>) {
                 Text(
                     if (order.pickup) "Naqd to‘lov: mijoz olib ketayotganda kassaga ${som(order.cashDueSom ?: order.totalSom)} to‘laydi."
                     else if (order.selfDelivery) "Naqd to‘lov: yetkazganingizda mijozdan ${som(order.cashDueSom ?: order.totalSom)} oling."
+                    else if (order.isCourier) "Naqd to‘lov: DS kuryer mijozdan pul oladi, ${som(order.cashDueSom ?: order.totalSom)} ovqat pulini DS kun oxirida restoranga o‘tkazadi."
                     else if (order.paymentStatus == PaymentStatus.CASH_PENDING) "Naqd to‘lov: buyurtmani qabul qilsangiz, taksi haydovchisi restoranga ${som(order.cashDueSom ?: order.totalSom)} to‘laydi va mijozdan oladi."
                     else "Naqd to‘lov: taksi haydovchisi olib ketayotganda restoranga ${som(order.cashDueSom ?: order.totalSom)} to‘laydi.",
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = BrandDark, modifier = Modifier.padding(top = 6.dp)
@@ -732,6 +747,16 @@ private fun TimelineCard(order: Order) {
                 add(Step("Mijoz olib ketadi", when { s == OrderStatus.COMPLETED -> StepState.DONE; s == OrderStatus.READY -> StepState.CURRENT; else -> StepState.PENDING }, if (s == OrderStatus.READY) "bergach “Mijozga berildi” bosiladi" else "taksi chaqirilmaydi"))
             } else if (order.selfDelivery) {
                 add(Step("Restoran yetkazadi", when { s == OrderStatus.COMPLETED -> StepState.DONE; s == OrderStatus.READY -> StepState.CURRENT; else -> StepState.PENDING }, if (s == OrderStatus.READY) "yetkazgach “Yetkazildi” bosiladi" else null))
+            } else if (order.courier != null || order.isCourier) {
+                val c = order.courier
+                val cState = when (c?.status) {
+                    CourierDeliveryStatus.PICKED_UP, CourierDeliveryStatus.DELIVERED -> StepState.DONE
+                    CourierDeliveryStatus.SEARCHING, CourierDeliveryStatus.OFFERED, CourierDeliveryStatus.ASSIGNED, null -> StepState.CURRENT
+                    CourierDeliveryStatus.NO_SHOW, CourierDeliveryStatus.CANCELLED -> StepState.FAILED
+                    CourierDeliveryStatus.FALLBACK_TAXI -> StepState.CURRENT
+                }
+                val cNote = listOfNotNull(c?.status?.let { courierStatusText(it) } ?: "qidirilmoqda", c?.name).joinToString(" • ")
+                add(Step("DS kuryer", cState, cNote))
             } else add(
                 Step(
                     "Taksi",
@@ -915,6 +940,67 @@ private fun RefundCard(order: Order) {
             Text("To‘langan: ${som(r.paidAmountSom)}" + (r.approvedAmountSom?.let { " • qaytariladi: ${som(it)}" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (r.hasReceipt) Text("Chek yuklangan", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else r.bankReference?.let { Text("Chek raqami: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+@Composable
+private fun CourierProgressCard(order: Order) {
+    val c = order.courier
+    val st = c?.status ?: CourierDeliveryStatus.SEARCHING
+    val assignedDone = c?.assignedAt != null || st in setOf(CourierDeliveryStatus.ASSIGNED, CourierDeliveryStatus.PICKED_UP, CourierDeliveryStatus.DELIVERED)
+    val pickedDone = c?.pickedUpAt != null || st in setOf(CourierDeliveryStatus.PICKED_UP, CourierDeliveryStatus.DELIVERED)
+    val deliveredDone = c?.deliveredAt != null || st == CourierDeliveryStatus.DELIVERED
+    val steps = listOf(
+        Triple("Kuryer qidirilmoqda", true, courierStatusText(st)),
+        Triple("Kuryer tayinlandi", assignedDone, c?.name),
+        Triple("Taomni oldi", pickedDone, null),
+        Triple("Yetkazildi", deliveredDone, null)
+    )
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "DS kuryer" + (c?.name?.let { " • $it" } ?: ""),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (!c?.phone.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.Default.Phone, contentDescription = null, tint = BrandPrimary, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = c!!.phone!!, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = BrandPrimary)
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            steps.forEach { (title, done, note) ->
+                Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 3.dp)) {
+                    if (done) {
+                        Icon(imageVector = Icons.Default.Check, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(18.dp))
+                    } else {
+                        Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                            Box(modifier = Modifier.size(8.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(4.dp)))
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (done) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!note.isNullOrBlank()) {
+                            Text(text = note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -30,7 +30,8 @@ export async function confirmRestaurantCheckedPayment(input: StaffActor & { orde
     const order = await lockedOrder(tx, input);
     const pay = order.payment;
     if (order.status !== 'PAYMENT_PENDING' || !pay || pay.method !== CARD_MANUAL || pay.status !== RESTAURANT_CHECK) return { result: 'STALE' };
-    if (pay.amountTiyin !== BigInt(order.totalSom) * 100n) throw new Error('TOLOV_SUMMASI_MOS_EMAS');
+    const expectedSom = order.totalSom + (order.deliveryMode === 'COURIER' ? (order.courierFeeSom ?? 0) : 0);
+    if (pay.amountTiyin !== BigInt(expectedSom) * 100n) throw new Error('TOLOV_SUMMASI_MOS_EMAS');
     if (!pay.expiresAt || pay.expiresAt <= now) return { result: 'EXPIRED' }; // the sweep expires it; a late tap must not revive it
     const moved = await tx.payment.updateMany({ where: { id: pay.id, status: RESTAURANT_CHECK, method: CARD_MANUAL }, data: { status: 'CONFIRMED_MANUAL' } });
     if (moved.count !== 1) return { result: 'STALE' };

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, MapPin, ShoppingBag } from 'lucide-react';
+import { ChevronLeft, MapPin, Phone, ShoppingBag } from 'lucide-react';
 import { Button, ErrorBox, Icon, Skeletons, Sheet } from '../components/ui';
 import { PayCard } from '../components/PayCard';
 import { PaidDialog } from '../components/PaidDialog';
@@ -83,6 +83,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
   const cash = pay?.method === 'CASH';
   // "O‘zim olib ketaman": no taxi, the customer collects the order at the restaurant (and pays cash at its counter).
   const pickup = o.deliveryMode === 'PICKUP';
+  const courierDelivery = o.deliveryMode === 'COURIER' || o.stage.startsWith('COURIER_') || o.courier !== undefined && o.courier !== null;
   const awaiting = o.stage === 'PAYMENT_PENDING';
   const payLeft = awaiting && anchor ? paymentRemainingSeconds(ins?.expiresAt, anchor, perfNow) : null;
   const trouble = troubleHint(o, payLeft);
@@ -157,8 +158,23 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
           </div>
         )}
         {o.stage === 'SELF_DELIVERY' && <div className="banner notice">{t('Restoran buyurtmani o‘zi olib boradi. Taksi chaqirilmaydi, yetkazish uchun alohida haq to‘lamaysiz.')}</div>}
+        {!isTerminal(o.stage) && (o.courier || (courierDelivery && ['COURIER_SEARCHING', 'COURIER_ASSIGNED', 'COURIER_ON_WAY'].includes(o.stage))) && (
+          <div className="banner notice stack" role="status">
+            {o.courier?.name
+              ? <>
+                  <strong>{t('Kuryer: {name}', { name: o.courier.name })}</strong>
+                  {o.courier.phone && (
+                    <a className="btn secondary" href={`tel:${o.courier.phone}`}>
+                      <Icon as={Phone} size={18} />
+                      <span>{t('Kuryerga qo‘ng‘iroq qilish')} ({o.courier.phone})</span>
+                    </a>
+                  )}
+                </>
+              : <span>{t('Kuryer qidirilmoqda. Kuryer biriktirilgach uning ismi va telefoni shu yerda ko‘rinadi.')}</span>}
+          </div>
+        )}
         {o.deliveryPreference === 'WALK_OK' && ['PAYMENT_PENDING', 'PAYMENT_CHECKING', 'PREPARING'].includes(o.stage) && (
-          <div className="banner notice">{t('Siz “uyim yaqin, piyoda olib borsa bo‘ladi” deb belgilagansiz. Yakuniy qarorni restoran qiladi: rozi bo‘lmasa, taksi chaqiriladi.')}</div>
+          <div className="banner notice">{t('Siz “uyim yaqin, piyoda olib borsa bo‘ladi” deb belgilagansiz. Yakuniy qarorni restoran qiladi: rozi bo‘lmasa, yetkazib berish chaqiriladi.')}</div>
         )}
         {o.stage === 'NEEDS_HELP' && <div className="banner warn">{t('Yetkazishni tashkil qilishda yordam kerak. Jamoamiz hal qilmoqda — buyurtmangiz bekor bo‘lmaydi.')}</div>}
         {o.stage === 'EXPIRED' && <div className="banner bad">{cash ? t('Restoran buyurtmani vaqtida tasdiqlamadi.') : t('To‘lov muddati tugadi.')} {t('Yangi buyurtma bering.')}</div>}
@@ -191,14 +207,14 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
       {awaiting && pay && cash && (
         <div className="card stack" aria-label={t('Naqd to‘lov')}>
           <h2 style={{ fontSize: 17 }}>{t('Naqd to‘lov')}</h2>
-          <div className="row between"><span>{pickup ? t('Kassada to‘lanadigan summa') : t('Haydovchiga beriladigan summa')}</span><span className="bold mono" style={{ fontSize: 20 }}>{som(pay.cash?.dueSom ?? pay.amountSom)}</span></div>
+          <div className="row between"><span>{pickup ? t('Kassada to‘lanadigan summa') : courierDelivery ? t('Kuryerga beriladigan summa') : t('Haydovchiga beriladigan summa')}</span><span className="bold mono" style={{ fontSize: 20 }}>{som(pay.cash?.dueSom ?? pay.amountSom)}</span></div>
           <div className="banner" role="status"><strong>{t('Restoran buyurtmani tasdiqlashini kutyapmiz.')}</strong><br />{pay.cash?.acceptBy ? t('Tasdiqlangach taom tayyorlanadi. Javob muddati: {time} gacha. Karta yoki o‘tkazma kerak emas.', { time: clock(pay.cash.acceptBy) }) : t('Tasdiqlangach taom tayyorlanadi. Karta yoki o‘tkazma kerak emas.')}</div>
         </div>
       )}
       {!awaiting && cash && pay?.cash && !isTerminal(o.stage) && (
         <div className="card stack" aria-label={t('Naqd to‘lov')}>
           <div className="row between"><span className="bold">{t('Naqd to‘lov')}</span><span className="bold mono">{som(pay.cash.dueSom)}</span></div>
-          <p className="sub small">{pickup ? t('Taom narxini olib ketayotganda restoran kassasiga to‘laysiz.') : t('Taom narxini yetkazib berilganda haydovchiga bering. Yetkazish haqi taksi tarifi bo‘yicha alohida.')}</p>
+          <p className="sub small">{pickup ? t('Taom narxini olib ketayotganda restoran kassasiga to‘laysiz.') : courierDelivery ? t('Taom va yetkazish haqini buyurtmani olganda kuryerga naqd berasiz.') : t('Taom narxini yetkazib berilganda haydovchiga bering. Yetkazish haqi taksi tarifi bo‘yicha alohida.')}</p>
         </div>
       )}
 
@@ -257,9 +273,15 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
         {o.platformLine ? (<>
           <div className="row between"><span className="bold">{t('Taomlar')}</span><span className="bold mono">{som(o.foodTotalSom - o.platformLine.chargedSom)}</span></div>
           <PlatformLineRow chargedSom={o.platformLine.chargedSom} waivedSom={o.platformLine.waivedSom} />
-          <div className="row between"><span className="bold">{pickup ? t('Jami') : t('Jami (taksidan tashqari)')}</span><span className="bold mono">{som(o.foodTotalSom)}</span></div>
+          <div className="row between"><span className="bold">{pickup || o.delivery.note === 'DS_COURIER' ? t('Jami') : t('Jami (taksidan tashqari)')}</span><span className="bold mono">{som(o.foodTotalSom)}</span></div>
         </>) : <div className="row between"><span className="bold">{t('Taomlar jami')}</span><span className="bold mono">{som(o.foodTotalSom)}</span></div>}
-        {!pickup && <TaxiFareBox selfDelivered={o.deliveryMode === 'SELF'} walk={o.deliveryPreference === 'WALK_OK' && ['PAYMENT_PENDING', 'PAYMENT_CHECKING', 'PREPARING'].includes(o.stage)} taxiName={o.taxiCompanyName ?? null} />}
+        {o.delivery.note === 'DS_COURIER' && o.delivery.feeSom !== null ? (
+          <>
+            <div className="row between small"><span>{t('DS kuryer')}</span><span className="mono">{som(o.delivery.feeSom)}</span></div>
+            <div className="row between"><span className="bold">{t('Jami (yetkazish bilan)')}</span><span className="bold mono">{som(o.foodTotalSom + o.delivery.feeSom)}</span></div>
+            {o.delivery.payAtDoor && <div className="banner notice">{t('Yetkazish haqini ({sum}) eshik oldida kuryerga naqd berasiz.', { sum: som(o.delivery.feeSom) })}</div>}
+          </>
+        ) : (!pickup && <TaxiFareBox selfDelivered={o.deliveryMode === 'SELF'} walk={o.deliveryPreference === 'WALK_OK' && ['PAYMENT_PENDING', 'PAYMENT_CHECKING', 'PREPARING'].includes(o.stage)} taxiName={o.taxiCompanyName ?? null} />)}
         {pickup
           ? <div className="sub small row" style={{ alignItems: 'flex-start' }}><Icon as={ShoppingBag} size={16} className="shrink" /><span className="grow">{t('O‘zim olib ketaman')}{o.pickupAddress ? ` • ${o.pickupAddress}` : ''}</span></div>
           : <div className="sub small row" style={{ alignItems: 'flex-start' }}><Icon as={MapPin} size={16} className="shrink" /><span className="grow">{o.address}</span></div>}

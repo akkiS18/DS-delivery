@@ -111,7 +111,7 @@ const OPEN_REFUND = ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'];
 const detailSelect = {
   id: true, code: true, status: true, totalSom: true, serviceFeeSom: true, createdAt: true, estimatedPrepMinutes: true, prepMinutes: true, prepChosenMinutes: true,
   addressText: true, phoneSnapshot: true, paymentIsTest: true, createdViaBot: true, isDemo: true, rejectReason: true,
-  deliveryPreference: true, deliveryMode: true, selfDeliveredAt: true, pickedUpAt: true, deliveryLat: true, deliveryLng: true,
+  deliveryPreference: true, deliveryMode: true, selfDeliveredAt: true, pickedUpAt: true, courierDeliveredAt: true, courierFeeSom: true, deliveryLat: true, deliveryLng: true,
   restaurantDeadlineAt: true, acceptedAt: true, paymentVerifiedAt: true, preparingStartedAt: true, readyAt: true,
   restaurantId: true,
   restaurant: { select: { defaultPrepMinutes: true, isPaused: true } },
@@ -121,6 +121,10 @@ const detailSelect = {
   payment: { select: { number: true, status: true, method: true, expiresAt: true, isTest: true, amountTiyin: true, assignedAt: true, matchedAt: true, matchedTransactionId: true, card: { select: { last4: true } } } },
   taxiDispatches: { orderBy: { attemptNo: 'desc' }, take: 1, select: {
     status: true, attemptNo: true, acceptedAt: true, dispatchedAt: true, deliveredAt: true, taxiCompany: { select: { name: true } },
+  } },
+  courierDeliveries: { orderBy: { createdAt: 'desc' }, take: 1, select: {
+    status: true, assignedAt: true, pickedUpAt: true, deliveredAt: true,
+    courier: { select: { name: true, phone: true } },
   } },
   refundRequests: { orderBy: { number: 'desc' }, take: 1, select: {
     id: true, number: true, kind: true, status: true, reasonCode: true, requestedByType: true, paidAmountTiyin: true,
@@ -225,6 +229,8 @@ export function prepClock(o: Pick<Row, 'status' | 'preparingStartedAt' | 'prepMi
 export function orderView(o: Row, extras: Extras = NO_EXTRAS, now = new Date()) {
   const refund = o.refundRequests[0] ?? null;
   const taxi = o.taxiDispatches[0];
+  const c = o.courierDeliveries[0] ?? null;
+  const cAssigned = c !== null && ['ASSIGNED', 'PICKED_UP', 'DELIVERED', 'NO_SHOW'].includes(c.status);
   return {
     serverNow: now.toISOString(),
     prep: prepClock(o, now),
@@ -266,6 +272,14 @@ export function orderView(o: Row, extras: Extras = NO_EXTRAS, now = new Date()) 
       status: taxi.status, stage: taxiStage(taxi.status), attemptNo: taxi.attemptNo,
       companyName: taxi.taxiCompany.name, acceptedAt: iso(taxi.acceptedAt),
       dispatchedAt: iso(taxi.dispatchedAt), deliveredAt: iso(taxi.deliveredAt),
+    } : null,
+    courier: c && c.status !== 'FALLBACK_TAXI' ? {
+      status: c.status,
+      name: cAssigned ? (c.courier?.name ?? null) : null,
+      phone: cAssigned ? (c.courier?.phone ?? null) : null,
+      assignedAt: iso(c.assignedAt),
+      pickedUpAt: iso(c.pickedUpAt),
+      deliveredAt: iso(c.deliveredAt),
     } : null,
     taxiCompanyName: o.taxiCompany?.name ?? null,
     /** Walking delivery. preference: what the customer allowed (TAXI | WALK_OK); mode: what happens (TAXI | SELF, fixed at "Tayyor").

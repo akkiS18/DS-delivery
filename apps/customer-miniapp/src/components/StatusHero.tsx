@@ -1,4 +1,4 @@
-import { CreditCard, ChefHat, Car, Footprints, PackageCheck, ShoppingBag, XCircle, MessageCircle, Hourglass, Check, type LucideIcon } from 'lucide-react';
+import { CreditCard, ChefHat, Car, Footprints, PackageCheck, ShoppingBag, Truck, XCircle, MessageCircle, Hourglass, Check, type LucideIcon } from 'lucide-react';
 import { Icon } from './ui';
 import { heroSteps, type HeroKey } from '../lib/order';
 import type { CustomerStage } from '../lib/types';
@@ -14,6 +14,9 @@ const HEADLINE: Record<CustomerStage, string> = {
   READY: T('Taom tayyor'),
   SELF_DELIVERY: T('Restoran o‘zi olib bormoqda'),
   PICKUP_READY: T('Tayyor — restorandan olib keting'),
+  COURIER_SEARCHING: T('Kuryer qidirilmoqda'),
+  COURIER_ASSIGNED: T('Kuryer tayinlandi'),
+  COURIER_ON_WAY: T('Kuryer yo‘lda'),
   TAXI_REQUESTED: T('Haydovchi qidirilmoqda'),
   TAXI_ACCEPTED: T('Haydovchi qidirilmoqda'),
   TAXI_SENT: T('Buyurtmangiz yo‘lda'),
@@ -25,7 +28,9 @@ const HEADLINE: Record<CustomerStage, string> = {
 };
 
 const BIG_ICON: Record<CustomerStage, LucideIcon> = {
-  PAYMENT_PENDING: CreditCard, PAYMENT_CHECKING: Hourglass, PREPARING: ChefHat, READY: ChefHat, SELF_DELIVERY: Footprints, PICKUP_READY: ShoppingBag, TAXI_REQUESTED: Car, TAXI_ACCEPTED: Car,
+  PAYMENT_PENDING: CreditCard, PAYMENT_CHECKING: Hourglass, PREPARING: ChefHat, READY: ChefHat, SELF_DELIVERY: Footprints, PICKUP_READY: ShoppingBag,
+  COURIER_SEARCHING: Truck, COURIER_ASSIGNED: Truck, COURIER_ON_WAY: Truck,
+  TAXI_REQUESTED: Car, TAXI_ACCEPTED: Car,
   TAXI_SENT: Car, DELIVERED: PackageCheck, CANCELLATION_REQUESTED: Hourglass, CANCELLED: XCircle, EXPIRED: XCircle, NEEDS_HELP: MessageCircle,
 };
 

@@ -130,7 +130,7 @@ export class PaymentEngineV3 {
   /** Atomic checkout: an Order and its Payment are created under one DB transaction.
    * No orphan PAYMENT_PENDING order after an application crash between two writes.
    */
-  async createCheckout<T extends { id: string; restaurantId: string; totalSom: number }>(
+  async createCheckout<T extends { id: string; restaurantId: string; totalSom: number; deliveryMode?: string; courierFeeSom?: number | null }>(
     createOrder: (tx: Prisma.TransactionClient) => Promise<T>,
     isTest: boolean,
   ): Promise<{ order: T; payment: Payment }> {
@@ -138,7 +138,8 @@ export class PaymentEngineV3 {
       const now = new Date();
       await this.expireWithin(tx, now);
       const order = await createOrder(tx);
-      const amountTiyin = BigInt(order.totalSom) * 100n;
+      const paySom = order.totalSom + (order.deliveryMode === 'COURIER' ? (order.courierFeeSom ?? 0) : 0);
+      const amountTiyin = BigInt(paySom) * 100n;
       allowedMoney(amountTiyin);
       const payment = await tx.payment.create({
         data: { amountTiyin, isTest, status: 'QUEUED', restaurantId: order.restaurantId, orderId: order.id },
@@ -201,14 +202,15 @@ export class PaymentEngineV3 {
    * confirmation (restaurant/manual-payment.ts) is the only way to CONFIRMED_MANUAL. expiresAt only bounds how long the restaurant may take; the customer
    * is never shown it. Of the restaurant's active cards the one with the fewest open checks is shown.
    */
-  async createManualCheckout<T extends { id: string; restaurantId: string; totalSom: number }>(
+  async createManualCheckout<T extends { id: string; restaurantId: string; totalSom: number; deliveryMode?: string; courierFeeSom?: number | null }>(
     createOrder: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<{ order: T; payment: Payment }> {
     return this.locked(async tx => {
       const now = new Date();
       await this.expireWithin(tx, now);
       const order = await createOrder(tx);
-      const amountTiyin = BigInt(order.totalSom) * 100n;
+      const paySom = order.totalSom + (order.deliveryMode === 'COURIER' ? (order.courierFeeSom ?? 0) : 0);
+      const amountTiyin = BigInt(paySom) * 100n;
       allowedMoney(amountTiyin);
       const restaurant = await tx.restaurant.findUnique({ where: { id: order.restaurantId }, select: { manualPaymentCheck: true, collectsToPlatform: true } });
       if (!restaurant?.manualPaymentCheck || restaurant.collectsToPlatform) throw new Error('QOLDA_TEKSHIRUV_YOQILMAGAN');
@@ -232,12 +234,17 @@ export class PaymentEngineV3 {
 
   /** The customer's card payment is still QUEUED (no card was free, nothing to pay yet): turn it into a cash order. A payment that already has a
    *  card (AWAITING) is never converted: the customer may already have transferred the money. Call inside runLocked. */
-  async switchQueuedToCash(tx: Prisma.TransactionClient, orderId: string, now: Date, actor: { type: string; id: string }): Promise<'SWITCHED' | 'NOT_QUEUED'> {
+  async switchQueuedToCash(
+    tx: Prisma.TransactionClient, orderId: string, now: Date, actor: { type: string; id: string }, cashAmountTiyin?: bigint,
+  ): Promise<'SWITCHED' | 'NOT_QUEUED'> {
     const p = await tx.payment.findUnique({ where: { orderId } });
     if (!p || p.method !== 'CARD' || p.status !== 'QUEUED') return 'NOT_QUEUED';
     const { count } = await tx.payment.updateMany({
       where: { id: p.id, status: 'QUEUED', method: 'CARD', cardId: null },
-      data: { status: CASH_PENDING, method: 'CASH', expiresAt: new Date(now.getTime() + cashAcceptWindowMs()) },
+      data: {
+        status: CASH_PENDING, method: 'CASH', expiresAt: new Date(now.getTime() + cashAcceptWindowMs()),
+        ...(cashAmountTiyin !== undefined ? { amountTiyin: cashAmountTiyin } : {}),
+      },
     });
     if (count !== 1) return 'NOT_QUEUED';
     await record(tx, { paymentId: p.id, action: 'SWITCHED_TO_CASH', fromStatus: 'QUEUED', toStatus: CASH_PENDING, actorType: actor.type, actorId: actor.id });

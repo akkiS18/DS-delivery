@@ -127,11 +127,16 @@ export async function listTaxiOptions() {
 
 // ------------------------------------------------------------------------------------------------ the customer's own orders
 export type CustomerStage =
-  | 'PAYMENT_PENDING' | 'PAYMENT_CHECKING' | 'PREPARING' | 'READY' | 'SELF_DELIVERY' | 'PICKUP_READY' | 'TAXI_REQUESTED' | 'TAXI_ACCEPTED' | 'TAXI_SENT'
+  | 'PAYMENT_PENDING' | 'PAYMENT_CHECKING' | 'PREPARING' | 'READY' | 'SELF_DELIVERY' | 'PICKUP_READY'
+  | 'COURIER_SEARCHING' | 'COURIER_ASSIGNED' | 'COURIER_ON_WAY'
+  | 'TAXI_REQUESTED' | 'TAXI_ACCEPTED' | 'TAXI_SENT'
   | 'DELIVERED' | 'CANCELLATION_REQUESTED' | 'CANCELLED' | 'EXPIRED' | 'NEEDS_HELP';
 
-/** One honest stage per order for the tracking screen, derived only from the real order and taxi dispatch state. */
-export function customerStage(status: string, paymentStatus: string | null, taxi: TaxiStage | null, now = new Date(), selfDelivery = false, pickup = false): CustomerStage {
+/** One honest stage per order for the tracking screen, derived only from the real order, courier delivery and taxi dispatch state. */
+export function customerStage(
+  status: string, paymentStatus: string | null, taxi: TaxiStage | null, now = new Date(),
+  selfDelivery = false, pickup = false, courierStatus: string | null = null,
+): CustomerStage {
   void now;
   switch (status) {
     case 'COMPLETED': return 'DELIVERED';
@@ -147,6 +152,16 @@ export function customerStage(status: string, paymentStatus: string | null, taxi
       if (status === 'READY' && selfDelivery) return 'SELF_DELIVERY';
       // Pickup: ready and waiting at the restaurant for the customer (it never has a taxi).
       if (pickup) return status === 'READY' ? 'PICKUP_READY' : 'PREPARING';
+      if (courierStatus && courierStatus !== 'FALLBACK_TAXI' && courierStatus !== 'CANCELLED') {
+        if (courierStatus === 'PICKED_UP') return 'COURIER_ON_WAY';
+        if (courierStatus === 'DELIVERED') return 'DELIVERED';
+        if (courierStatus === 'NO_SHOW') return 'NEEDS_HELP';
+        if (status === 'READY') {
+          if (courierStatus === 'ASSIGNED') return 'COURIER_ASSIGNED';
+          if (courierStatus === 'SEARCHING' || courierStatus === 'OFFERED') return 'COURIER_SEARCHING';
+        }
+        if (status === 'PREPARING') return 'PREPARING';
+      }
       if (taxi === 'NEEDS_HELP') return 'NEEDS_HELP';
       if (taxi === 'DISPATCHED') return 'TAXI_SENT';
       if (taxi === 'ACCEPTED') return 'TAXI_ACCEPTED';
@@ -164,6 +179,7 @@ const orderInclude = {
   // number: the approved payee number the customer is shown (payeeNumber() needs it; without it the screen says "not configured").
   payment: { include: { card: { select: { last4: true, isTest: true, number: true, holderName: true } } } },
   taxiDispatches: { orderBy: { attemptNo: 'desc' as const }, take: 1, select: { status: true, deliveredAt: true, taxiCompany: { select: { name: true } } } },
+  courierDeliveries: { orderBy: { createdAt: 'desc' as const }, take: 1, select: { status: true, feeCashSom: true, deliveredAt: true, courier: { select: { name: true, phone: true } } } },
   refundRequests: { orderBy: { number: 'desc' as const }, take: 1, select: { status: true, receiptKey: true } },
   rating: { select: { stars: true, reasons: true, note: true } },
 } as const;
@@ -219,12 +235,17 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
   const pay = o.payment;
   const taxi = o.taxiDispatches[0];
   const taxiSt = taxi ? taxiStage(taxi.status) : null;
+  const courierRow = o.courierDeliveries[0] ?? null;
+  const courierActive = courierRow && courierRow.status !== 'FALLBACK_TAXI' ? courierRow : null;
+  const courierAssigned = courierActive !== null && ['ASSIGNED', 'PICKED_UP', 'DELIVERED', 'NO_SHOW'].includes(courierActive.status);
   const pickup = o.deliveryMode === 'PICKUP';
-  const stage = customerStage(o.status, pay?.status ?? null, taxiSt, now, o.deliveryMode === 'SELF', pickup);
-  const deliveredAt = taxi?.deliveredAt ?? o.selfDeliveredAt ?? o.pickedUpAt ?? null;
+  const stage = customerStage(o.status, pay?.status ?? null, taxiSt, now, o.deliveryMode === 'SELF', pickup, courierActive?.status ?? null);
+  const deliveredAt = taxi?.deliveredAt ?? o.courierDeliveredAt ?? courierActive?.deliveredAt ?? o.selfDeliveredAt ?? o.pickedUpAt ?? null;
   const refund = o.refundRequests[0] ?? null;
   const openRefund = refund !== null && OPEN_REFUND.includes(refund.status);
   const cash = pay?.method === 'CASH';
+  const isCourier = o.deliveryMode === 'COURIER';
+  const deliveryFeeSom = isCourier ? (o.courierFeeSom ?? null) : null;
   // The restaurant's one-tap "Qabul qildim" (prepChosenMinutes) is its acceptance of a paid card order; for cash it is the cash accept.
   // Owner decision 2026-10-31: the customer can cancel only until the restaurant accepted; afterwards a serious reason is a phone call (no button).
   const accepted = cash ? pay?.status === 'CASH_ACCEPTED' : o.prepChosenMinutes !== null;
@@ -248,32 +269,45 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
     /** The restaurant's own number, shown where the customer must contact it (a payment that cannot be matched automatically). */
     restaurantPhone: o.restaurant.pickupPhone ?? null,
     items: o.items,
-    // Food and delivery are separate. Delivery is priced by the taxi service; the platform never states an amount.
+    // Food and delivery are separate. Taxi delivery is priced by the taxi service; DS courier delivery has a frozen zone price.
     foodTotalSom: o.totalSom,
     /** The separate "Platforma xizmati" line (LINE fee mode): what was charged on top of the items, or what was crossed out as a discount. null for every other order. */
     platformLine: platformLineOf(o.feeRuleCode ?? null, o.serviceFeeSom ?? null),
     /** Menu value of the free units given by a 1+1 promotion (the lines priced 0 above); 0 = none. */
     promoDiscountSom: o.promoDiscountSom,
-    delivery: { feeSom: null, note: 'TAXI_TARIFF' as const },
+    delivery: isCourier && deliveryFeeSom !== null
+      ? { feeSom: deliveryFeeSom, note: 'DS_COURIER' as const, payAtDoor: !cash && (courierActive?.feeCashSom ?? 0) > 0 }
+      : { feeSom: null, note: 'TAXI_TARIFF' as const },
     address: o.addressText, phone: o.phoneSnapshot,
     isTest: o.paymentIsTest,
     payment: pay && {
       status: pay.status, amountSom: Number(pay.amountTiyin / 100n), mode: pay.isTest ? 'MOCK' as const : 'REAL' as const,
       queued: pay.status === 'QUEUED', instructions,
       method: cash ? 'CASH' as const : 'CARD' as const,
-      // Cash on delivery: nothing is paid in the app; the customer hands the food total to the driver. acceptBy = the restaurant's answer deadline.
-      cash: cash ? { dueSom: o.totalSom, accepted: pay.status === 'CASH_ACCEPTED', acceptBy: pay.status === 'CASH_PENDING' ? pay.expiresAt?.toISOString() ?? null : null } : null,
+      // Cash on delivery: nothing is paid in the app; the customer hands food (+ fixed courier fee if DS Kuryer) at the door. acceptBy = the restaurant's answer deadline.
+      cash: cash ? {
+        dueSom: o.totalSom + (deliveryFeeSom ?? 0),
+        foodSom: o.totalSom,
+        deliveryFeeSom: deliveryFeeSom ?? 0,
+        accepted: pay.status === 'CASH_ACCEPTED',
+        acceptBy: pay.status === 'CASH_PENDING' ? pay.expiresAt?.toISOString() ?? null : null,
+      } : null,
     },
     prep: customerPrep(o, now),
     readyAt: o.readyAt?.toISOString() ?? null,
     taxi: taxi ? { stage: taxiSt, companyName: taxi.taxiCompany.name } : null,
+    courier: courierActive ? {
+      status: courierActive.status,
+      name: courierAssigned ? (courierActive.courier?.name ?? null) : null,
+      phone: courierAssigned ? (courierActive.courier?.phone ?? null) : null,
+    } : null,
     // The taxi service the customer picked (or the one assigned automatically); shown on the order before any dispatch exists.
     taxiCompanyName: o.taxiCompany?.name ?? null,
-    deliveredAt: deliveredAt?.toISOString() ?? null, // the operator-confirmed (taxi) or restaurant-reported (self delivery) time; nothing earlier counts as delivered
+    deliveredAt: deliveredAt?.toISOString() ?? null, // the operator-confirmed (taxi), courier-reported, or restaurant-reported (self delivery) time; nothing earlier counts as delivered
     // Walking delivery: what the customer allowed at checkout and what the restaurant decided (TAXI until it presses "Tayyor").
     // PICKUP ("O‘zim olib ketaman") is both: the customer chose it and it is what happens.
-    deliveryPreference: o.deliveryPreference === 'WALK_OK' ? 'WALK_OK' as const : pickup ? 'PICKUP' as const : 'TAXI' as const,
-    deliveryMode: o.deliveryMode === 'SELF' ? 'SELF' as const : pickup ? 'PICKUP' as const : 'TAXI' as const,
+    deliveryPreference: o.deliveryPreference === 'WALK_OK' ? 'WALK_OK' as const : o.deliveryPreference === 'COURIER' ? 'COURIER' as const : pickup ? 'PICKUP' as const : 'TAXI' as const,
+    deliveryMode: o.deliveryMode === 'SELF' ? 'SELF' as const : o.deliveryMode === 'COURIER' ? 'COURIER' as const : pickup ? 'PICKUP' as const : 'TAXI' as const,
     /** Pickup only: where the customer collects the order (the restaurant's own address). */
     pickupAddress: pickup ? o.restaurant.pickupAddress?.trim() || null : null,
     // "Did you receive it?": asked once the taxi is on its way (or the operator says delivered). A signal only: it never changes the order status.
@@ -299,6 +333,6 @@ export async function listCustomerOrders(owner: CustomerOwner, limit = 20) {
   });
   return rows.map(r => {
     const v = customerOrderView(r);
-    return { id: v.id, code: v.code, status: v.status, stage: v.stage, createdAt: v.createdAt, restaurantId: r.restaurantId, reorder: reorderLines(r.items), restaurantName: v.restaurantName, restaurantImageUrl: v.restaurantImageUrl, foodTotalSom: v.foodTotalSom, itemsCount: v.items.reduce((n, i) => n + i.quantity, 0), itemsPreview: v.items.slice(0, 3).map(i => ({ name: i.name, quantity: i.quantity })), itemsMore: Math.max(0, v.items.length - 3), serverNow: v.serverNow, prep: v.prep, taxi: v.taxi, method: v.payment?.method ?? 'CARD', deliveryMode: v.deliveryMode, rating: v.rating?.stars ?? null, canRate: v.canRate, rateUntil: v.rateUntil };
+    return { id: v.id, code: v.code, status: v.status, stage: v.stage, createdAt: v.createdAt, restaurantId: r.restaurantId, reorder: reorderLines(r.items), restaurantName: v.restaurantName, restaurantImageUrl: v.restaurantImageUrl, foodTotalSom: v.foodTotalSom, deliveryFeeSom: v.delivery.feeSom, itemsCount: v.items.reduce((n, i) => n + i.quantity, 0), itemsPreview: v.items.slice(0, 3).map(i => ({ name: i.name, quantity: i.quantity })), itemsMore: Math.max(0, v.items.length - 3), serverNow: v.serverNow, prep: v.prep, taxi: v.taxi, courier: v.courier, method: v.payment?.method ?? 'CARD', deliveryMode: v.deliveryMode, rating: v.rating?.stars ?? null, canRate: v.canRate, rateUntil: v.rateUntil };
   });
 }

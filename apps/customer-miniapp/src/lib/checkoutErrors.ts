@@ -3,13 +3,14 @@ import { ApiError } from './api';
 import type { CheckoutIssue, PublicPricing, QuoteLine } from './types';
 import { opensText, som } from './format';
 
-export type ErrorKind = 'PRICE' | 'CLOSED' | 'UNAVAILABLE' | 'PHONE' | 'NETWORK' | 'AUTH' | 'LIMIT' | 'NO_TAXI' | 'NO_PICKUP' | 'CASH' | 'VALIDATION' | 'OTHER';
+export type ErrorKind = 'PRICE' | 'CLOSED' | 'UNAVAILABLE' | 'PHONE' | 'NETWORK' | 'AUTH' | 'LIMIT' | 'NO_TAXI' | 'NO_PICKUP' | 'NO_COURIER' | 'CASH' | 'VALIDATION' | 'OTHER';
 export interface Described {
   kind: ErrorKind;
   message: string;
   retryable: boolean;
   currentLines?: QuoteLine[];
   currentTotalSom?: number;
+  currentDeliveryFeeSom?: number;
   /** The fee model the server uses now: the cart is re-priced with it, so a second tap sends the right total. */
   pricing?: PublicPricing;
   unavailableIds?: string[];
@@ -18,7 +19,7 @@ export interface Described {
 /** One place that turns every backend refusal into a customer message and the action the screen should take. */
 export function describeCheckoutError(e: unknown): Described {
   if (!(e instanceof ApiError)) return { kind: 'OTHER', message: t('Kutilmagan xatolik. Qayta urinib ko‘ring.'), retryable: true };
-  const d = (e.details ?? {}) as { currentLines?: QuoteLine[]; currentTotalSom?: number; pricing?: PublicPricing; issues?: CheckoutIssue[] };
+  const d = (e.details ?? {}) as { currentLines?: QuoteLine[]; currentTotalSom?: number; currentDeliveryFeeSom?: number; pricing?: PublicPricing; issues?: CheckoutIssue[] };
   switch (e.code) {
     case 'NARX_OZGARGAN':
       return {
@@ -26,6 +27,7 @@ export function describeCheckoutError(e: unknown): Described {
         message: t('Narxlar o‘zgargan. Yangi jami: {total}. Buyurtma yaratilmadi va pul olinmadi.', { total: d.currentTotalSom !== undefined ? som(d.currentTotalSom) : t('savatni ko‘ring') }),
         ...(d.currentLines ? { currentLines: d.currentLines } : {}),
         ...(d.currentTotalSom !== undefined ? { currentTotalSom: d.currentTotalSom } : {}),
+        ...(d.currentDeliveryFeeSom !== undefined ? { currentDeliveryFeeSom: d.currentDeliveryFeeSom } : {}),
         ...(d.pricing ? { pricing: d.pricing } : {}),
       };
     case 'MAHSULOT_MAVJUD_EMAS':
@@ -53,6 +55,14 @@ export function describeCheckoutError(e: unknown): Described {
       return { kind: 'NO_PICKUP', retryable: false, message: t('Bu restoranda hozir o‘zingiz olib ketish mumkin emas. Yetkazish usulini tanlang; buyurtma yaratilmadi va pul olinmadi.') };
     case 'PIYODA_YETKAZISH_MAVJUD_EMAS':
       return { kind: 'OTHER', retryable: false, message: t('Bu restoran piyoda yetkazmaydi. Taksi bilan yetkazishni tanlang; buyurtma yaratilmadi va pul olinmadi.') };
+    case 'HOZIR_KURYER_YOQ':
+      return { kind: 'NO_COURIER', retryable: true, message: t('Hozir bo‘sh kuryer yo‘q. Olib ketish yoki piyoda yetkazishni tanlashingiz mumkin; pul olinmadi.') };
+    case 'KURYER_MAVJUD_EMAS':
+      return { kind: 'NO_COURIER', retryable: true, message: t('DS kuryer xizmati hozircha o‘chiq. Taksi yoki olib ketishni tanlang; pul olinmadi.') };
+    case 'KURYER_ZONA_TASHQARISIDA':
+      return { kind: 'NO_COURIER', retryable: false, message: t('Manzil DS kuryer zonasidan tashqarida. Taksi yoki olib ketishni tanlang; pul olinmadi.') };
+    case 'KURYER_NUQTA_KERAK':
+      return { kind: 'VALIDATION', retryable: false, message: t('Yetkazish narxini hisoblash uchun xaritada manzil nuqtasini belgilang.') };
     case 'NAQD_TOLOV_YOPIQ':
       return { kind: 'CASH', retryable: false, message: t('Naqd to‘lov hozircha o‘chirilgan. Karta orqali to‘lang.') };
     case 'NAQD_SUMMA_JUDA_KATTA':

@@ -14,15 +14,16 @@ export interface PaymentOptions {
   cash: { available: boolean; reason?: 'OFF' | 'TOO_LARGE'; maxSom?: number };
 }
 
-export async function paymentOptions(input: { restaurantId: string; totalSom: number; isTest: boolean }, now = new Date()): Promise<PaymentOptions> {
-  const amountTiyin = BigInt(input.totalSom) * 100n;
+export async function paymentOptions(input: { restaurantId: string; totalSom: number; cardTotalSom?: number; isTest: boolean }, now = new Date()): Promise<PaymentOptions> {
+  const cardSom = input.cardTotalSom ?? input.totalSom;
+  const amountTiyin = BigInt(cardSom) * 100n;
   // A restaurant flagged collectsToPlatform is paid on the platform's own cards (pool.ts); those cards also stop taking new payments at the turnover cap.
   const owner = await cardOwnerOf(db, input.restaurantId, input.isTest);
   const allCards = await db.card.findMany({ where: { active: true, isTest: input.isTest, restaurantId: owner }, select: { id: true } });
   const poolCard = owner === null && !input.isTest;
   const turnover = poolCard ? await cardTurnoverSom(db, allCards.map(c => c.id), now) : new Map<string, number>();
   const capSom = poolCapSom();
-  const cards = poolCard ? allCards.filter(c => withinCap(turnover.get(c.id) ?? 0, input.totalSom, capSom)) : allCards;
+  const cards = poolCard ? allCards.filter(c => withinCap(turnover.get(c.id) ?? 0, cardSom, capSom)) : allCards;
   const [cooling, taken, queued, enabled] = await Promise.all([
     db.cardCooldown.findMany({ where: { amountTiyin, until: { gt: now } }, select: { cardId: true } }),
     db.payment.findMany({ where: { amountTiyin, status: 'AWAITING', isTest: input.isTest, cardId: { in: allCards.map(c => c.id) } }, select: { cardId: true } }),

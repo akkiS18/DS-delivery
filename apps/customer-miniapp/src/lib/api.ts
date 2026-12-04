@@ -76,8 +76,10 @@ export interface CheckoutBody {
   /** CARD (default) or CASH on delivery. */
   paymentMethod?: 'CARD' | 'CASH';
   /** WALK_OK = "my home is close, the restaurant may bring it on foot" (the restaurant decides; otherwise a taxi comes). Omitted = taxi.
-   *  PICKUP = "O‘zim olib ketaman": the customer collects it at the restaurant; then no address and no taxi service are sent. */
-  deliveryPreference?: 'WALK_OK' | 'PICKUP';
+   *  PICKUP = "O‘zim olib ketaman": the customer collects it at the restaurant; then no address and no taxi service are sent.
+   *  COURIER = fixed-price DS Kuryer delivery inside mapped zones. */
+  deliveryPreference?: 'WALK_OK' | 'PICKUP' | 'COURIER';
+  expectedDeliveryFeeSom?: number;
 }
 
 export interface ReservationBody {
@@ -104,8 +106,21 @@ export const api = {
   banners: (signal?: AbortSignal) => request<{ banners: Banner[] }>('/banners', { signal }),
   search: (q: string, signal?: AbortSignal) => request<SearchResponse>(`/search?q=${encodeURIComponent(q)}`, { signal }),
   menu: (id: string, signal?: AbortSignal) => request<MenuResponse>(`/restaurants/${encodeURIComponent(id)}/menu`, { signal }),
-  quote: (restaurantId: string, items: Array<{ productId: string; quantity: number }>, signal?: AbortSignal) =>
-    request<QuoteResponse>('/quote', { method: 'POST', body: { restaurantId, items }, signal }),
+  quote: (
+    restaurantId: string,
+    items: Array<{ productId: string; quantity: number }>,
+    coordsOrSignal?: { lat: number; lng: number } | AbortSignal | null,
+    signal?: AbortSignal,
+  ) => {
+    const isSignal = coordsOrSignal instanceof AbortSignal;
+    const coords = isSignal ? null : coordsOrSignal;
+    const sig = isSignal ? coordsOrSignal : signal;
+    return request<QuoteResponse>('/quote', {
+      method: 'POST',
+      body: { restaurantId, items, ...(coords ? { lat: coords.lat, lng: coords.lng } : {}) },
+      signal: sig,
+    });
+  },
   taxiCompanies: (signal?: AbortSignal) => request<{ companies: TaxiOption[] }>('/taxi-companies', { signal }),
   createOrder: (body: CheckoutBody) => request<{ order: OrderView; replayed: boolean }>('/orders', { method: 'POST', body }),
   orders: (signal?: AbortSignal) => request<{ orders: OrderSummary[] }>('/orders', { signal }),

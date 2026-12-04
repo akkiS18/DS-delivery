@@ -64,6 +64,24 @@ enum class TaxiStage {
     }
 }
 
+/** Progress of DS Kuryer dispatch. Only DELIVERED means delivery. */
+enum class CourierDeliveryStatus {
+    SEARCHING, OFFERED, ASSIGNED, PICKED_UP, DELIVERED, NO_SHOW, CANCELLED, FALLBACK_TAXI;
+
+    companion object {
+        fun fromRaw(raw: String?): CourierDeliveryStatus? = entries.firstOrNull { it.name == raw }
+    }
+}
+
+data class CourierInfo(
+    val status: CourierDeliveryStatus,
+    val name: String? = null,
+    val phone: String? = null,
+    val assignedAt: String? = null,
+    val pickedUpAt: String? = null,
+    val deliveredAt: String? = null
+)
+
 /** Restaurant-side order actions exposed by the backend. The server decides which are currently allowed. */
 enum class OrderAction {
     ACCEPT, REJECT, PROPOSE_PRICE, VERIFY_PAYMENT, START_PREPARING, SET_PREP_TIME, MARK_READY, CANCEL_ORDER, REFUND_APPROVE, REFUND_REJECT, REFUND_SENT, SELF_DELIVERED, PICKED_UP;
@@ -213,6 +231,9 @@ data class Order(
     val taxiAcceptedAt: String? = null,
     val taxiDispatchedAt: String? = null,
     val taxiDeliveredAt: String? = null,
+    /** DS Kuryer delivery mode and assigned courier progress (null on taxi/self/pickup or older servers). */
+    val isCourier: Boolean = false,
+    val courier: CourierInfo? = null,
     /** Walking delivery: the customer allowed the restaurant to bring the order on foot. The restaurant still decides at "Tayyor". */
     val walkOk: Boolean = false,
     /** The restaurant chose to deliver this order itself (no taxi); it reports "Yetkazildi" when it is done. */
