@@ -1,0 +1,205 @@
+# DS Kuryer: MVP rejasi
+
+Holat: egasi rejani tasdiqladi (2026-11-29). Qarorlar 2026-11-29 dagi `/grill-me` suhbatidan olindi.
+
+| Bosqich | Holat |
+|---|---|
+| K0 server asosi | **Lokal yozildi, commit qilinmagan, deploy qilinmagan.** `src/modules/courier/*`, migratsiyalar `20261129000100_courier_foundation` + `20261129000200_courier_point_check_fix` (faqat lokal `ds_delivery_test` ga qo'llangan). Testlar: `src/modules/courier/pricing.test.ts` (5/5), `src/tests/courier-k0.db.test.ts` (10/10). Kuryer API `COURIER_APP_ENABLED=true` bo'lmaguncha 404; kuryer rejimi standart holatda o'chiq |
+| K1 admin ilovasi | **Lokal yozildi, commit qilinmagan, deploy qilinmagan. Android release kompilyatsiya + unit testlar o'tdi (43/43), telefonda hali ko'rilmagan.** Yana > Kuryerlar: kuryerlar, zonalar, narxlar, nuqtalar, sozlama (`apps/admin-android/.../ui/CouriersPane.kt`, `CourierSettingsSection.kt`, `CourierText.kt`, `ZoneEditorScreen.kt`). Zona muharriri: o'zimizning offline xaritali veb-sahifa `apps/customer-miniapp/zone-editor.html` (MapLibre, `geo.ts` serverdagining aynan nusxasi, `src/modules/courier/geo-copy.test.ts` tekshiradi), admin ilovada WebView ichida ochiladi; qo'shni zona burchagiga 18 px ichida yopishadi. Brauzerda `?demo=1` bilan sinalgan: katta ekranda sichqoncha, 375x812 da sun'iy touch hodisalari (yopishish, surish, orqaga, nuqta, saqlash paytida qulf; xarita siljishi tuzatildi). Haqiqiy telefonda, WebView ichida va production build'da sinalmagan. Testlar: `tests/zone-editor.test.ts` (6/6), DB test HTTP tekshiruvlari bilan (10/10) |
+| K2-K7 | boshlanmagan |
+
+Davom ettirmoqchi bo'lgan agent avval pastdagi **"Davom ettirish uchun"** bo'limini o'qisin: fayllar ro'yxati, tekshirish buyruqlari, qoidalar va keyingi qadam o'sha yerda.
+
+## Nima uchun
+
+Taksi dispetcheri "Yetkazildi"ni bosmaydi, chunki haydovchi qachon yetkazganini bilmaydi. Shuning uchun 20 daqiqalik avto-yopish qo'yilgan edi va u 2026-11-29 da olib tashlandi (release 99739fa4a8ef). To'g'ri yechim shuki, "Yetkazildi"ni mijoz eshigi oldida turgan, **DS nazorat qiladigan odam** bosishi kerak.
+
+## Kimlar ishlatadi
+
+| Kim | Nima qiladi |
+|---|---|
+| DS kuryeri (Android, yangi ilova) | Buyurtma oladi, olib boradi, "Yetkazildi"ni GPS bilan bosadi |
+| Admin (DS Admin ilovasi) | Kuryer qo'shadi, zona va narxlarni chizadi, naqd pulni qabul qiladi, kun oxirida kuryerlarga to'laydi |
+| Restoran (restoran ilovasi) | Kuryer ismini va holatini ko'radi |
+| Mijoz (Mini App va APK) | "DS kuryer" narxini, "Kuryer yo'lda" holatini, ismini va qo'ng'iroq tugmasini ko'radi |
+| Taksi | Kuryer ilovasi ishga tushgach **kerak emas**. Kod o'chiq "Taksi zaxira" o'chirgichi sifatida qoladi (qaror 28) |
+
+## Egasining qarorlari (31 ta)
+
+**2026-11-29 dagi keyingi qarorlar. Quyidagi eski qarorlardan ustun turadi:**
+28. Kuryer ilovasi ishga tushgandan keyin **taksi shart emas**. Birorta kuryer olmasa, buyurtma ish rejimidagi barcha kuryerlarga **qayta-qayta taklif qilinadi**, admin darhol xabar oladi va kuryerni qo'lda biriktira oladi. Mijoz "Kuryer qidirilmoqda"ni ko'radi. Taksi kodi o'chirilmaydi: admin ilovada **"Taksi zaxira"** o'chirgichi bo'ladi va u standart holatda **o'chiq**. U favqulodda holat uchun (kuryer kasal, telefon buzilgan): bir bosishda hammasi taksiga qaytadi. 7, 24 va 25-qarorlardagi taksi qismlari faqat shu o'chirgich yoqilganda ishlaydi.
+29. **MVP cho'zilsa ham mayli**, shoshilinch yo'q, taksi hozircha ishlab turibdi. Zona muharriri ham MVPda qoladi.
+30. Prodda kuryer rejimi buyurtmalar soni **kamida 1 ta kuryerni kunlik ta'minlaydigan** darajaga chiqqanda yoqiladi (maqsad 2-3 kuryer). Shu paytgacha prod hozirgidek taksi bilan ishlaydi.
+31. Kuryer ilovasi **to'liq stagingda sinaladi va stagingda taksi bo'lmaydi**. Prodga chiqishdan oldin barcha oqim (karta, naqd, mijoz olmadi, 2 ta buyurtma, pul topshirish, kun oxiridagi to'lov) stagingda oxirigacha o'tkaziladi.
+
+**Asosiy suhbatdagi qarorlar:**
+
+**Odamlar va pul**
+1. Ilovani DS o'z kuryerlari ishlatadi, taksi zaxira bo'lib qoladi.
+2. Yandex modeli: naqd buyurtmada pulni kuryer oladi. Karta buyurtmada yetkazish puli DSga tushadi, DS o'z ulushini ushlab qoladi va qolganini kuryerga o'tkazadi. Kuryer pulini har kuni oladi.
+3. DSning naqd buyurtmadagi ulushi kuryer balansiga **qarz** bo'lib yoziladi va karta pulidan ushlanadi. Qarz chegaradan oshsa, kuryer naqd buyurtma olmaydi.
+4. Naqd buyurtmadagi **ovqat puli DS orqali o'tadi**: kuryer mijozdan oladi va DSga topshiradi, DS esa restoranga kun oxirida to'laydi. Kuryer restoranga o'z cho'ntagidan to'lamaydi.
+5. Kuryer naqd pulni **adminga qo'lma-qo'l** beradi, admin admin ilovada "Qabul qildim"ni bosadi.
+14. DS ulushi standart holatda **15%**, admin ilovada o'zgartiriladi. Ulush **eng yaqin 1 000 so'mga** yaxlitlanadi (500 va undan ko'pi yuqoriga): 8 000 → 1 200 → 1 000; 12 000 → 1 800 → 2 000.
+17. Pul yechish: kuryer so'rov yubormaydi. Har kuni kechqurun admin **"kimga qancha o'tkazish kerak" ro'yxatini** ko'radi, o'z bank ilovasidan o'tkazadi va har bir qatorda "To'landi"ni bosadi.
+21. Kuryer qo'lidagi topshirilmagan naqd limiti (ovqat puli va DS ulushi qarzi birga) standart holatda **300 000 so'm**. Admin uni har bir kuryer uchun alohida belgilaydi.
+24. Karta buyurtma taksiga o'tsa, **taksi pulini DS to'laydi**: haydovchi mijozdan pul olmaydi, farqni DS ko'taradi.
+27. Kuryerlar ishga tushganda **barcha restoranlar platforma kartasi** (DS kartalari) rejimiga o'tadi, shunda karta bilan to'langan yetkazish puli DSga tushadi.
+
+**Narx**
+10. Narx zonalar bo'yicha belgilanadi.
+11. Zonalar shahar xaritasida chiziladi.
+12. Xaritada zona chizish muharriri **birinchi versiyadayoq admin ilovasida** bo'ladi.
+13. Narx **"zonadan zonaga" jadvali** bo'yicha hisoblanadi (restoran zonasi × mijoz zonasi). Jadvalni admin to'ldiradi.
+25. Zona ichida checkoutda faqat **"DS kuryer: N so'm"** qat'iy narxi ko'rinadi, taksi tanlovi yashiriladi. Zaxira taksini admin belgilaydi. Zonadan tashqarida yoki kuryerlar o'chirilganda hozirgi taksi tanlovi ishlaydi.
+
+**Taqsimlash**
+6. Buyurtma GPS bo'yicha **eng yaqin** ish rejimidagi kuryerga avtomatik beriladi.
+7. Har kuryerga **40 soniya** beriladi, keyin navbatdagi eng yaqiniga o'tadi. Hech kim olmasa, buyurtma **taksiga** ketadi va admin xabar oladi.
+15. Kuryer qachon chaqirilishi admin sozlamasi bilan tanlanadi: **"Qabul qildim"** (standart) yoki **"Tayyor"**.
+20. Bir kuryer **bir restorandan 2 tagacha** buyurtmani birga olib keta oladi.
+23. Pilot **barcha restoranlarda, 2-3 kuryer** bilan boshlanadi. Admin ilovada umumiy **"Kuryerlar" o'chirgichi** bo'ladi va u o'chirilsa hammasi taksiga qaytadi.
+
+**Yetkazish va isbot**
+8. "Yetkazildi" bosilganda kuryerning GPS joyi yoziladi. Mijoz nuqtasidan **300 metrdan** uzoqda bosilsa, admin "shubhali yetkazish" xabarini oladi.
+9. Mijoz topilmasa: kuryer ilovadan qo'ng'iroq qiladi. Manzilda **10 daqiqa** kutgandan keyin GPS bilan tekshiriladigan **"Mijoz olmadi"** tugmasi ochiladi. Admin xabar oladi, mijozga strike yoziladi (1 → naqd o'chadi, 5 → blok), kuryer haqini oladi. Naqd buyurtmada ovqat restoranga qaytariladi va kuryer yo'l haqini DSdan oladi.
+19. Kuryer ilovasida **3 qadam** bor: "Olaman" → "Taomni oldim" → "Yetkazildi".
+18. Mijoz jonli xaritani ko'rmaydi, faqat holat, kuryer ismi va qo'ng'iroq tugmasini ko'radi.
+
+**Ilova**
+16. Kuryerni admin yaratadi (ism, telefon, transport, naqd limiti), kuryer telefon va parol bilan kiradi. O'zi ro'yxatdan o'tish yo'q, pasport ilovada saqlanmaydi.
+22. Ilova faqat **Android** uchun va **apk.sultonxoja.uz** sahifasidan tarqatiladi, Play Marketga chiqarilmaydi.
+26. Restoranning **piyoda yetkazishi qoladi**: mijoz "uyim yaqin, piyoda"ni tanlasa, yetkazish puli olinmaydi va taomni restoran olib boradi.
+
+## Mening standart qoidalarim (egasi o'zgartirishi mumkin)
+
+- **Ish rejimida birorta kuryer yo'q bo'lsa** (masalan kechasi) va "Taksi zaxira" o'chiq bo'lsa, checkout yetkazishni qabul qilmaydi: "Hozir kuryer yo'q", faqat olib ketish va piyoda ishlaydi. Aks holda buyurtma to'lanib, olib boradigan odamsiz qolib ketadi.
+- **Qayta taklif:** barcha kuryerlar 40 soniyadan rad etsa yoki javob bermasa, admin xabar oladi va zanjir boshidan yana boshlanadi. 10 daqiqada kuryer topilmasa, admin ikkinchi marta, qattiqroq ogohlantiriladi. Bu buyurtmani admin bekor qilishi mumkin; pulni qaytarish mavjud jarayon orqali bo'ladi.
+
+- **Piyoda rad etilsa:** WALK_OK buyurtmada restoran "Tayyor"da piyoda bormaslikni tanlasa, kuryer chaqiriladi va mijoz yetkazish pulini eshik oldida kuryerga naqd beradi (hozirgi taksi kabi). Bunday buyurtmada kuryer taklifi "Qabul qildim"da emas, "Tayyor"dagi qarordan keyin chiqadi.
+- **2 ta buyurtma birga:** ikkinchisi faqat o'sha restorandan va kuryer birinchisida "Taomni oldim"ni bosmasdan oldin taklif qilinadi. Har bir buyurtma alohida, GPS bilan "Yetkazildi" qilinadi, qaysi manzilga birinchi borishni kuryer o'zi tanlaydi.
+- **Kim "eng yaqin":** restoran nuqtasigacha to'g'ri chiziq bo'yicha masofa. O'sha restorandan 1 ta buyurtma olib turgan kuryer ham qatnashadi.
+- **Kuryer joylashuvi:** faqat "Ishdaman" yoqilganda, ko'rinib turgan bildirishnoma bilan olinadi. Serverda faqat oxirgi joy va har bir tugma bosilgan paytdagi joy saqlanadi; to'liq yo'l tarixi saqlanmaydi. Ilova 2 daqiqa jim qolsa, kuryer avtomatik "ishda emas" bo'ladi.
+- **Taklif:** baland qo'ng'iroq ovozi (restoran ilovasidagidek) va 40 soniyalik hisoblagich. "Olaman" yoki "Yo'q" tugmasi.
+- **Xarita:** kuryer ilovasida xarita yo'q, faqat "Xaritada ochish" (Yandex/Google) tugmalari bor (`taxi/map-links.ts` qayta ishlatiladi). Admin muharriri uchun bepul, kalitsiz xarita: MapLibre + OpenFreeMap. Yandex yoki Google kalitini olish shart emas.
+- **Admin kuryerni almashtirishi:** "Taomni oldim"gacha admin buyurtmani boshqa kuryerga o'tkaza oladi.
+- **Kuryer narxi qat'iy:** checkoutdagi narx keyin o'zgarmaydi. Admin narxni o'zgartirsa, u faqat yangi buyurtmalarga ta'sir qiladi.
+
+## MVPga kirmaydi (keyingi versiyalar)
+
+Jonli xarita mijozda · kuryerning o'zi ro'yxatdan o'tishi · iPhone ilovasi · Play Market · kuryer reytingi, jarima va bonus · ikkitadan ortiq buyurtmani yoki turli restoranlardan buyurtmalarni birlashtirish · smena jadvali · bank orqali avtomatik to'lov · kuryer yo'l tarixi va hisobotlar.
+
+## Bosqichlar
+
+Har bir bosqich alohida commit qilinadi va testlar bilan tekshiriladi. Prodga chiqarish faqat egasi ruxsat berganda bo'ladi. K0-K5 tayyor bo'lmaguncha kuryerlar o'chirgichi **o'chiq** turadi va hozirgi taksi oqimi o'zgarmaydi.
+
+| # | Nima | Qachon tayyor deyiladi |
+|---|---|---|
+| **K0** | Server asosi: `Courier` (login, parol xeshi, transport, naqd limiti, faol yoki yo'q), kuryer sessiyasi, `DeliveryZone` (poligon), `ZonePrice` (zona × zona), sozlamalar (ulush %, chaqirish vaqti, o'chirgich, zaxira taksi, standart limit), restoran koordinatasi (`lat/lng`) | Migratsiya, admin API va DB testlari o'tadi. Mijoz uchun hech narsa o'zgarmaydi |
+| **K1** | Admin ilovasi: "Kuryerlar" ekrani (qo'shish, parol, limit, kim ishda), **zona muharriri** (xaritada chizish), **restoran nuqtasi**, narx jadvali, sozlamalar | Admin telefonda zonani chizadi, narxni kiritadi va restoranni belgilaydi |
+| **K2** | Kuryer ilovasi (`apps/courier-android`): kirish, "Ishdaman" + joylashuv, taklif (ovoz, 40 s), Olaman → Taomni oldim → Yetkazildi (GPS), qo'ng'iroq, "Xaritada ochish", "Mijoz olmadi" (10 daqiqa), balans va qarz ko'rinishi | Ilova telefonda staging bilan ishlaydi |
+| **K3** | Taqsimlash: eng yaqin kuryer, 40 soniyalik zanjir, 2 ta buyurtma qoidasi, qayta taklif va admin tomonidan qo'lda biriktirish, "Taksi zaxira" o'chirgichi (yoqilganda taksiga o'tish, "yo'l haqini DS to'laydi" yozuvi bilan), ish rejimida kuryer yo'q bo'lsa checkout yopilishi, chaqirish vaqti sozlamasi, admin almashtirishi, 300 m "shubhali" xabari, "Mijoz olmadi" va strike | Bir vaqtda kelgan takliflar, rad etish va taksiga o'tish DB testlari o'tadi |
+| **K4** | Mijoz va restoran: checkoutda zona narxi (karta jami narxga yetkazish puli qo'shiladi, naqdda kuryerga beriladigan summa ko'rsatiladi), "Kuryer yo'lda", ism va qo'ng'iroq, piyoda qoidalari, restoran ilovasida kuryer ismi va holati | Mini App testlari o'tadi. Mijoz APK va restoran APK qayta quriladi |
+| **K5** | Pul: kuryer ledgeri (yetkazish puli − DS ulushi, naqd ovqat puli va ulush qarzi), limit tekshiruvi, admin "Naqd qabul qildim", kun oxiridagi to'lov ro'yxati va "To'landi", DS to'lagan taksi pullari hisobi, naqd ovqat pulining restoran to'loviga qo'shilishi, barcha restoranlarni platforma kartasiga o'tkazish | Har bir so'm uchun ledger DB testlari o'tadi: karta, naqd, mijoz olmadi, taksiga o'tish |
+| **K6** | Huquqiy matnlar va staging sinovi: maxfiylik sahifasi (kuryer manzil, telefon va joyni ko'radi), oferta (DS kuryeri, narxlar, mijoz olmadi qoidasi), `PENDING_MANUAL_TESTS` bo'limi. **Stagingda taksisiz to'liq sinov** (qaror 31): karta, naqd, mijoz olmadi, 2 ta buyurtma, qayta taklif, naqd topshirish, kun oxiridagi to'lov | Egasi stagingda har bir oqimni telefonda oxirigacha o'tkazadi |
+| **K7** | Prodga chiqarish: kod prodga chiqadi, lekin kuryer rejimi **o'chiq** turadi. Buyurtmalar 1+ kuryerni kunlik ta'minlaganda (qaror 30) egasi barcha restoranlarni platforma kartasiga o'tkazadi va kuryer rejimini yoqadi. "Taksi zaxira" o'chiq bo'ladi | Birinchi haqiqiy kunda har bir buyurtma kuryer orqali yopiladi |
+
+## Xavflar (ochiq aytaman)
+
+- **Naqd pul DS qo'lida.** Kuryer pul bilan yo'qolsa, restoran oldida DS javob beradi. Himoya: 300 000 limit, har bir topshirish admin tasdig'i bilan va kunlik ro'yxat. Kuryer bilan yozma kelishuv bo'lishi kerak (bu egasining vazifasi).
+- **Barcha restoranlar platforma kartasiga o'tadi.** Bunda DS kartalari bir vaqtda ko'p to'lov qabul qiladi. Hozirgi pool bitta kartaga bir vaqtda bitta summani beradi, shuning uchun karta soni yetmasa mijoz navbatga tushadi. Ishga tushirishdan oldin buyurtma soniga qarab kartalar sonini hisoblash kerak. "Shirin" rejimidagi restoranlar (o'zi tasdiqlaydigan) bu rejimdan chiqadi.
+- **Taksisiz rejimda bitta kuryer.** U kasal bo'lib qolsa yoki telefoni buzilsa, yetkazish to'xtaydi. Himoya: "Taksi zaxira" o'chirgichi. Uni yoqishdan oldin taksi kompaniyasi bilan "karta buyurtmalarning yo'l haqini DS to'laydi" degan kelishuv bo'lishi kerak.
+- **Zona muharriri MVPni uzaytiradi.** Egasi buni qabul qildi (qaror 29).
+- **GPS aldanishi.** Soxta joylashuv ilovalari bilan 300 m tekshiruvini aldash mumkin. MVPda bu faqat "shubhali" deb belgilaydi, bloklamaydi.
+- **Joylashuv va batareya.** Ba'zi telefonlar (Xiaomi, Samsung) fon xizmatini o'ldiradi. Kuryer telefonida batareya tejash sozlamasini o'chirish kerak, ilova buni ko'rsatib beradi.
+- **Soliq va huquqiy holat.** Kuryerlarning maqomi (o'zini o'zi band qilgan, YaTT yoki xodim) va DS ularga pul to'lashi soliq masalasi. Bu dasturga emas, egasiga tegishli.
+
+## Egasidan kerak
+
+1. Rejani tasdiqlash yoki o'zgartirish.
+2. 2-3 ta kuryer: ismi, telefoni, transporti, Android telefoni.
+3. Zona va narx jadvalini admin ilovada o'zi chizadi (K1 dan keyin).
+4. Kuryer bilan yozma shartnoma va pul topshirish tartibi (quyida).
+5. Faqat "Taksi zaxira"ni yoqmoqchi bo'lsangiz: taksi kompaniyasi bilan "DS to'laydigan yo'l haqi" kelishuvi.
+6. Platforma kartalari soni yetarliligi (yuqoridagi xavf).
+
+## Kuryer bilan yozma kelishuv (tavsiya, yuridik maslahat emas)
+
+Matnni ishga tushirishdan oldin yurist ko'rib chiqishi kerak. Tashkiliy tomondan tavsiyam:
+
+1. **Kuryer maqomi.** Eng oddiy yo'l: kuryer **o'zini o'zi band qilgan shaxs** sifatida Soliq ilovasida ro'yxatdan o'tadi va DS u bilan **xizmat ko'rsatish shartnomasi** tuzadi. Yandex va boshqa servislar ham shunday ishlaydi. Kuryerlik bu faoliyat turlari ro'yxatida bormi va soliq qanday bo'lishini soliq idorasi yoki yurist bilan tasdiqlash kerak. Muqobillari: YaTT (kuryer o'zi hisobot topshiradi) yoki **mehnat shartnomasi** (DS ish beruvchi bo'ladi, soliq va badal to'laydi, lekin pulga to'liq moddiy javobgarlik shartnomasini qonuniy tuzish mumkin bo'ladi).
+2. **Bitta asosiy shartnoma va ilovalar:**
+   - xizmat: nima qiladi, ish rejimi, ilovadan foydalanish majburiyati ("Yetkazildi" faqat mijoz oldida bosiladi, GPS yoqilgan bo'ladi);
+   - pul: yetkazish narxi zona jadvali bo'yicha, DS ulushi 15% (yaxlitlash bilan), kunlik to'lov, naqd ulush qarzi karta pulidan ushlanadi;
+   - **naqd pul:** mijozdan olingan ovqat puli DSga tegishli va kuryerda faqat omonat sifatida turadi. Uni har kuni (yoki limitga yetganda) adminga topshirish majburiy, limit 300 000;
+   - **javobgarlik:** topshirilmagan pul va yo'qolgan yoki buzilgan taom uchun kuryer javob beradi, qarz kunlik to'lovdan ushlanadi;
+   - shartnomani bekor qilish: oxirgi hisob-kitob, qarzni qaytarish muddati;
+   - shaxsiy ma'lumotlar: mijoz telefoni va manzilini faqat yetkazish uchun ishlatadi, saqlamaydi va tarqatmaydi.
+3. **Imzolashda:** pasport nusxasi qog'ozda sizda qoladi (ilovada emas). Telefon raqami ilovadagi login bilan bir xil bo'ladi.
+4. **Har bir naqd topshirish iz qoldiradi.** Admin ilovadagi "Naqd qabul qildim" yozuvi (summa, vaqt, kim) dalolatnoma o'rnini bosadi. Shartnomada shunday deb yoziladi: "ilovadagi yozuvlar tomonlar uchun hisob-kitob asosi". Shunda har safar qog'oz imzolash shart bo'lmaydi.
+5. **Ishonch bosqichi:** yangi kuryerga birinchi haftada pastroq naqd limit (masalan 100 000) beriladi. Pul vaqtida topshirilsa, 300 000 ga ko'tariladi. Dasturda bu admin limiti bilan qilinadi, alohida kod kerak emas.
+6. Xohlasangiz, kuryer garovi (zalog) shartnomaga qo'shiladi. Bu ixtiyoriy va kuryer topishni qiyinlashtiradi.
+
+## Davom ettirish uchun (yangi agent shu yerdan boshlaydi)
+
+Holat 2026-12-04. Yuqoridagi jadval qaysi bosqich qay holatda ekanini aytadi. Bu bo'lim esa ishni qayerdan va qanday davom ettirishni aytadi.
+
+**1. Hozir nima qayerda.** K0 va K1 faqat ishchi papkada turibdi (branch `feat/stage7c-staging`). Ular **commit qilinmagan**: `git stash`, `git checkout -- .` yoki `git clean` ishlatilsa, butun ish yo'qoladi. Bu reja faylining o'zi ham commit qilinmagan.
+
+Faqat kuryerga tegishli yangi fayllar:
+- server: `src/modules/courier/` (`geo.ts`, `pricing.ts`, `settings.ts`, `auth.ts`, `admin.ts`, `admin-routes.ts`, `routes.ts` va testlar `pricing.test.ts`, `geo-copy.test.ts`), `src/tests/courier-k0.db.test.ts`;
+- migratsiyalar: `prisma/migrations/20261129000100_courier_foundation/`, `prisma/migrations/20261129000200_courier_point_check_fix/`;
+- zona muharriri sahifasi: `apps/customer-miniapp/zone-editor.html`, `apps/customer-miniapp/src/zone-editor/` (`main.ts`, `editor.ts`, `geo.ts`, `zone-editor.css`), `apps/customer-miniapp/tests/zone-editor.test.ts`;
+- admin ilova: `apps/admin-android/app/src/main/java/com/dsdelivery/admin/ui/` ichida `CouriersPane.kt`, `CourierSettingsSection.kt`, `CourierText.kt`, `ZoneEditorScreen.kt`, test `apps/admin-android/app/src/test/java/com/dsdelivery/admin/ui/CourierTextTest.kt`;
+- `.claude/launch.json` (brauzerda sinash uchun Mini App dev server).
+
+Boshqa ishlar bilan **umumiy** fayllar. Commit qilishda faqat kuryer qatorlarini oling:
+- `prisma/schema.prisma`: Restaurant'dagi `pickupLat`/`pickupLng` va `Courier`, `CourierSession`, `DeliveryZone`, `ZonePrice` modellari. Fayl CRLF, `prisma format` ishlatmang (butun faylni qayta tekislaydi);
+- `src/app.ts`: `courierAppRoutes` va `adminCourierRoutes` importi va ro'yxatga olinishi;
+- `src/lib/features.ts`: `courierAppEnabled`;
+- `package.json`: `"test"` skriptidagi `pricing.test.ts` va `geo-copy.test.ts`. Shu fayldagi `landmarks:studio` va `landmarks:import` boshqa ishniki ("Joylar"), kuryerga tegishli emas;
+- `apps/customer-miniapp/vite.config.ts`: `rollupOptions.input` (web build'ga `zone-editor.html` qo'shiladi);
+- `apps/admin-android/.../data/Dtos.kt` (oxiridagi "DS Kuryer K1" bloki va `ApiErrorBody.zoneName`), `.../data/Repository.kt` (kuryer endpointlari, `json()` yordamchisi), `.../ui/MainScreen.kt` (Yana ro'yxatidagi `COURIERS`), `apps/admin-android/app/proguard-rules.pro` (`@JavascriptInterface`);
+- `apps/admin-android/.../ui/LandmarksPane.kt` dagi o'zgarish kuryerga tegishli **emas** ("Joylar" ishi).
+
+**2. Tekshirish buyruqlari** (oxirgi marta hammasi o'tgan):
+```
+node --import tsx --test src/modules/courier/pricing.test.ts src/modules/courier/geo-copy.test.ts
+node --env-file=.env --import tsx --test src/tests/courier-k0.db.test.ts   # faqat *_test bazada ishlaydi, o'zi tekshiradi
+cd apps/customer-miniapp && npx tsc --noEmit && npx vitest run tests/zone-editor.test.ts
+# Android (egasining ruxsati bilan):
+JAVA_HOME='C:\Program Files\Android\Android Studio\jbr' ANDROID_HOME="$LOCALAPPDATA/Android/Sdk" apps/customer-miniapp/android/gradlew.bat -p apps/admin-android --offline :app:testReleaseUnitTest
+node scripts/uz-new-alphabet.mjs apps/admin-android/app/src   # "would change 0" bo'lishi kerak
+```
+Zona muharririni brauzerda ko'rish: `npm --prefix apps/customer-miniapp run dev`, keyin `http://localhost:5173/zone-editor.html?demo=1` (yoki `&mode=point`).
+
+**3. Buzmaslik kerak bo'lgan qoidalar.**
+- `apps/customer-miniapp/src/zone-editor/geo.ts` serverdagi `src/modules/courier/geo.ts` ning **aynan nusxasi**. Birini o'zgartirsangiz, ikkinchisiga ko'chiring: `geo-copy.test.ts` farqni ushlaydi.
+- Qo'shni zonalar chegarasi faqat **bir xil sonlar** bilan ishlaydi. Muharrir burchakni qo'shni zona burchagiga yopishtiradi (18 px ichida). Chiziq o'rtasiga yopishtirish ataylab yo'q.
+- Muharrir sahifasi token ko'rmaydi va API'ga murojaat qilmaydi. Ilova bilan aloqa: `DSZoneBridge.ready()/save(json)` va `window.dsZoneEditor.load(json)/setBusy(b)`. Saqlashni admin ilova qiladi, qoidalarni server yana tekshiradi.
+- Pastdagi xabar qatorining balandligi doimiy (`.status { height: 4.2em }`). Aks holda xarita barmoq ostida siljiydi.
+- Admin ilova matnlari yangi alifboda (Ö, Ğ, Ş, Ç). Inglizcha so'zlarni Kotlin satrlariga yozmang, alifbo skripti ularni ham buzadi.
+- `AdminAuditEvent` faqat qo'shiladi (DB trigger): testlar uni o'chirmaydi.
+- Kuryer API `COURIER_APP_ENABLED=true` bo'lmaguncha 404 qaytaradi, kuryer rejimi standart holatda o'chiq. Hozirgi taksi oqimi o'zgarmagan.
+- Egasi "Leaflet veb-sahifa"ni tanlagan edi. Xuddi shu yo'l (WebView ichida veb-sahifa) MapLibre va o'zimizning offline xaritamiz bilan qilindi, begona xarita serveri ishlatilmaydi.
+
+**4. K1 ichida hali qilinmagan ishlar.**
+- Commit (K0 va K1 alohida commit, faqat yuqoridagi fayllar va qatorlar).
+- Veb-sahifaning production build'i (`npm run build`) sinalmagan.
+- Admin APK yig'ilmagan va telefonda ko'rilmagan. WebView ichidagi muharrir umuman ochib ko'rilmagan. Sahifa serverdan (`/app/zone-editor.html`) yuklanadi, shuning uchun avval staging deploy kerak.
+- Staging deploy: migratsiyalar, server va Mini App. Deploy ham, prod ham egasining ruxsati bilan.
+- Telefondagi barmoq bilan chizish va ikki barmoq bilan kattalashtirish sinalmagan. Brauzerda faqat sun'iy touch hodisalari ishlatilgan.
+- 60 belgilik zona nomi bilan pastdagi xabar 3 qatorga sig'maydi, uni surib o'qish kerak bo'ladi.
+- `docs/ROADMAP.html` ga kuryer ilovasi hali qo'shilmagan.
+
+**5. Keyingi bosqich: K2 (kuryer ilovasi).** Namuna sifatida `apps/taxi-android` olinadi (login, so'rov sikli, foreground service). Server tomonda hozir faqat kirish bor (`/api/v1/courier/auth/login`, `/logout`, `/me`), buyurtma endpointlari K2/K3 da yoziladi. K2 dan oldin egasidan 2-3 ta kuryerning ma'lumoti kerak ("Egasidan kerak" bo'limiga qarang).
+
+## Kod bo'yicha ma'lumot (2026-11-29 dagi holat)
+
+- `src/modules/taxi/service.ts` `completeDelivery`: taksi yetkazishini yopadigan yagona joy. Kuryer uchun yangi, xuddi shunday qulflangan (row-lock) yopish funksiyasi yoziladi.
+- `src/modules/orders/self-delivery.ts`: piyoda (SELF) yopilishi. `Order.deliveryMode` TAXI|SELF|PICKUP ga **COURIER** qo'shiladi. DB trigger "SELF/PICKUP taksi olmaydi" qoidasi COURIER uchun ham kengaytiriladi.
+- `src/modules/payment/pool.ts`, `Restaurant.collectsToPlatform`: platforma kartasi rejimi mavjud va prodda ishlaydi, lekin hech bir restoranda yoqilmagan.
+- `src/modules/admin-payouts`: restoranlarga to'lov ro'yxati mavjud. Naqd ovqat puli shu ro'yxatga qo'shiladi.
+- `apps/taxi-android`: kuryer ilovasi uchun eng yaqin namuna (login, so'rov sikli, foreground service).
+- Restoranlarda koordinata yo'q, faqat `pickupAddress` matni bor.
+- `docs/ROADMAP.html` da kuryer ilovasi yo'q. Reja tasdiqlansa, u yerga ham qo'shiladi.

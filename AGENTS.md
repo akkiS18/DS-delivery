@@ -5,3 +5,4 @@
 - Never commit .env, credentials, tokens, database dumps, node_modules, or build output.
 - Keep real payments disabled by default. Never claim delivery from taxi dispatch alone.
 - Keep docs/ROADMAP.html as product guidance; report gaps rather than silently claiming a whole day is complete.
+- Work in progress plans live in docs/PLAN_*.md; the courier app (DS Kuryer) status and how to continue it: docs/PLAN_COURIER_APP.md, section "Davom ettirish uchun".
