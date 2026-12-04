@@ -23,6 +23,7 @@ import { startRestaurantOrderNotifier } from './bot/restaurant-notify.js';
 import { deliverSupportNotifications, refreshAdminMessages, startSupportNotifier } from './bot/support-notify.js';
 import { setSupportSync } from './modules/admin-support/service.js';
 import { startTaxiDispatcher } from './modules/taxi/worker.js';
+import { startCourierDispatcher } from './modules/courier/worker.js';
 import { setAdminMessenger } from './modules/admin-auth/messenger.js';
 import { startAttentionNotifier } from './bot/attention-notify.js';
 
@@ -50,6 +51,7 @@ let stopCardNotifier: (() => void) | undefined;
 let stopReceiptRetention: (() => void) | undefined;
 let stopRestaurantNotifier: (() => void) | undefined;
 let stopTaxiDispatcher: (() => void) | undefined;
+let stopCourierDispatcher: (() => void) | undefined;
 let stopSupportNotifier: (() => void) | undefined;
 let stopAttentionNotifier: (() => void) | undefined;
 let botStarted = false;
@@ -99,6 +101,7 @@ const shutdown = createShutdown(() => [
   { name: 'bot-notifier', run: () => stopBotNotifier?.() },
   { name: 'restaurant-notifier', run: () => stopRestaurantNotifier?.() },
   { name: 'taxi-dispatcher', run: () => stopTaxiDispatcher?.() },
+  { name: 'courier-dispatcher', run: () => stopCourierDispatcher?.() },
   { name: 'support-notifier', run: () => stopSupportNotifier?.() },
   { name: 'attention-notifier', run: () => stopAttentionNotifier?.() },
   { name: 'card-notifier', run: () => stopCardNotifier?.() },
@@ -165,6 +168,8 @@ try {
     // Customers and restaurant staff are notified by the customer bot; operators are messaged by the taxi bot.
     stopTaxiDispatcher = startTaxiDispatcher(clientBot, taxiBot ?? clientBot);
     app.log.info('Taxi dispatch worker started (DB-backed)');
+    stopCourierDispatcher = startCourierDispatcher(app.log);
+    app.log.info('Courier dispatch worker started (DB-backed)');
     stopSupportNotifier = startSupportNotifier(clientBot);
     app.log.info('Support ticket notifier started');
     // DS Admin app: after a ticket changes in the app, edit the admins' Telegram copies and send what is pending right away.

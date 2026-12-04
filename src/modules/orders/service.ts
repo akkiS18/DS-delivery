@@ -9,6 +9,7 @@ import { realPaymentsGateActive, realPaymentsOpen } from '../platform/settings.j
 import { CASH_ACCEPTED, CASH_ACTIVE_LIMIT, CASH_PENDING, cashEnabled, loadCashMaxOrderSom } from '../payment/method.js';
 import { usableCardCount } from '../payment/pool.js';
 import { PICKUP_ADDRESS_LABEL, pickupAvailable, pickupOpen } from './pickup.js';
+import { checkCourierCheckoutAvailability } from '../courier/dispatch.js';
 import { orderVerdict } from '../customer-strikes/service.js';
 import { loadFeeConfig } from '../pricing/config.js';
 import { feeRuleCode, priceBasket, publicPricing, type PublicPricing } from '../pricing/fee.js';
@@ -37,7 +38,7 @@ export const orderSchema = z.object({
   paymentMethod: z.enum(['CARD', 'CASH']).default('CARD'),
   /** TAXI (default): delivered by taxi. WALK_OK: "my home is close, the restaurant may bring it on foot": only a wish, the restaurant decides at "Tayyor".
    *  PICKUP: "O‘zim olib ketaman", the customer collects it at the restaurant (no address, no taxi; see orders/pickup.ts). */
-  deliveryPreference: z.enum(['TAXI', 'WALK_OK', 'PICKUP']).default('TAXI'),
+  deliveryPreference: z.enum(['TAXI', 'WALK_OK', 'PICKUP', 'COURIER']).default('TAXI'),
   /** What the customer saw. A mismatch refuses the order (409 NARX_OZGARGAN) instead of charging a different amount. */
   expectedTotalSom: z.number().int().min(0).max(100_000_000).optional(),
   expectedUnitPrices: z.record(z.string(), z.number().int().min(0)).optional(),
@@ -45,7 +46,7 @@ export const orderSchema = z.object({
   message: 'Xaridor aniqlanmadi.',
 }).refine(x => (x.deliveryLat === undefined) === (x.deliveryLng === undefined), {
   message: 'Lat/lng ikkalasi birga berilishi kerak.',
-}).refine(x => !x.createdViaBot || (Boolean(x.phone) && (x.deliveryPreference === 'PICKUP' || Boolean(x.taxiCompanyId) || x.autoTaxi) && Boolean(x.checkoutKey)), {
+}).refine(x => !x.createdViaBot || (Boolean(x.phone) && (x.deliveryPreference === 'PICKUP' || x.deliveryPreference === 'COURIER' || Boolean(x.taxiCompanyId) || x.autoTaxi) && Boolean(x.checkoutKey)), {
   message: 'Bot buyurtmasi uchun telefon, taksi (yoki avtomatik tayinlash) va checkoutKey kerak.',
 }).refine(x => x.deliveryPreference === 'PICKUP' || x.addressText !== undefined, {
   message: 'Manzil kerak.',
@@ -308,6 +309,8 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
       }
       // Stage 9: in production a REAL order is taken only while an administrator has the payments door open (/payments).
       if (data.paymentMode === 'REAL' && realPaymentsGateActive() && !(await realPaymentsOpen(tx))) throw new CheckoutError('TOLOV_YOPIQ', 409);
+      const courierAvail = await checkCourierCheckoutAvailability(tx, { deliveryPreference: data.deliveryPreference });
+      if (!courierAvail.ok) throw new CheckoutError(courierAvail.reason, 409);
       const checked = await validateCheckout(tx, data);
       if (!checked.ok) throw checkoutErrorFor(checked.issues, checked.lines, checked.totalSom, checked.fee.pricing);
       // Walking delivery exists only at restaurants that switched it on; the app does not offer it elsewhere, so a request for it is refused rather than silently turned into a taxi.
@@ -326,7 +329,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
       if (!isCash && data.paymentMode === 'REAL' && (await usableCardCount(tx, data.restaurantId, checked.totalSom)) === 0) {
         throw new CheckoutError('RESTORAN_TOLOV_QABUL_QILMAYDI', 409);
       }
-      if (!isPickup && !data.taxiCompanyId && data.autoTaxi) {
+      if (!isPickup && data.deliveryPreference !== 'COURIER' && !data.taxiCompanyId && data.autoTaxi) {
         // Automatic assignment needs at least one company that can be booked right now, otherwise the order would stall after payment.
         if (!(await tx.taxiCompany.findFirst({ where: eligibleCompanyWhere(), select: { id: true } }))) throw new CheckoutError('TAKSI_XIZMATI_MAVJUD_EMAS', 409);
       }
@@ -372,7 +375,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
           deliveryLat: data.deliveryLat, deliveryLng: data.deliveryLng,
           phoneSnapshot: data.phone, taxiCompanyId: data.taxiCompanyId, deliveryPreference: data.deliveryPreference,
           // A pickup order is a pickup from the start: the customer chose it, nobody decides later (database check Order_pickup_consistent).
-          ...(isPickup ? { deliveryMode: 'PICKUP' } : {}),
+          ...(isPickup ? { deliveryMode: 'PICKUP' } : data.deliveryPreference === 'COURIER' ? { deliveryMode: 'COURIER' } : {}),
           checkoutKey: data.checkoutKey, createdViaBot: data.createdViaBot,
           allowTaxiFallback: !isPickup && (data.allowTaxiFallback || data.autoTaxi), // automatic assignment implies trying another company when one declines
           totalSom, status: waiting ? 'WAITING_RESTAURANT' : 'PAYMENT_PENDING',

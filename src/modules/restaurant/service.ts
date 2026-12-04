@@ -2,6 +2,7 @@ import { db } from '../../lib/db.js';
 import { planStaffTransition, type StaffAction } from './workflow.js';
 import { actorChannel, actorLabel, isActorOf, restaurantScope, type StaffActor } from './actor.js';
 import { advanceTaxiWhenReady, scheduleTaxiWhenPreparing } from '../taxi/service.js';
+import { scheduleCourierForOrder } from '../courier/dispatch.js';
 import { autoConfirmEnabledForSource, autoSourceOfActor } from './auto-policy.js';
 
 const OPEN_REFUND = ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'];
@@ -84,16 +85,25 @@ export async function takeStaffAction(input: StaffActor & {
     });
     if (updated.count !== 1) return { changed: false, status: 'STALE' };
     if (input.action === 'START_PREPARING') {
-      await scheduleTaxiWhenPreparing(tx, order, input.prepMinutes!, now);
+      const courier = await scheduleCourierForOrder(tx, order, 'PREPARING', now);
+      if (!courier.handled) {
+        await scheduleTaxiWhenPreparing(tx, order, input.prepMinutes!, now);
+      }
     }
     if (input.action === 'MARK_READY') {
       if (selfDelivery || pickup) {
         // No taxi for this order, ever (a database trigger refuses a dispatch row too). A dispatch that already exists means the state moved on.
         if (await tx.taxiDispatch.count({ where: { orderId: order.id } })) throw new Error('HOLAT_ORALIQDA_OZGARDI');
       } else if (walkOk) {
-        await scheduleTaxiWhenPreparing(tx, order, 0, now, { immediate: true });
+        const courier = await scheduleCourierForOrder(tx, order, 'READY', now, { walkDeclined: true });
+        if (!courier.handled) {
+          await scheduleTaxiWhenPreparing(tx, order, 0, now, { immediate: true });
+        }
       } else {
-        await advanceTaxiWhenReady(tx, order.id, now);
+        const courier = await scheduleCourierForOrder(tx, order, 'READY', now);
+        if (!courier.handled) {
+          await advanceTaxiWhenReady(tx, order.id, now);
+        }
       }
     }
     if (input.action === 'VERIFY_PAYMENT') {

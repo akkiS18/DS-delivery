@@ -290,3 +290,147 @@ export async function previewQuote(input: { adminId: string; restaurantId: strin
   const restaurant: LatLng | null = r.pickupLat !== null && r.pickupLng !== null ? [r.pickupLat, r.pickupLng] : null;
   return quoteCourier({ restaurant, customer: [input.lat, input.lng], zones, prices, sharePercent: settings.sharePercent });
 }
+
+// ---------------------------------------------------------------- K3: admin deliveries & manual assign/reassign
+
+export interface AdminCourierDeliveryRow {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  orderStatus: string;
+  status: string;
+  roundNo: number;
+  searchStartedAt: string;
+  assignedAt: string | null;
+  pickedUpAt: string | null;
+  deliveredAt: string | null;
+  deliveryFeeSom: number;
+  dsShareSom: number;
+  suspiciousDelivery: boolean;
+  deliveredDistanceM: number | null;
+  restaurant: { id: string; name: string };
+  delivery: { addressText: string; phone: string | null };
+  courier: { id: string; name: string; phone: string } | null;
+}
+
+export async function listAdminCourierDeliveries(adminId: string, now = new Date()): Promise<AdminCourierDeliveryRow[]> {
+  requireAdmin(adminId);
+  const cutoff = new Date(now.getTime() - 6 * 3_600_000);
+  const rows = await db.courierDelivery.findMany({
+    where: {
+      OR: [
+        { status: { in: ['SEARCHING', 'OFFERED', 'ASSIGNED', 'PICKED_UP'] } },
+        { updatedAt: { gte: cutoff } },
+      ],
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 60,
+    include: {
+      courier: { select: { id: true, name: true, phone: true } },
+      order: {
+        select: {
+          code: true,
+          status: true,
+          addressText: true,
+          phoneSnapshot: true,
+          restaurant: { select: { id: true, name: true } },
+        },
+      },
+    },
+  });
+  return rows.map(d => ({
+    id: d.id,
+    orderId: d.orderId,
+    orderCode: d.order.code,
+    orderStatus: d.order.status,
+    status: d.status,
+    roundNo: d.roundNo,
+    searchStartedAt: d.searchStartedAt.toISOString(),
+    assignedAt: d.assignedAt?.toISOString() ?? null,
+    pickedUpAt: d.pickedUpAt?.toISOString() ?? null,
+    deliveredAt: d.deliveredAt?.toISOString() ?? null,
+    deliveryFeeSom: d.deliveryFeeSom,
+    dsShareSom: d.dsShareSom,
+    suspiciousDelivery: d.suspiciousDelivery,
+    deliveredDistanceM: d.deliveredDistanceM,
+    restaurant: d.order.restaurant,
+    delivery: { addressText: d.order.addressText, phone: d.order.phoneSnapshot },
+    courier: d.courier,
+  }));
+}
+
+/**
+ * Decision 28 & standard rule: admin may manually assign a searching/offered delivery or reassign an ASSIGNED one
+ * to another active courier before "Taomni oldim" (PICKED_UP). Once picked up, reassignment is refused.
+ */
+export async function adminAssignCourier(input: {
+  adminId: string;
+  deliveryId: string;
+  courierId: string;
+  now?: Date;
+}): Promise<{ changed: boolean; deliveryId: string; courierId: string; courierName: string; orderCode: string }> {
+  requireAdmin(input.adminId);
+  const now = input.now ?? new Date();
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1::integer AS locked FROM pg_advisory_xact_lock(7054, hashtext(${input.courierId}))`;
+    const candidate = await tx.courierDelivery.findUnique({ where: { id: input.deliveryId }, select: { orderId: true } });
+    if (!candidate) throw new Error('YETKAZISH_TOPILMADI');
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${candidate.orderId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "CourierDelivery" WHERE "id" = ${input.deliveryId} FOR UPDATE`;
+
+    const [courier, delivery] = await Promise.all([
+      tx.courier.findUnique({ where: { id: input.courierId }, select: { id: true, name: true, isActive: true } }),
+      tx.courierDelivery.findUniqueOrThrow({
+        where: { id: input.deliveryId },
+        include: { order: { select: { id: true, code: true, status: true } } },
+      }),
+    ]);
+    if (!courier) throw new Error('KURYER_TOPILMADI');
+    if (!courier.isActive) throw new Error('KURYER_FAOL_EMAS');
+    if (!['SEARCHING', 'OFFERED', 'ASSIGNED'].includes(delivery.status)) {
+      throw new Error('ALMASHTIRIB_BOLMAYDI');
+    }
+    if (delivery.status === 'ASSIGNED' && delivery.courierId === courier.id) {
+      return { changed: false, deliveryId: delivery.id, courierId: courier.id, courierName: courier.name, orderCode: delivery.order.code };
+    }
+
+    await tx.courierOffer.updateMany({
+      where: { deliveryId: delivery.id, status: 'PENDING' },
+      data: { status: 'CANCELLED', respondedAt: now },
+    });
+    await tx.courierDelivery.update({
+      where: { id: delivery.id },
+      data: { status: 'ASSIGNED', courierId: courier.id, assignedAt: now },
+    });
+    await tx.orderEvent.create({
+      data: {
+        orderId: delivery.orderId,
+        actorTelegramId: input.adminId,
+        actorType: 'ADMIN',
+        action: 'COURIER_ADMIN_ASSIGNED',
+        fromStatus: delivery.order.status,
+        toStatus: delivery.order.status,
+        details: {
+          deliveryId: delivery.id,
+          previousCourierId: delivery.courierId,
+          courierId: courier.id,
+          courierName: courier.name,
+        },
+      },
+    });
+    await tx.adminAuditEvent.create({
+      data: {
+        actorId: input.adminId,
+        action: 'COURIER_DELIVERY_ASSIGNED',
+        targetType: 'CourierDelivery',
+        targetId: delivery.id,
+        details: {
+          orderId: delivery.orderId,
+          previousCourierId: delivery.courierId,
+          courierId: courier.id,
+        },
+      },
+    });
+    return { changed: true, deliveryId: delivery.id, courierId: courier.id, courierName: courier.name, orderCode: delivery.order.code };
+  });
+}

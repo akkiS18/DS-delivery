@@ -4,8 +4,8 @@ import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import { notifyAdmins } from '../admin-platform/service.js';
 import {
-  createCourier, createZone, listCouriers, listRestaurantPoints, previewQuote, resetCourierPassword, setRestaurantPoint, setZonePrices,
-  TRANSPORTS, updateCourier, updateZone, zoneBoard,
+  adminAssignCourier, createCourier, createZone, listAdminCourierDeliveries, listCouriers, listRestaurantPoints, previewQuote,
+  resetCourierPassword, setRestaurantPoint, setZonePrices, TRANSPORTS, updateCourier, updateZone, zoneBoard,
 } from './admin.js';
 import { loadCourierSettings, setCourierSettings } from './settings.js';
 
@@ -25,6 +25,7 @@ const settingsSchema = z.object({
 }).strict();
 const pointSchema = z.object({ lat: z.number(), lng: z.number() }).strict().nullable();
 const quoteQuery = z.object({ restaurantId: id, lat: z.coerce.number(), lng: z.coerce.number() }).strict();
+const assignSchema = z.object({ courierId: id }).strict();
 
 /** Service error codes -> HTTP answers the admin app shows. Anything else is a real failure (500). */
 const KNOWN: Record<string, [number, string]> = {
@@ -34,6 +35,8 @@ const KNOWN: Record<string, [number, string]> = {
   ZONA_NOMI_BOR: [409, 'ZONE_NAME_EXISTS'], NARXLAR_SONI_NOTOGRI: [400, 'PRICES_INVALID'], NARX_TAKRORLANDI: [400, 'PRICE_DUPLICATE'],
   NARX_NOTOGRI: [400, 'PRICE_INVALID'], ZONA_TOPILMADI: [404, 'ZONE_NOT_FOUND'], NUQTA_NOTOGRI: [400, 'POINT_INVALID'],
   ADMIN_RUXSAT_YOQ: [403, 'FORBIDDEN'],
+  YETKAZISH_TOPILMADI: [404, 'DELIVERY_NOT_FOUND'], KURYER_TOPILMADI: [404, 'COURIER_NOT_FOUND'],
+  KURYER_FAOL_EMAS: [409, 'COURIER_INACTIVE'], ALMASHTIRIB_BOLMAYDI: [409, 'CANNOT_REASSIGN'],
 };
 function known(reply: FastifyReply, e: unknown): FastifyReply | null {
   const m = e instanceof Error ? e.message : '';
@@ -157,6 +160,22 @@ export async function adminCourierRoutes(app: FastifyInstance): Promise<void> {
       const r = await setCourierSettings({ adminId: s.telegramUserId, patch });
       if (r.changed.includes('modeEnabled')) await notifyAdmins(r.settings.modeEnabled ? '🛵 Kuryer rejimi YOQILDI — DS Admin ilovasi.' : '🛵 Kuryer rejimi o‘chirildi — DS Admin ilovasi.');
       if (r.changed.includes('taxiBackup')) await notifyAdmins(r.settings.taxiBackup ? '🚕 Taksi zaxira yoqildi — DS Admin ilovasi.' : '🚕 Taksi zaxira o‘chirildi — DS Admin ilovasi.');
+      return r;
+    });
+  });
+
+  app.get('/courier-deliveries', async request => {
+    const s = await requireAdminSession(request);
+    return { deliveries: await listAdminCourierDeliveries(s.telegramUserId) };
+  });
+
+  app.post('/courier-deliveries/:id/assign', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: deliveryId } = idParams.parse(request.params);
+    const body = assignSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const r = await adminAssignCourier({ adminId: s.telegramUserId, deliveryId, courierId: body.courierId });
+      if (r.changed) await notifyAdmins(`🛵 Buyurtma #${r.orderCode} kuryerga biriktirildi: ${r.courierName} — DS Admin ilovasi.`);
       return r;
     });
   });

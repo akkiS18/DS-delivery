@@ -39,9 +39,14 @@ const include = {
     prepMinutes: true, preparingStartedAt: true, readyAt: true, paymentIsTest: true,
     restaurant: { select: { name: true, pickupAddress: true, pickupPhone: true } },
     payment: { select: { method: true } },
+    courierDeliveries: { where: { status: 'FALLBACK_TAXI' }, select: { id: true }, take: 1 },
   } },
 } satisfies Prisma.TaxiDispatchInclude;
-type Row = Prisma.TaxiDispatchGetPayload<{ include: typeof include }>;
+type Row = Omit<Prisma.TaxiDispatchGetPayload<{ include: typeof include }>, 'order'> & {
+  order: Omit<Prisma.TaxiDispatchGetPayload<{ include: typeof include }>['order'], 'courierDeliveries'> & {
+    courierDeliveries?: Array<{ id: string }>;
+  };
+};
 
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 
@@ -49,8 +54,11 @@ export function toRequestView(d: Row, landmarks?: readonly LandmarkPoint[]) {
   const o = d.order;
   // The nearest landmark is added to the address text, so the installed taxi apps show it without any change.
   const note = landmarkNote(o.deliveryLat, o.deliveryLng, landmarks);
+  const dsPaysTaxi = (o.courierDeliveries?.length ?? 0) > 0 && o.payment?.method !== 'CASH';
   const estimatedReadyAt: Date | null = null; // no preparation time is promised any more (2026-10-27): the driver goes by the "Tayyor" signal
   const ready = o.status === 'READY';
+  const baseAddress = note ? `${o.addressText}\n${note}` : o.addressText;
+  const address = dsPaysTaxi ? `${baseAddress}\n💳 Yo‘l haqini DS to‘laydi — mijozdan pul olmang` : baseAddress;
   return {
     id: d.id,
     orderCode: o.code,
@@ -64,12 +72,12 @@ export function toRequestView(d: Row, landmarks?: readonly LandmarkPoint[]) {
     deliveredAt: iso(d.deliveredAt),
     isTest: o.paymentIsTest,
     restaurant: { name: o.restaurant.name, address: o.restaurant.pickupAddress ?? null, phone: o.restaurant.pickupPhone ?? null },
-    delivery: { address: note ? `${o.addressText}\n${note}` : o.addressText, lat: o.deliveryLat, lng: o.deliveryLng, customerPhone: o.phoneSnapshot ?? null },
+    delivery: { address, lat: o.deliveryLat, lng: o.deliveryLng, customerPhone: o.phoneSnapshot ?? null },
     food: { ready, status: o.status, prepMinutes: null, estimatedReadyAt: iso(estimatedReadyAt), readyAt: iso(o.readyAt), totalSom: o.totalSom },
     // CASH: the driver pays the restaurant `payRestaurantSom` at pickup and collects it from the customer; CARD: already paid, nothing to pay.
     payment: o.payment?.method === 'CASH'
       ? { method: 'CASH' as const, payRestaurantSom: o.totalSom }
-      : { method: 'CARD' as const, payRestaurantSom: 0 },
+      : { method: 'CARD' as const, payRestaurantSom: 0, ...(dsPaysTaxi ? { dsPaysTaxi: true } : {}) },
     actions: ACTIONS[d.status] ?? [],
     deliverBlockedReason: d.status === 'ASSIGNED' && !ready ? ERRORS.BUYURTMA_HALI_TAYYOR_EMAS! : null,
   };

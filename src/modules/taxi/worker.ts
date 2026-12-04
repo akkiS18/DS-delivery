@@ -84,6 +84,7 @@ async function dispatchDue(bot: Bot, onlyOrderId?: string): Promise<void> {
       order: { include: {
         restaurant: { select: { name: true, pickupAddress: true, pickupPhone: true } },
         payment: { select: { isTest: true, status: true, method: true } },
+        courierDeliveries: { where: { status: 'FALLBACK_TAXI' }, select: { id: true }, take: 1 },
       } },
     },
   });
@@ -130,7 +131,9 @@ async function dispatchDue(bot: Bot, onlyOrderId?: string): Promise<void> {
       ...(item.order.payment?.method === 'CASH'
         ? [`💵 NAQD: restoranga ${currency.format(item.order.totalSom)} so‘m to‘lanadi — pulli haydovchi yuboring; shu summani mijozdan olasiz`]
         : ['✅ Taom puli kartadan to‘langan: restoranga to‘lash shart emas']),
-      'Yetkazish narxini sizning taksi xizmatingiz belgilaydi.',
+      ...(item.order.courierDeliveries.length > 0 && item.order.payment?.method !== 'CASH'
+        ? ['💳 Yo‘l haqini DS to‘laydi — mijozdan pul olmang!']
+        : ['Yetkazish narxini sizning taksi xizmatingiz belgilaydi.']),
       'Avval buyurtmani qabul qiling yoki rad eting; haydovchi yuborilgach „Taksi yuborildi“ni bosing.',
       `Javob muddati: ${responseSeconds} soniya. Javob bo‘lmasa avtomatik boshqa taksi chaqirilmaydi.`,
     ].join('\n');
