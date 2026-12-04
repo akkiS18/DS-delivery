@@ -353,10 +353,18 @@ model Order {
   // Pickup (owner request 2026-11-22): deliveryPreference = deliveryMode = PICKUP, set at checkout; no taxi ever (database trigger); the restaurant
   // completes it with "Mijozga berildi" (pickedUpAt).
   pickedUpAt                 DateTime?            @db.Timestamptz(3)
+  courierFeeSom              Int?
+  courierDsShareSom          Int?
+  courierFromZoneId          String?
+  courierFromZone            DeliveryZone?        @relation("OrderCourierFromZone", fields: [courierFromZoneId], references: [id], onDelete: SetNull)
+  courierToZoneId            String?
+  courierToZone              DeliveryZone?        @relation("OrderCourierToZone", fields: [courierToZoneId], references: [id], onDelete: SetNull)
+  courierDeliveredAt         DateTime?            @db.Timestamptz(3)
   staffLastNotifiedStatus    String?
   customerLastNotifiedStatus String?
   events                     OrderEvent[]
   taxiDispatches             TaxiDispatch[]
+  courierDeliveries          CourierDelivery[]
   supportTickets             SupportTicket[]
   rating                     OrderRating?
   refundRequests             RefundRequest[]
@@ -1262,16 +1270,24 @@ model Courier {
   transport         String
   /// Largest cash (food money + DS share) the courier may hold before handing it to an admin. NULL = the platform default setting.
   cashLimitSom      Int?
-  isActive          Boolean          @default(true)
+  isActive          Boolean           @default(true)
+  isOnline          Boolean           @default(false)
+  onlineSince       DateTime?         @db.Timestamptz(3)
+  lastLat           Float?
+  lastLng           Float?
+  lastLocationAt    DateTime?         @db.Timestamptz(3)
   passwordHash      String
-  passwordVersion   Int              @default(1)
-  passwordChangedAt DateTime         @default(now()) @db.Timestamptz(3)
+  passwordVersion   Int               @default(1)
+  passwordChangedAt DateTime          @default(now()) @db.Timestamptz(3)
   createdBy         String
-  createdAt         DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime         @updatedAt @db.Timestamptz(3)
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @db.Timestamptz(3)
   sessions          CourierSession[]
+  deliveries        CourierDelivery[]
+  offers            CourierOffer[]
 
   @@index([isActive])
+  @@index([isOnline, lastLocationAt])
 }
 
 /// Opaque bearer token of the courier app; only its SHA-256 is stored.
@@ -1301,6 +1317,8 @@ model DeliveryZone {
   updatedAt  DateTime    @updatedAt @db.Timestamptz(3)
   pricesFrom ZonePrice[] @relation("ZonePriceFrom")
   pricesTo   ZonePrice[] @relation("ZonePriceTo")
+  ordersFrom Order[]     @relation("OrderCourierFromZone")
+  ordersTo   Order[]     @relation("OrderCourierToZone")
 }
 
 /// Courier delivery price from the restaurant's zone to the customer's zone (owner decision 13). A missing pair = no courier price.
@@ -1315,4 +1333,67 @@ model ZonePrice {
 
   @@id([fromZoneId, toZoneId])
   @@index([toZoneId])
+}
+
+/// DS Kuryer K2/K3: one delivery assignment lifecycle for an order delivered by DS's own courier.
+/// status: SEARCHING | OFFERED | ASSIGNED | PICKED_UP | DELIVERED | NO_SHOW | FALLBACK_TAXI | CANCELLED.
+model CourierDelivery {
+  id                 String         @id @default(cuid())
+  orderId            String
+  order              Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courierId          String?
+  courier            Courier?       @relation(fields: [courierId], references: [id], onDelete: Restrict)
+  status             String         @default("SEARCHING")
+  deliveryFeeSom     Int
+  dsShareSom         Int
+  foodCashSom        Int            @default(0)
+  feeCashSom         Int            @default(0)
+  roundNo            Int            @default(1)
+  searchStartedAt    DateTime       @default(now()) @db.Timestamptz(3)
+  adminAlertedAt     DateTime?      @db.Timestamptz(3)
+  adminEscalatedAt   DateTime?      @db.Timestamptz(3)
+  assignedAt         DateTime?      @db.Timestamptz(3)
+  assignedLat        Float?
+  assignedLng        Float?
+  pickedUpAt         DateTime?      @db.Timestamptz(3)
+  pickedUpLat        Float?
+  pickedUpLng        Float?
+  arrivedAt          DateTime?      @db.Timestamptz(3)
+  arrivedLat         Float?
+  arrivedLng         Float?
+  deliveredAt        DateTime?      @db.Timestamptz(3)
+  deliveredLat       Float?
+  deliveredLng       Float?
+  deliveredDistanceM Int?
+  suspiciousDelivery Boolean        @default(false)
+  noShowAt           DateTime?      @db.Timestamptz(3)
+  noShowLat          Float?
+  noShowLng          Float?
+  noShowDistanceM    Int?
+  createdAt          DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime       @updatedAt @db.Timestamptz(3)
+  offers             CourierOffer[]
+
+  @@index([courierId, status])
+  @@index([status, updatedAt])
+  @@index([orderId])
+}
+
+/// Timed 40-second offer to one online courier. status: PENDING | ACCEPTED | DECLINED | EXPIRED | CANCELLED.
+model CourierOffer {
+  id          String          @id @default(cuid())
+  deliveryId  String
+  delivery    CourierDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  courierId   String
+  courier     Courier         @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  roundNo     Int             @default(1)
+  attemptNo   Int
+  status      String          @default("PENDING")
+  distanceM   Int?
+  offeredAt   DateTime        @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime        @db.Timestamptz(3)
+  respondedAt DateTime?       @db.Timestamptz(3)
+
+  @@index([courierId, status, expiresAt])
+  @@index([deliveryId, roundNo, attemptNo])
 }

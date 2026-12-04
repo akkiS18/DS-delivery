@@ -73,38 +73,57 @@ export function orderCodeOf(raw: string): string | null {
   return /^[BCDFGHJKMNPQRSTVWXYZ2-9]{5}$/.test(code) ? code : null;
 }
 
+export type StrikeSource = 'ADMIN' | 'RESTAURANT' | 'TAXI' | 'COURIER';
+
+export interface RecordStrikeInput {
+  customerId: string;
+  orderId?: string;
+  orderCode?: string;
+  source: StrikeSource;
+  reportedBy: string;
+  note: string;
+}
+
+/**
+ * Records a strike inside an existing transaction. `orderId` makes it idempotent per (order, source):
+ * a repeat or retry returns the first strike back without creating a duplicate.
+ */
+export async function recordStrikeTx(tx: Prisma.TransactionClient, input: RecordStrikeInput): Promise<AddStrikeResult> {
+  const note = cleanNote(input.note);
+  if (input.source === 'ADMIN') requireAdmin(input.reportedBy);
+  await lockCustomer(tx, input.customerId);
+  const customer = await tx.customer.findUnique({ where: { id: input.customerId }, select: { id: true } });
+  if (!customer) return { result: 'NOT_FOUND' };
+  let orderId = input.orderId ?? null;
+  if (input.orderCode) {
+    // The administrator names the order the customer did not receive; it must be this customer's (one person = the record and what merged into it).
+    const code = orderCodeOf(input.orderCode);
+    const order = code ? await tx.order.findFirst({ where: { code, customerId: { in: await familyIds(tx, input.customerId) } }, select: { id: true } }) : null;
+    if (!order) return { result: 'ORDER_NOT_FOUND' };
+    orderId = order.id;
+  }
+  if (orderId) {
+    const prior = await tx.customerStrike.findFirst({ where: { orderId, source: input.source }, select: { id: true } });
+    if (prior) return { result: 'ALREADY_RECORDED', strikeId: prior.id, standing: await standingOfCustomer(tx, input.customerId) };
+  }
+  const strike = await tx.customerStrike.create({
+    data: { customerId: input.customerId, orderId, source: input.source, reportedBy: input.reportedBy, note },
+    select: { id: true },
+  });
+  if (input.source === 'ADMIN') {
+    await tx.adminAuditEvent.create({ data: { actorId: input.reportedBy, action: 'CUSTOMER_STRIKE_ADDED', targetType: 'Customer', targetId: input.customerId, details: { strikeId: strike.id } } });
+  }
+  return { result: 'ADDED', strikeId: strike.id, standing: await standingOfCustomer(tx, input.customerId) };
+}
+
 /**
  * Records a strike. `orderId` makes it idempotent per (order, source): the restaurant button tapped twice, or a retry, gives the first strike back.
  * The administrator form passes no order.
  */
-export async function recordStrike(input: { customerId: string; orderId?: string; orderCode?: string; source: 'ADMIN' | 'RESTAURANT' | 'TAXI'; reportedBy: string; note: string }): Promise<AddStrikeResult> {
-  const note = cleanNote(input.note);
+export async function recordStrike(input: RecordStrikeInput): Promise<AddStrikeResult> {
+  cleanNote(input.note);
   if (input.source === 'ADMIN') requireAdmin(input.reportedBy);
-  return db.$transaction(async tx => {
-    await lockCustomer(tx, input.customerId);
-    const customer = await tx.customer.findUnique({ where: { id: input.customerId }, select: { id: true } });
-    if (!customer) return { result: 'NOT_FOUND' } as const;
-    let orderId = input.orderId ?? null;
-    if (input.orderCode) {
-      // The administrator names the order the customer did not receive; it must be this customer's (one person = the record and what merged into it).
-      const code = orderCodeOf(input.orderCode);
-      const order = code ? await tx.order.findFirst({ where: { code, customerId: { in: await familyIds(tx, input.customerId) } }, select: { id: true } }) : null;
-      if (!order) return { result: 'ORDER_NOT_FOUND' } as const;
-      orderId = order.id;
-    }
-    if (orderId) {
-      const prior = await tx.customerStrike.findFirst({ where: { orderId, source: input.source }, select: { id: true } });
-      if (prior) return { result: 'ALREADY_RECORDED', strikeId: prior.id, standing: await standingOfCustomer(tx, input.customerId) } as const;
-    }
-    const strike = await tx.customerStrike.create({
-      data: { customerId: input.customerId, orderId, source: input.source, reportedBy: input.reportedBy, note },
-      select: { id: true },
-    });
-    if (input.source === 'ADMIN') {
-      await tx.adminAuditEvent.create({ data: { actorId: input.reportedBy, action: 'CUSTOMER_STRIKE_ADDED', targetType: 'Customer', targetId: input.customerId, details: { strikeId: strike.id } } });
-    }
-    return { result: 'ADDED', strikeId: strike.id, standing: await standingOfCustomer(tx, input.customerId) } as const;
-  });
+  return db.$transaction(tx => recordStrikeTx(tx, input));
 }
 
 export type RevokeResult = { result: 'REVOKED'; standing: Standing } | { result: 'NOT_FOUND' } | { result: 'ALREADY_REVOKED' };

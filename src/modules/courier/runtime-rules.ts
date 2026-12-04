@@ -1,0 +1,156 @@
+import { distanceMeters, type LatLng } from './geo.js';
+
+/**
+ * DS Kuryer K2: pure courier runtime rules (no database).
+ * Owner decisions 2026-11-29 (docs/PLAN_COURIER_APP.md):
+ *  - A courier goes offline automatically after 2 minutes of silence.
+ *  - An offer gives 40 seconds to answer.
+ *  - One courier may carry at most 2 orders, only from the same restaurant, and the second only before pressing "Taomni oldim".
+ *  - "Yetkazildi" > 300 m from the customer point is allowed but flagged as suspicious for the admin.
+ *  - "Mijoz olmadi" requires arriving first, waiting 10 minutes, and being within 300 m of the customer point.
+ */
+export const COURIER_STALE_MS = 120_000;
+export const OFFER_TIMEOUT_SECONDS = 40;
+export const MAX_CONCURRENT_DELIVERIES = 2;
+export const SUSPICIOUS_DISTANCE_M = 300;
+export const NO_SHOW_WAIT_SECONDS = 600;
+export const NO_SHOW_MAX_DISTANCE_M = 300;
+
+export interface OnlineCheckInput {
+  isActive: boolean;
+  isOnline: boolean;
+  lastLocationAt: Date | null;
+}
+
+/** True when the courier is active, switched "Ishdaman" on, and pinged within the last 2 minutes. */
+export function isCourierOnline(c: OnlineCheckInput, now = new Date()): boolean {
+  if (!c.isActive || !c.isOnline || !c.lastLocationAt) return false;
+  const ageMs = now.getTime() - c.lastLocationAt.getTime();
+  return ageMs <= COURIER_STALE_MS;
+}
+
+export interface ActiveDeliverySummary {
+  restaurantId: string;
+  status: string;
+}
+
+/**
+ * Whether this courier can accept one more delivery from `nextRestaurantId`.
+ * Decision 20: at most 2 active orders, from the SAME restaurant, and only before pressing "Taomni oldim" (ASSIGNED).
+ */
+export function canTakeAnotherDelivery(active: readonly ActiveDeliverySummary[], nextRestaurantId: string): boolean {
+  if (active.length === 0) return true;
+  if (active.length >= MAX_CONCURRENT_DELIVERIES) return false;
+  return active.every(d => d.restaurantId === nextRestaurantId && d.status === 'ASSIGNED');
+}
+
+export interface GpsAssessment {
+  distanceM: number | null;
+  suspicious: boolean;
+}
+
+/** Distance from courier GPS to customer point; > 300 m flags `suspicious` without blocking completion. */
+export function deliveryGpsAssessment(courierPoint: LatLng, customerPoint: LatLng | null): GpsAssessment {
+  if (!customerPoint) return { distanceM: null, suspicious: false };
+  const distanceM = Math.round(distanceMeters(courierPoint, customerPoint));
+  return { distanceM, suspicious: distanceM > SUSPICIOUS_DISTANCE_M };
+}
+
+export type NoShowCheck =
+  | { ok: true; distanceM: number | null }
+  | { ok: false; reason: 'NOT_ARRIVED' }
+  | { ok: false; reason: 'WAIT_NOT_OVER'; remainingSeconds: number }
+  | { ok: false; reason: 'TOO_FAR'; distanceM: number };
+
+/** Checks the 3 conditions for "Mijoz olmadi": arrived at address, waited >= 10 minutes, and within 300 m. */
+export function noShowEligibility(input: {
+  arrivedAt: Date | null;
+  now: Date;
+  courierPoint: LatLng;
+  customerPoint: LatLng | null;
+  waitSeconds?: number;
+}): NoShowCheck {
+  if (!input.arrivedAt) return { ok: false, reason: 'NOT_ARRIVED' };
+  const waitSeconds = input.waitSeconds ?? NO_SHOW_WAIT_SECONDS;
+  const elapsedSeconds = Math.floor((input.now.getTime() - input.arrivedAt.getTime()) / 1000);
+  if (elapsedSeconds < waitSeconds) {
+    return { ok: false, reason: 'WAIT_NOT_OVER', remainingSeconds: waitSeconds - elapsedSeconds };
+  }
+  if (!input.customerPoint) return { ok: true, distanceM: null };
+  const distanceM = Math.round(distanceMeters(input.courierPoint, input.customerPoint));
+  if (distanceM > NO_SHOW_MAX_DISTANCE_M) return { ok: false, reason: 'TOO_FAR', distanceM };
+  return { ok: true, distanceM };
+}
+
+export interface BalanceDeliveryInput {
+  status: string;
+  deliveryFeeSom: number;
+  dsShareSom: number;
+  foodCashSom: number;
+  feeCashSom: number;
+  completedAt: Date | null;
+}
+
+export interface CourierBalanceSummary {
+  earnedTodaySom: number;
+  cashFoodHeldSom: number;
+  dsShareDebtSom: number;
+  cashHeldTotalSom: number;
+  cardEarningDueSom: number;
+  netPayoutDueSom: number;
+  cashLimitSom: number;
+  cashBlocked: boolean;
+}
+
+/**
+ * K2 balance snapshot (before K5 persistent settlements/handovers are added):
+ *  - `earnedTodaySom`: courier's net delivery earnings (`deliveryFeeSom - dsShareSom`) for DELIVERED/NO_SHOW since `todayStart`.
+ *  - `cashFoodHeldSom`: food cash collected on DELIVERED cash orders (held for DS).
+ *  - `dsShareDebtSom`: DS's share on DELIVERED cash-fee orders (`feeCashSom > 0`).
+ *  - `cashHeldTotalSom`: total cash the courier holds (`cashFoodHeldSom + dsShareDebtSom`).
+ *  - `cardEarningDueSom`: net earnings on card-fee DELIVERED orders (`feeCashSom === 0`) + NO_SHOW orders.
+ *  - `netPayoutDueSom`: `max(0, cardEarningDueSom - dsShareDebtSom)`.
+ *  - `cashBlocked`: true when `cashHeldTotalSom >= cashLimitSom`.
+ */
+export function summarizeCourierBalance(input: {
+  deliveries: readonly BalanceDeliveryInput[];
+  todayStart: Date;
+  cashLimitSom: number;
+}): CourierBalanceSummary {
+  let earnedTodaySom = 0;
+  let cashFoodHeldSom = 0;
+  let dsShareDebtSom = 0;
+  let cardEarningDueSom = 0;
+
+  for (const d of input.deliveries) {
+    if (d.status !== 'DELIVERED' && d.status !== 'NO_SHOW') continue;
+    const courierNet = Math.max(0, d.deliveryFeeSom - d.dsShareSom);
+    if (d.completedAt && d.completedAt >= input.todayStart) {
+      earnedTodaySom += courierNet;
+    }
+    if (d.status === 'DELIVERED') {
+      cashFoodHeldSom += d.foodCashSom;
+      if (d.feeCashSom > 0) {
+        dsShareDebtSom += d.dsShareSom;
+      } else {
+        cardEarningDueSom += courierNet;
+      }
+    } else if (d.status === 'NO_SHOW') {
+      // Decision 9: on no-show, food is returned on cash orders (no food cash held) and DS pays the courier's delivery fee.
+      cardEarningDueSom += courierNet;
+    }
+  }
+
+  const cashHeldTotalSom = cashFoodHeldSom + dsShareDebtSom;
+  const netPayoutDueSom = Math.max(0, cardEarningDueSom - dsShareDebtSom);
+  return {
+    earnedTodaySom,
+    cashFoodHeldSom,
+    dsShareDebtSom,
+    cashHeldTotalSom,
+    cardEarningDueSom,
+    netPayoutDueSom,
+    cashLimitSom: input.cashLimitSom,
+    cashBlocked: cashHeldTotalSom >= input.cashLimitSom,
+  };
+}

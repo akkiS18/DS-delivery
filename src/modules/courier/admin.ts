@@ -6,6 +6,7 @@ import { generatePassword } from '../restaurant/provision.js';
 import { isSupportAdmin } from '../support/service.js';
 import { checkPolygon, isValidPoint, overlappingZones, type LatLng, type ZoneShape } from './geo.js';
 import { quoteCourier, type CourierQuote, type PriceRow } from './pricing.js';
+import { isCourierOnline } from './runtime-rules.js';
 import { CASH_LIMIT_MAX_SOM, loadCourierSettings } from './settings.js';
 
 type Tx = Prisma.TransactionClient | typeof db;
@@ -31,12 +32,13 @@ const isUniqueViolation = (e: unknown): boolean => e instanceof Prisma.PrismaCli
 // ---------------------------------------------------------------- couriers
 
 export interface CourierRow {
-  id: string; name: string; phone: string; transport: string; isActive: boolean;
-  cashLimitSom: number | null; effectiveCashLimitSom: number; lastSeenAt: string | null; createdAt: string;
+  id: string; name: string; phone: string; transport: string; isActive: boolean; isOnline: boolean;
+  cashLimitSom: number | null; effectiveCashLimitSom: number; lastSeenAt: string | null; lastLocationAt: string | null; createdAt: string;
 }
 
 export async function listCouriers(adminId: string): Promise<CourierRow[]> {
   requireAdmin(adminId);
+  const now = new Date();
   const [settings, couriers] = await Promise.all([
     loadCourierSettings(),
     db.courier.findMany({
@@ -46,8 +48,11 @@ export async function listCouriers(adminId: string): Promise<CourierRow[]> {
   ]);
   return couriers.map(c => ({
     id: c.id, name: c.name, phone: c.phone, transport: c.transport, isActive: c.isActive,
+    isOnline: isCourierOnline({ isActive: c.isActive, isOnline: c.isOnline, lastLocationAt: c.lastLocationAt }, now),
     cashLimitSom: c.cashLimitSom, effectiveCashLimitSom: c.cashLimitSom ?? settings.defaultCashLimitSom,
-    lastSeenAt: c.sessions[0]?.lastSeenAt.toISOString() ?? null, createdAt: c.createdAt.toISOString(),
+    lastSeenAt: c.sessions[0]?.lastSeenAt.toISOString() ?? null,
+    lastLocationAt: c.lastLocationAt?.toISOString() ?? null,
+    createdAt: c.createdAt.toISOString(),
   }));
 }
 
@@ -92,7 +97,10 @@ export async function updateCourier(input: { adminId: string; courierId: string;
       if (k in data && (data as Record<string, unknown>)[k] !== before[k]) changes[k] = { previous: before[k], next: (data as Record<string, unknown>)[k] };
     }
     if (Object.keys(changes).length === 0) return true;
-    await tx.courier.update({ where: { id: before.id }, data });
+    const nextData: Prisma.CourierUpdateInput = changes.isActive?.next === false
+      ? { ...data, isOnline: false, onlineSince: null }
+      : data;
+    await tx.courier.update({ where: { id: before.id }, data: nextData });
     if (changes.isActive?.next === false) await tx.courierSession.updateMany({ where: { courierId: before.id, revokedAt: null }, data: { revokedAt: new Date() } });
     await tx.adminAuditEvent.create({ data: { actorId: input.adminId, action: 'COURIER_UPDATED', targetType: 'Courier', targetId: before.id, details: changes as Prisma.InputJsonValue } });
     return true;

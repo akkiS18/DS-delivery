@@ -1,11 +1,27 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
 import { courierAppEnabled } from '../../lib/features.js';
 import { authenticateCourier, courierBearerToken, loginCourier, logoutCourier, type PublicCourier } from './auth.js';
+import {
+  acceptCourierOffer,
+  completeCourierDelivery,
+  declineCourierOffer,
+  getCourierState,
+  markCourierArrived,
+  markCourierPickedUp,
+  reportCourierNoShow,
+  setCourierDuty,
+  updateCourierLocation,
+} from './runtime.js';
 import { loadCourierSettings } from './settings.js';
 
+const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
+const idParams = z.object({ id }).strict();
 const loginSchema = z.object({ phone: z.string().min(1).max(40), password: z.string().min(1).max(200) }).strict();
+const locationSchema = z.object({ lat: z.number(), lng: z.number() }).strict();
+const optionalLocationSchema = z.object({ lat: z.number().optional(), lng: z.number().optional() }).strict();
+const dutySchema = z.object({ online: z.boolean(), lat: z.number().optional(), lng: z.number().optional() }).strict();
 
 type Session = { sessionId: string; expiresAt: Date; courier: PublicCourier };
 const httpError = (statusCode: number, message: string): Error => Object.assign(new Error(message), { statusCode });
@@ -17,7 +33,50 @@ export async function requireCourierSession(request: FastifyRequest): Promise<Se
   throw httpError(auth.reason === 'COURIER_INACTIVE' ? 403 : 401, auth.reason);
 }
 
-/** DS Kuryer app API (/api/v1/courier), K0: sign-in only. Off (404) unless COURIER_APP_ENABLED=true. Orders come in K2/K3. */
+const KNOWN: Record<string, [number, string, string]> = {
+  NUQTA_NOTOGRI: [400, 'POINT_INVALID', 'GPS joylashuv aniqlanmadi. Joylashuvni yoqing va qayta urinib ko‘ring.'],
+  KURYER_TOPILMADI: [404, 'NOT_FOUND', 'Kuryer topilmadi.'],
+  TAKLIF_TOPILMADI: [404, 'OFFER_NOT_FOUND', 'Taklif topilmadi.'],
+  YETKAZISH_TOPILMADI: [404, 'DELIVERY_NOT_FOUND', 'Buyurtma topilmadi.'],
+  KURYER_RUXSAT_YOQ: [403, 'FORBIDDEN', 'Bu amalga ruxsat yo‘q.'],
+  TAKLIF_ESKIRGAN: [409, 'OFFER_STALE', 'Taklif muddati tugagan yoki allaqachon yopilgan.'],
+  YETKAZISH_ESKIRGAN: [409, 'DELIVERY_STALE', 'Buyurtma holati o‘zgargan. Ro‘yxatni yangilang.'],
+  IKKI_BUYURTMA_CHEKLOVI: [409, 'BATCH_LIMIT_EXCEEDED', 'Bir vaqtda faqat bitta restorandan 2 tagacha buyurtma olish mumkin.'],
+  NAQD_LIMIT_OSHDI: [409, 'CASH_LIMIT_EXCEEDED', 'Qo‘lingizdagi naqd pul limitdan oshgan. Avval adminga topshiring.'],
+  AVVAL_TAOMNI_OLING: [409, 'PICKUP_REQUIRED', 'Avval „Taomni oldim“ni bosing.'],
+  BUYURTMA_HALI_TAYYOR_EMAS: [409, 'ORDER_NOT_READY', 'Taom hali tayyor emas. Restoran „Tayyor“ni belgilagandan keyin topshiring.'],
+  BUYURTMA_BEKOR_QILINGAN: [409, 'ORDER_CANCELLED', 'Buyurtma bekor qilingan.'],
+  QAYTARISH_JARAYONIDA: [409, 'REFUND_OPEN', 'Bu buyurtma bo‘yicha pulni qaytarish jarayoni bor.'],
+  TOLOV_TASDIQLANMAGAN: [409, 'PAYMENT_NOT_CLEARED', 'Buyurtma to‘lovi tasdiqlanmagan.'],
+  AVVAL_YETIB_BORING: [409, 'NOT_ARRIVED', 'Avval mijoz manziliga yetib borib „Manzilga yetdim“ni bosing.'],
+  KUTISH_VAQTI_TUGAMADI: [409, 'WAIT_NOT_OVER', 'Mijozni kamida 10 daqiqa kutish kerak.'],
+  MANZILDAN_UZOQ: [409, 'TOO_FAR', 'Siz mijoz manzilidan 300 metrdan uzoqdasiz. Manzil yonida qayta bosing.'],
+};
+
+function known(reply: FastifyReply, e: unknown): FastifyReply | null {
+  const m = e instanceof Error ? e.message : '';
+  const hit = KNOWN[m];
+  if (!hit) return null;
+  const extra = e as { remainingSeconds?: number; distanceM?: number };
+  return reply.code(hit[0]).send({
+    error: hit[1],
+    message: hit[2],
+    ...(extra.remainingSeconds !== undefined ? { remainingSeconds: extra.remainingSeconds } : {}),
+    ...(extra.distanceM !== undefined ? { distanceM: extra.distanceM } : {}),
+  });
+}
+
+async function guarded<T>(reply: FastifyReply, run: () => Promise<T>): Promise<T | FastifyReply> {
+  try {
+    return await run();
+  } catch (e) {
+    const r = known(reply, e);
+    if (r) return r;
+    throw e;
+  }
+}
+
+/** DS Kuryer app API (/api/v1/courier). Off (404) unless COURIER_APP_ENABLED=true. */
 export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
   app.addHook('onRequest', async (_request, reply) => {
     if (!courierAppEnabled()) return reply.code(404).send({ error: 'NOT_FOUND' });
@@ -46,5 +105,63 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
       loadCourierSettings(),
     ]);
     return { courier: s.courier, cashLimitSom: row.cashLimitSom ?? settings.defaultCashLimitSom, session: { expiresAt: s.expiresAt.toISOString() } };
+  });
+
+  app.get('/state', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    return guarded(reply, () => getCourierState(s.courier.id));
+  });
+
+  app.post('/duty', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const body = dutySchema.parse(request.body);
+    return guarded(reply, () => setCourierDuty({ courierId: s.courier.id, online: body.online, lat: body.lat, lng: body.lng }));
+  });
+
+  app.post('/location', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const body = locationSchema.parse(request.body);
+    return guarded(reply, () => updateCourierLocation({ courierId: s.courier.id, lat: body.lat, lng: body.lng }));
+  });
+
+  app.post('/offers/:id/accept', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const { id: offerId } = idParams.parse(request.params);
+    const body = request.body === undefined || request.body === null ? {} : optionalLocationSchema.parse(request.body);
+    return guarded(reply, () => acceptCourierOffer({ courierId: s.courier.id, offerId, lat: body.lat, lng: body.lng }));
+  });
+
+  app.post('/offers/:id/decline', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const { id: offerId } = idParams.parse(request.params);
+    return guarded(reply, () => declineCourierOffer({ courierId: s.courier.id, offerId }));
+  });
+
+  app.post('/deliveries/:id/picked-up', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const { id: deliveryId } = idParams.parse(request.params);
+    const body = request.body === undefined || request.body === null ? {} : optionalLocationSchema.parse(request.body);
+    return guarded(reply, () => markCourierPickedUp({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
+  });
+
+  app.post('/deliveries/:id/arrived', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const { id: deliveryId } = idParams.parse(request.params);
+    const body = locationSchema.parse(request.body);
+    return guarded(reply, () => markCourierArrived({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
+  });
+
+  app.post('/deliveries/:id/delivered', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const { id: deliveryId } = idParams.parse(request.params);
+    const body = locationSchema.parse(request.body);
+    return guarded(reply, () => completeCourierDelivery({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
+  });
+
+  app.post('/deliveries/:id/no-show', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const { id: deliveryId } = idParams.parse(request.params);
+    const body = locationSchema.parse(request.body);
+    return guarded(reply, () => reportCourierNoShow({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
   });
 }

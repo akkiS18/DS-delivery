@@ -6,7 +6,8 @@ Holat: egasi rejani tasdiqladi (2026-11-29). Qarorlar 2026-11-29 dagi `/grill-me
 |---|---|
 | K0 server asosi | **Commit `8cb92ff` (2026-12-04), push va deploy qilinmagan.** `src/modules/courier/*`, migratsiyalar `20261129000100_courier_foundation` + `20261129000200_courier_point_check_fix` (faqat lokal `ds_delivery_test` ga qo'llangan). Testlar: `src/modules/courier/pricing.test.ts` (5/5), `src/tests/courier-k0.db.test.ts` (10/10). Kuryer API `COURIER_APP_ENABLED=true` bo'lmaguncha 404; kuryer rejimi standart holatda o'chiq |
 | K1 admin ilovasi | **Commit `8e595b2` (2026-12-04), push va deploy qilinmagan. Android release kompilyatsiya + unit testlar o'tdi (43/43), telefonda hali ko'rilmagan.** Yana > Kuryerlar: kuryerlar, zonalar, narxlar, nuqtalar, sozlama (`apps/admin-android/.../ui/CouriersPane.kt`, `CourierSettingsSection.kt`, `CourierText.kt`, `ZoneEditorScreen.kt`). Zona muharriri: o'zimizning offline xaritali veb-sahifa `apps/customer-miniapp/zone-editor.html` (MapLibre, `geo.ts` serverdagining aynan nusxasi, `src/modules/courier/geo-copy.test.ts` tekshiradi), admin ilovada WebView ichida ochiladi; qo'shni zona burchagiga 18 px ichida yopishadi. Brauzerda `?demo=1` bilan sinalgan: katta ekranda sichqoncha, 375x812 da sun'iy touch hodisalari (yopishish, surish, orqaga, nuqta, saqlash paytida qulf; xarita siljishi tuzatildi). Haqiqiy telefonda, WebView ichida va production build'da sinalmagan. Testlar: `tests/zone-editor.test.ts` (6/6), DB test HTTP tekshiruvlari bilan (10/10) |
-| K2-K7 | boshlanmagan |
+| K2 kuryer ilovasi va runtime API | **Bajarildi va commit qilinmoqda (2026-12-04), push va deploy qilinmagan. Server unit (11/11), DB/HTTP (16/16), `tsc --noEmit` va `uz-new-alphabet` (0 o'zgarish) o'tdi; Android Gradle unit testlari va haqiqiy telefonda sinov hali ishlatilmagan.** Server runtime (`src/modules/courier/runtime-rules.ts`, `runtime.ts`, `routes.ts`, `admin.ts`, `customer-strikes/service.ts`), migratsiya `20261204000100_courier_delivery_runtime` (faqat lokal `ds_delivery_test` ga qo'llangan) va Android ilova `apps/courier-android` (kirish, "Ishdaman" + foreground joylashuv, 40 s taklif + ovoz, Olaman → Taomni oldim → Manzilga yetdim → Yetkazildi GPS / Mijoz olmadi 10 daq GPS, Yandex/Google xarita, balans va 24 soat tarix) |
+| K3-K7 | boshlanmagan |
 
 Davom ettirmoqchi bo'lgan agent avval pastdagi **"Davom ettirish uchun"** bo'limini o'qisin: fayllar ro'yxati, tekshirish buyruqlari, qoidalar va keyingi qadam o'sha yerda.
 
@@ -144,19 +145,21 @@ Matnni ishga tushirishdan oldin yurist ko'rib chiqishi kerak. Tashkiliy tomondan
 
 Holat 2026-12-04. Yuqoridagi jadval qaysi bosqich qay holatda ekanini aytadi. Bu bo'lim esa ishni qayerdan va qanday davom ettirishni aytadi.
 
-**1. Hozir nima qayerda.** Branch `feat/stage7c-staging`, 2026-12-04 da commit qilingan: `0f860b7` (shu reja fayli + AGENTS.md ko'rsatkichi), `8cb92ff` (K0), `8e595b2` (K1). Push qilinmagan, deploy qilinmagan. Ishchi papkada qolgan o'zgarishlar ("Joylar", reklama, video) boshqa ishlarniki, ularni kuryer commitlariga qo'shmang. Commitlarga kirgan fayllar quyida.
+**1. Hozir nima qayerda.** Branch `feat/stage7c-staging`, 2026-12-04 da commit qilingan: `0f860b7` (shu reja fayli + AGENTS.md ko'rsatkichi), `8cb92ff` (K0), `8e595b2` (K1), va hozirgi K2 commit. Push qilinmagan, deploy qilinmagan. Ishchi papkada qolgan o'zgarishlar ("Joylar", reklama, video) boshqa ishlarniki, ularni kuryer commitlariga qo'shmang. Commitlarga kirgan fayllar quyida.
 
 Faqat kuryerga tegishli yangi fayllar:
-- server: `src/modules/courier/` (`geo.ts`, `pricing.ts`, `settings.ts`, `auth.ts`, `admin.ts`, `admin-routes.ts`, `routes.ts` va testlar `pricing.test.ts`, `geo-copy.test.ts`), `src/tests/courier-k0.db.test.ts`;
-- migratsiyalar: `prisma/migrations/20261129000100_courier_foundation/`, `prisma/migrations/20261129000200_courier_point_check_fix/`;
+- server: `src/modules/courier/` (`geo.ts`, `pricing.ts`, `settings.ts`, `auth.ts`, `admin.ts`, `admin-routes.ts`, `routes.ts`, `runtime-rules.ts`, `runtime.ts` va testlar `pricing.test.ts`, `geo-copy.test.ts`, `runtime-rules.test.ts`), `src/tests/courier-k0.db.test.ts`, `src/tests/courier-k2.db.test.ts`;
+- migratsiyalar: `prisma/migrations/20261129000100_courier_foundation/`, `prisma/migrations/20261129000200_courier_point_check_fix/`, `prisma/migrations/20261204000100_courier_delivery_runtime/`;
 - zona muharriri sahifasi: `apps/customer-miniapp/zone-editor.html`, `apps/customer-miniapp/src/zone-editor/` (`main.ts`, `editor.ts`, `geo.ts`, `zone-editor.css`), `apps/customer-miniapp/tests/zone-editor.test.ts`;
 - admin ilova: `apps/admin-android/app/src/main/java/com/dsdelivery/admin/ui/` ichida `CouriersPane.kt`, `CourierSettingsSection.kt`, `CourierText.kt`, `ZoneEditorScreen.kt`, test `apps/admin-android/app/src/test/java/com/dsdelivery/admin/ui/CourierTextTest.kt`;
+- kuryer ilova: `apps/courier-android/` (`app/build.gradle.kts`, `AndroidManifest.xml`, `CourierApp.kt`, `data/*`, `core/*`, `service/*`, `ui/*`, `res/raw/new_order.mp3`, testlar `OfferTrackerTest.kt`, `FormatTest.kt`);
 - `.claude/launch.json` (brauzerda sinash uchun Mini App dev server).
 
 Boshqa ishlar bilan **umumiy** fayllar. Commitlarga faqat kuryer qatorlari kirgan:
-- `prisma/schema.prisma`: Restaurant'dagi `pickupLat`/`pickupLng` va `Courier`, `CourierSession`, `DeliveryZone`, `ZonePrice` modellari. Fayl CRLF, `prisma format` ishlatmang (butun faylni qayta tekislaydi);
+- `prisma/schema.prisma`: Restaurant'dagi `pickupLat`/`pickupLng`, `Courier`, `CourierSession`, `DeliveryZone`, `ZonePrice`, `CourierDelivery`, `CourierOffer` va `Order` kuryer maydonlari. Fayl CRLF, `prisma format` ishlatmang (butun faylni qayta tekislaydi);
 - `src/app.ts`: `courierAppRoutes` va `adminCourierRoutes` importi va ro'yxatga olinishi;
 - `src/lib/features.ts`: `courierAppEnabled`;
+- `src/modules/customer-strikes/service.ts`: `COURIER` strike manbasi va `recordStrikeTx`;
 - `package.json`: `"test"` skriptidagi `pricing.test.ts` va `geo-copy.test.ts`. Shu fayldagi `landmarks:studio` va `landmarks:import` boshqa ishniki ("Joylar"), kuryerga tegishli emas;
 - `apps/customer-miniapp/vite.config.ts`: `rollupOptions.input` (web build'ga `zone-editor.html` qo'shiladi);
 - `apps/admin-android/.../data/Dtos.kt` (oxiridagi "DS Kuryer K1" bloki va `ApiErrorBody.zoneName`), `.../data/Repository.kt` (kuryer endpointlari, `json()` yordamchisi), `.../ui/MainScreen.kt` (Yana ro'yxatidagi `COURIERS`), `apps/admin-android/app/proguard-rules.pro` (`@JavascriptInterface`);
@@ -164,12 +167,15 @@ Boshqa ishlar bilan **umumiy** fayllar. Commitlarga faqat kuryer qatorlari kirga
 
 **2. Tekshirish buyruqlari** (oxirgi marta hammasi o'tgan):
 ```
-node --import tsx --test src/modules/courier/pricing.test.ts src/modules/courier/geo-copy.test.ts
-node --env-file=.env --import tsx --test src/tests/courier-k0.db.test.ts   # faqat *_test bazada ishlaydi, o'zi tekshiradi
+npx tsc --noEmit
+node --import tsx --test src/modules/courier/pricing.test.ts src/modules/courier/geo-copy.test.ts src/modules/courier/runtime-rules.test.ts
+node --env-file=.env --import tsx --test src/tests/courier-k0.db.test.ts src/tests/courier-k2.db.test.ts   # faqat *_test bazada ishlaydi, o'zi tekshiradi
 cd apps/customer-miniapp && npx tsc --noEmit && npx vitest run tests/zone-editor.test.ts
 # Android (egasining ruxsati bilan):
 JAVA_HOME='C:\Program Files\Android\Android Studio\jbr' ANDROID_HOME="$LOCALAPPDATA/Android/Sdk" apps/customer-miniapp/android/gradlew.bat -p apps/admin-android --offline :app:testReleaseUnitTest
-node scripts/uz-new-alphabet.mjs apps/admin-android/app/src   # "would change 0" bo'lishi kerak
+JAVA_HOME='C:\Program Files\Android\Android Studio\jbr' ANDROID_HOME="$LOCALAPPDATA/Android/Sdk" apps/customer-miniapp/android/gradlew.bat -p apps/courier-android --offline :app:testReleaseUnitTest
+node scripts/uz-new-alphabet.mjs apps/admin-android/app/src     # "would change 0" bo'lishi kerak
+node scripts/uz-new-alphabet.mjs apps/courier-android/app/src   # "would change 0" bo'lishi kerak
 ```
 Zona muharririni brauzerda ko'rish: `npm --prefix apps/customer-miniapp run dev`, keyin `http://localhost:5173/zone-editor.html?demo=1` (yoki `&mode=point`).
 
@@ -191,7 +197,7 @@ Zona muharririni brauzerda ko'rish: `npm --prefix apps/customer-miniapp run dev`
 - 60 belgilik zona nomi bilan pastdagi xabar 3 qatorga sig'maydi, uni surib o'qish kerak bo'ladi.
 - `docs/ROADMAP.html` ga kuryer ilovasi hali qo'shilmagan.
 
-**5. Keyingi bosqich: K2 (kuryer ilovasi).** Namuna sifatida `apps/taxi-android` olinadi (login, so'rov sikli, foreground service). Server tomonda hozir faqat kirish bor (`/api/v1/courier/auth/login`, `/logout`, `/me`), buyurtma endpointlari K2/K3 da yoziladi. K2 dan oldin egasidan 2-3 ta kuryerning ma'lumoti kerak ("Egasidan kerak" bo'limiga qarang).
+**5. Keyingi bosqich: K3 (taqsimlash va zanjir).** Eng yaqin ish rejimidagi kuryerga 40 soniyalik taklif berish, rad etish/muddat o'tishida navbatdagi kuryerga o'tish, 2 ta buyurtma qoidasi, qayta taklif va admin xabarlari (10 daqiqada kuryer topilmasa qattiqroq ogohlantirish), admin qo'lda biriktirish/almashtirish, "Taksi zaxira" o'chirgichi, ishda kuryer yo'q bo'lsa checkout yopilishi, chaqirish vaqti (`ACCEPTED`/`READY`) sozlamasi. K2 dagi `apps/courier-android` Gradle unit testlari va telefonda staging sinovi hali qilinmagan.
 
 ## Kod bo'yicha ma'lumot (2026-11-29 dagi holat)
 
