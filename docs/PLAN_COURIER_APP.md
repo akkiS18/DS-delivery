@@ -4,8 +4,8 @@ Holat: egasi rejani tasdiqladi (2026-11-29). Qarorlar 2026-11-29 dagi `/grill-me
 
 | Bosqich | Holat |
 |---|---|
-| K0 server asosi | **Lokal yozildi, commit qilinmagan, deploy qilinmagan.** `src/modules/courier/*`, migratsiyalar `20261129000100_courier_foundation` + `20261129000200_courier_point_check_fix` (faqat lokal `ds_delivery_test` ga qo'llangan). Testlar: `src/modules/courier/pricing.test.ts` (5/5), `src/tests/courier-k0.db.test.ts` (10/10). Kuryer API `COURIER_APP_ENABLED=true` bo'lmaguncha 404; kuryer rejimi standart holatda o'chiq |
-| K1 admin ilovasi | **Lokal yozildi, commit qilinmagan, deploy qilinmagan. Android release kompilyatsiya + unit testlar o'tdi (43/43), telefonda hali ko'rilmagan.** Yana > Kuryerlar: kuryerlar, zonalar, narxlar, nuqtalar, sozlama (`apps/admin-android/.../ui/CouriersPane.kt`, `CourierSettingsSection.kt`, `CourierText.kt`, `ZoneEditorScreen.kt`). Zona muharriri: o'zimizning offline xaritali veb-sahifa `apps/customer-miniapp/zone-editor.html` (MapLibre, `geo.ts` serverdagining aynan nusxasi, `src/modules/courier/geo-copy.test.ts` tekshiradi), admin ilovada WebView ichida ochiladi; qo'shni zona burchagiga 18 px ichida yopishadi. Brauzerda `?demo=1` bilan sinalgan: katta ekranda sichqoncha, 375x812 da sun'iy touch hodisalari (yopishish, surish, orqaga, nuqta, saqlash paytida qulf; xarita siljishi tuzatildi). Haqiqiy telefonda, WebView ichida va production build'da sinalmagan. Testlar: `tests/zone-editor.test.ts` (6/6), DB test HTTP tekshiruvlari bilan (10/10) |
+| K0 server asosi | **Commit `8cb92ff` (2026-12-04), push va deploy qilinmagan.** `src/modules/courier/*`, migratsiyalar `20261129000100_courier_foundation` + `20261129000200_courier_point_check_fix` (faqat lokal `ds_delivery_test` ga qo'llangan). Testlar: `src/modules/courier/pricing.test.ts` (5/5), `src/tests/courier-k0.db.test.ts` (10/10). Kuryer API `COURIER_APP_ENABLED=true` bo'lmaguncha 404; kuryer rejimi standart holatda o'chiq |
+| K1 admin ilovasi | **Commit `8e595b2` (2026-12-04), push va deploy qilinmagan. Android release kompilyatsiya + unit testlar o'tdi (43/43), telefonda hali ko'rilmagan.** Yana > Kuryerlar: kuryerlar, zonalar, narxlar, nuqtalar, sozlama (`apps/admin-android/.../ui/CouriersPane.kt`, `CourierSettingsSection.kt`, `CourierText.kt`, `ZoneEditorScreen.kt`). Zona muharriri: o'zimizning offline xaritali veb-sahifa `apps/customer-miniapp/zone-editor.html` (MapLibre, `geo.ts` serverdagining aynan nusxasi, `src/modules/courier/geo-copy.test.ts` tekshiradi), admin ilovada WebView ichida ochiladi; qo'shni zona burchagiga 18 px ichida yopishadi. Brauzerda `?demo=1` bilan sinalgan: katta ekranda sichqoncha, 375x812 da sun'iy touch hodisalari (yopishish, surish, orqaga, nuqta, saqlash paytida qulf; xarita siljishi tuzatildi). Haqiqiy telefonda, WebView ichida va production build'da sinalmagan. Testlar: `tests/zone-editor.test.ts` (6/6), DB test HTTP tekshiruvlari bilan (10/10) |
 | K2-K7 | boshlanmagan |
 
 Davom ettirmoqchi bo'lgan agent avval pastdagi **"Davom ettirish uchun"** bo'limini o'qisin: fayllar ro'yxati, tekshirish buyruqlari, qoidalar va keyingi qadam o'sha yerda.
@@ -144,7 +144,7 @@ Matnni ishga tushirishdan oldin yurist ko'rib chiqishi kerak. Tashkiliy tomondan
 
 Holat 2026-12-04. Yuqoridagi jadval qaysi bosqich qay holatda ekanini aytadi. Bu bo'lim esa ishni qayerdan va qanday davom ettirishni aytadi.
 
-**1. Hozir nima qayerda.** K0 va K1 faqat ishchi papkada turibdi (branch `feat/stage7c-staging`). Ular **commit qilinmagan**: `git stash`, `git checkout -- .` yoki `git clean` ishlatilsa, butun ish yo'qoladi. Bu reja faylining o'zi ham commit qilinmagan.
+**1. Hozir nima qayerda.** Branch `feat/stage7c-staging`, 2026-12-04 da commit qilingan: `0f860b7` (shu reja fayli + AGENTS.md ko'rsatkichi), `8cb92ff` (K0), `8e595b2` (K1). Push qilinmagan, deploy qilinmagan. Ishchi papkada qolgan o'zgarishlar ("Joylar", reklama, video) boshqa ishlarniki, ularni kuryer commitlariga qo'shmang. Commitlarga kirgan fayllar quyida.
 
 Faqat kuryerga tegishli yangi fayllar:
 - server: `src/modules/courier/` (`geo.ts`, `pricing.ts`, `settings.ts`, `auth.ts`, `admin.ts`, `admin-routes.ts`, `routes.ts` va testlar `pricing.test.ts`, `geo-copy.test.ts`), `src/tests/courier-k0.db.test.ts`;
@@ -153,7 +153,7 @@ Faqat kuryerga tegishli yangi fayllar:
 - admin ilova: `apps/admin-android/app/src/main/java/com/dsdelivery/admin/ui/` ichida `CouriersPane.kt`, `CourierSettingsSection.kt`, `CourierText.kt`, `ZoneEditorScreen.kt`, test `apps/admin-android/app/src/test/java/com/dsdelivery/admin/ui/CourierTextTest.kt`;
 - `.claude/launch.json` (brauzerda sinash uchun Mini App dev server).
 
-Boshqa ishlar bilan **umumiy** fayllar. Commit qilishda faqat kuryer qatorlarini oling:
+Boshqa ishlar bilan **umumiy** fayllar. Commitlarga faqat kuryer qatorlari kirgan:
 - `prisma/schema.prisma`: Restaurant'dagi `pickupLat`/`pickupLng` va `Courier`, `CourierSession`, `DeliveryZone`, `ZonePrice` modellari. Fayl CRLF, `prisma format` ishlatmang (butun faylni qayta tekislaydi);
 - `src/app.ts`: `courierAppRoutes` va `adminCourierRoutes` importi va ro'yxatga olinishi;
 - `src/lib/features.ts`: `courierAppEnabled`;
@@ -184,7 +184,6 @@ Zona muharririni brauzerda ko'rish: `npm --prefix apps/customer-miniapp run dev`
 - Egasi "Leaflet veb-sahifa"ni tanlagan edi. Xuddi shu yo'l (WebView ichida veb-sahifa) MapLibre va o'zimizning offline xaritamiz bilan qilindi, begona xarita serveri ishlatilmaydi.
 
 **4. K1 ichida hali qilinmagan ishlar.**
-- Commit (K0 va K1 alohida commit, faqat yuqoridagi fayllar va qatorlar).
 - Veb-sahifaning production build'i (`npm run build`) sinalmagan.
 - Admin APK yig'ilmagan va telefonda ko'rilmagan. WebView ichidagi muharrir umuman ochib ko'rilmagan. Sahifa serverdan (`/app/zone-editor.html`) yuklanadi, shuning uchun avval staging deploy kerak.
 - Staging deploy: migratsiyalar, server va Mini App. Deploy ham, prod ham egasining ruxsati bilan.
