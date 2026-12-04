@@ -25,3 +25,10 @@ export const adminAppEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =
 
 export const TAXI_TELEGRAM_DISABLED_MESSAGE =
   'ℹ️ Taksi operatorlari endi DS Taxi ilovasida (Android) ishlaydi. Telegram orqali taksi amallari o‘chirilgan; hech narsa o‘zgartirilmadi.';
+
+/**
+ * DS Kuryer app API (/api/v1/courier), K0 of docs/PLAN_COURIER_APP.md. OFF (404) unless explicitly "true", so production exposes nothing
+ * until the courier app exists. Independent of the courier MODE (PlatformSetting courier_mode_enabled), which decides whether orders go to couriers.
+ */
+export const courierAppEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  env.COURIER_APP_ENABLED?.trim().toLowerCase() === 'true';

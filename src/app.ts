@@ -30,6 +30,8 @@ import { adminLandmarkRoutes } from './modules/admin-platform/landmark-routes.js
 import { adminTodayRoutes } from './modules/admin-today/routes.js';
 import { adminSupportRoutes } from './modules/admin-support/routes.js';
 import { adminTaxiRoutes } from './modules/admin-taxi/routes.js';
+import { adminCourierRoutes } from './modules/courier/admin-routes.js';
+import { courierAppRoutes } from './modules/courier/routes.js';
 import { adminRefundsRoutes } from './modules/admin-refunds/routes.js';
 import { adminPayoutsRoutes } from './modules/admin-payouts/routes.js';
 import { adminCustomersRoutes } from './modules/admin-customers/routes.js';
@@ -72,6 +74,7 @@ export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => P
   app.register(catalogRoutes, { prefix: '/api/v1' });
   app.register(restaurantAuthRoutes, { prefix: '/api/v1/restaurant' });
   app.register(taxiAppRoutes, { prefix: '/api/v1/taxi' }); // DS Taxi app: operators sign in per company
+  app.register(courierAppRoutes, { prefix: '/api/v1/courier' }); // DS Kuryer app: off (404) unless COURIER_APP_ENABLED=true
   app.register(restaurantCatalogRoutes, { prefix: '/api/v1/restaurant' });
   app.register(restaurantFinanceRoutes, { prefix: '/api/v1/restaurant' });
   app.register(restaurantRatingsRoutes, { prefix: '/api/v1/restaurant' });
@@ -88,6 +91,7 @@ export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => P
   app.register(adminTodayRoutes, { prefix: '/api/v1/admin' }); // DS Admin: today's numbers for the home screen (read-only)
   app.register(adminSupportRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4a: support inbox, conversation, ticket actions
   app.register(adminTaxiRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4b: taxi problems and taxi companies
+  app.register(adminCourierRoutes, { prefix: '/api/v1/admin' }); // DS Kuryer K0: couriers, zones, prices, restaurant points, settings
   app.register(adminRefundsRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4c: refunds (read + confirm with a note)
   app.register(adminPayoutsRoutes, { prefix: '/api/v1/admin' }); // DS Admin A5a: daily payout report for restaurants paid on platform cards (read only)
   app.register(adminCustomersRoutes, { prefix: '/api/v1/admin' }); // DS Admin A5b: customer strikes and blocks (1 strike = no cash, 5 = blocked)

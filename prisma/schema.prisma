@@ -32,6 +32,10 @@ model Restaurant {
   staffTelegramUserId String?               @unique
   staffLinkedAt       DateTime?             @db.Timestamptz(3)
   pickupAddress       String?
+  /// DS Kuryer K0 (owner decisions 2026-11-29): the pickup point on the map, set by the administrator. Both or neither (DB check).
+  /// Used for the restaurant's delivery zone and the nearest courier; NULL = no courier price for this restaurant.
+  pickupLat           Float?
+  pickupLng           Float?
   pickupPhone         String?
   createdAt           DateTime              @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
@@ -1245,4 +1249,70 @@ model Landmark {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@index([isActive])
+}
+
+/// DS Kuryer K0 (docs/PLAN_COURIER_APP.md): a DS courier, created by an administrator (no self sign-up). Signs in to the courier app with the
+/// phone number and an admin-issued password (Argon2id, never stored in clear). A password reset bumps passwordVersion = every device signed out.
+model Courier {
+  id                String           @id @default(cuid())
+  name              String
+  /// +998XXXXXXXXX, the login.
+  phone             String           @unique
+  /// FOOT | BIKE | MOTO | CAR (DB check).
+  transport         String
+  /// Largest cash (food money + DS share) the courier may hold before handing it to an admin. NULL = the platform default setting.
+  cashLimitSom      Int?
+  isActive          Boolean          @default(true)
+  passwordHash      String
+  passwordVersion   Int              @default(1)
+  passwordChangedAt DateTime         @default(now()) @db.Timestamptz(3)
+  createdBy         String
+  createdAt         DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime         @updatedAt @db.Timestamptz(3)
+  sessions          CourierSession[]
+
+  @@index([isActive])
+}
+
+/// Opaque bearer token of the courier app; only its SHA-256 is stored.
+model CourierSession {
+  id              String    @id @default(cuid())
+  tokenHash       String    @unique
+  courierId       String
+  courier         Courier   @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  passwordVersion Int
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt       DateTime  @db.Timestamptz(3)
+  lastSeenAt      DateTime  @default(now()) @db.Timestamptz(3)
+  revokedAt       DateTime? @db.Timestamptz(3)
+
+  @@index([courierId, revokedAt, expiresAt])
+}
+
+/// A delivery zone drawn on the city map by an administrator. `polygon` = [[lat, lng], ...] (3..300 points, simple polygon, checked by the
+/// service). A zone is never deleted (orders will point at it); it is switched off instead.
+model DeliveryZone {
+  id         String      @id @default(cuid())
+  name       String      @unique
+  polygon    Json
+  isActive   Boolean     @default(true)
+  createdBy  String
+  createdAt  DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime    @updatedAt @db.Timestamptz(3)
+  pricesFrom ZonePrice[] @relation("ZonePriceFrom")
+  pricesTo   ZonePrice[] @relation("ZonePriceTo")
+}
+
+/// Courier delivery price from the restaurant's zone to the customer's zone (owner decision 13). A missing pair = no courier price.
+model ZonePrice {
+  fromZoneId String
+  toZoneId   String
+  fromZone   DeliveryZone @relation("ZonePriceFrom", fields: [fromZoneId], references: [id], onDelete: Cascade)
+  toZone     DeliveryZone @relation("ZonePriceTo", fields: [toZoneId], references: [id], onDelete: Cascade)
+  priceSom   Int
+  updatedBy  String
+  updatedAt  DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@id([fromZoneId, toZoneId])
+  @@index([toZoneId])
 }

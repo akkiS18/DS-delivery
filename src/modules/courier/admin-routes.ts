@@ -1,0 +1,163 @@
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import { adminAppEnabled } from '../../lib/features.js';
+import { requireAdminSession } from '../admin-auth/routes.js';
+import { notifyAdmins } from '../admin-platform/service.js';
+import {
+  createCourier, createZone, listCouriers, listRestaurantPoints, previewQuote, resetCourierPassword, setRestaurantPoint, setZonePrices,
+  TRANSPORTS, updateCourier, updateZone, zoneBoard,
+} from './admin.js';
+import { loadCourierSettings, setCourierSettings } from './settings.js';
+
+const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
+const idParams = z.object({ id }).strict();
+const point = z.tuple([z.number(), z.number()]);
+const limit = z.number().int().nullable();
+
+const createCourierSchema = z.object({ name: z.string().max(200), phone: z.string().max(40), transport: z.enum(TRANSPORTS), cashLimitSom: limit.optional() }).strict();
+const updateCourierSchema = z.object({ name: z.string().max(200).optional(), transport: z.enum(TRANSPORTS).optional(), cashLimitSom: limit.optional(), isActive: z.boolean().optional() }).strict();
+const createZoneSchema = z.object({ name: z.string().max(200), points: z.array(point).max(301) }).strict();
+const updateZoneSchema = z.object({ name: z.string().max(200).optional(), points: z.array(point).max(301).optional(), isActive: z.boolean().optional() }).strict();
+const pricesSchema = z.object({ prices: z.array(z.object({ fromZoneId: id, toZoneId: id, priceSom: z.number().int().nullable() }).strict()).max(400) }).strict();
+const settingsSchema = z.object({
+  modeEnabled: z.boolean().optional(), taxiBackup: z.boolean().optional(), sharePercent: z.number().int().optional(),
+  offerAt: z.enum(['ACCEPTED', 'READY']).optional(), defaultCashLimitSom: z.number().int().optional(),
+}).strict();
+const pointSchema = z.object({ lat: z.number(), lng: z.number() }).strict().nullable();
+const quoteQuery = z.object({ restaurantId: id, lat: z.coerce.number(), lng: z.coerce.number() }).strict();
+
+/** Service error codes -> HTTP answers the admin app shows. Anything else is a real failure (500). */
+const KNOWN: Record<string, [number, string]> = {
+  NOM_NOTOGRI: [400, 'NAME_INVALID'], TELEFON_NOTOGRI: [400, 'PHONE_INVALID'], TRANSPORT_NOTOGRI: [400, 'TRANSPORT_INVALID'],
+  NAQD_LIMIT_NOTOGRI: [400, 'CASH_LIMIT_INVALID'], SOZLAMA_NOTOGRI: [400, 'SETTING_INVALID'], ULUSH_NOTOGRI: [400, 'SHARE_INVALID'],
+  KURYER_BOR: [409, 'COURIER_EXISTS'], ZONA_SHAKLI_NOTOGRI: [400, 'ZONE_SHAPE_INVALID'], ZONA_USTMA_UST: [409, 'ZONE_OVERLAP'],
+  ZONA_NOMI_BOR: [409, 'ZONE_NAME_EXISTS'], NARXLAR_SONI_NOTOGRI: [400, 'PRICES_INVALID'], NARX_TAKRORLANDI: [400, 'PRICE_DUPLICATE'],
+  NARX_NOTOGRI: [400, 'PRICE_INVALID'], ZONA_TOPILMADI: [404, 'ZONE_NOT_FOUND'], NUQTA_NOTOGRI: [400, 'POINT_INVALID'],
+  ADMIN_RUXSAT_YOQ: [403, 'FORBIDDEN'],
+};
+function known(reply: FastifyReply, e: unknown): FastifyReply | null {
+  const m = e instanceof Error ? e.message : '';
+  const hit = KNOWN[m];
+  if (!hit) return null;
+  const extra = e as { reason?: string; zoneName?: string };
+  return reply.code(hit[0]).send({ error: hit[1], ...(extra.reason ? { reason: extra.reason } : {}), ...(extra.zoneName ? { zoneName: extra.zoneName } : {}) });
+}
+async function guarded<T>(reply: FastifyReply, run: () => Promise<T>): Promise<T | FastifyReply> {
+  try { return await run(); } catch (e) { const r = known(reply, e); if (r) return r; throw e; }
+}
+
+/**
+ * DS Admin app, DS Kuryer K0: couriers, zones, the price table, restaurant points and the courier settings. Off (404) with the rest of the
+ * admin API unless ADMIN_APP_ENABLED=true. A generated courier password is in the answer exactly once, never logged and never sent to the chat.
+ */
+export async function adminCourierRoutes(app: FastifyInstance): Promise<void> {
+  app.addHook('onRequest', async (_request, reply) => {
+    if (!adminAppEnabled()) return reply.code(404).send({ error: 'NOT_FOUND' });
+  });
+  app.addHook('onSend', async (_request, reply, payload) => { reply.header('Cache-Control', 'no-store'); return payload; });
+
+  app.get('/couriers', async request => {
+    const s = await requireAdminSession(request);
+    return { couriers: await listCouriers(s.telegramUserId) };
+  });
+
+  app.post('/couriers', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const body = createCourierSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const r = await createCourier({ adminId: s.telegramUserId, ...body });
+      await notifyAdmins(`🛵 Kuryer qo‘shildi: ${r.name} (${r.phone}) — DS Admin ilovasi.`);
+      return reply.code(201).send({ ok: true, id: r.id, name: r.name, phone: r.phone, password: r.password });
+    });
+  });
+
+  app.patch('/couriers/:id', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: courierId } = idParams.parse(request.params);
+    const patch = updateCourierSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const r = await updateCourier({ adminId: s.telegramUserId, courierId, patch });
+      if (!r) return reply.code(404).send({ error: 'NOT_FOUND' });
+      return { courier: r };
+    });
+  });
+
+  app.post('/couriers/:id/password', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: courierId } = idParams.parse(request.params);
+    const r = await resetCourierPassword({ adminId: s.telegramUserId, courierId });
+    if (!r) return reply.code(404).send({ error: 'NOT_FOUND' });
+    await notifyAdmins(`🔑 Kuryer ${r.name}: paroli yangilandi, barcha qurilmalar chiqarildi — DS Admin ilovasi.`);
+    return { ok: true, name: r.name, phone: r.phone, password: r.password };
+  });
+
+  app.get('/courier-zones', async request => {
+    const s = await requireAdminSession(request);
+    return zoneBoard(s.telegramUserId);
+  });
+
+  app.post('/courier-zones', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const body = createZoneSchema.parse(request.body);
+    return guarded(reply, async () => reply.code(201).send({ zone: await createZone({ adminId: s.telegramUserId, name: body.name, points: body.points }) }));
+  });
+
+  app.put('/courier-zones/prices', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const body = pricesSchema.parse(request.body);
+    return guarded(reply, async () => ({ ok: true, ...(await setZonePrices({ adminId: s.telegramUserId, prices: body.prices })) }));
+  });
+
+  app.get('/courier-zones/quote', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const q = quoteQuery.parse(request.query);
+    return guarded(reply, async () => {
+      const quote = await previewQuote({ adminId: s.telegramUserId, restaurantId: q.restaurantId, lat: q.lat, lng: q.lng });
+      if (!quote) return reply.code(404).send({ error: 'NOT_FOUND' });
+      return { quote };
+    });
+  });
+
+  app.patch('/courier-zones/:id', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: zoneId } = idParams.parse(request.params);
+    const patch = updateZoneSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const zone = await updateZone({ adminId: s.telegramUserId, zoneId, patch });
+      if (!zone) return reply.code(404).send({ error: 'NOT_FOUND' });
+      return { zone };
+    });
+  });
+
+  app.get('/courier-points', async request => {
+    const s = await requireAdminSession(request);
+    return { restaurants: await listRestaurantPoints(s.telegramUserId) };
+  });
+
+  app.put('/courier-points/:id', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: restaurantId } = idParams.parse(request.params);
+    const body = pointSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const r = await setRestaurantPoint({ adminId: s.telegramUserId, restaurantId, point: body });
+      if (!r) return reply.code(404).send({ error: 'NOT_FOUND' });
+      return { restaurant: r };
+    });
+  });
+
+  app.get('/courier-settings', async request => {
+    await requireAdminSession(request);
+    return { settings: await loadCourierSettings() };
+  });
+
+  app.put('/courier-settings', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const patch = settingsSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const r = await setCourierSettings({ adminId: s.telegramUserId, patch });
+      if (r.changed.includes('modeEnabled')) await notifyAdmins(r.settings.modeEnabled ? '🛵 Kuryer rejimi YOQILDI — DS Admin ilovasi.' : '🛵 Kuryer rejimi o‘chirildi — DS Admin ilovasi.');
+      if (r.changed.includes('taxiBackup')) await notifyAdmins(r.settings.taxiBackup ? '🚕 Taksi zaxira yoqildi — DS Admin ilovasi.' : '🚕 Taksi zaxira o‘chirildi — DS Admin ilovasi.');
+      return r;
+    });
+  });
+}
