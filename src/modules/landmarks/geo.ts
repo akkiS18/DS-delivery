@@ -1,6 +1,11 @@
 /** Landmarks: named places people orient by. Pure helpers (no database): kinds, the service area, distances, the text a taxi driver reads. */
 
-export const KINDS = ['MARKET', 'MOSQUE', 'SCHOOL', 'KINDERGARTEN', 'PHARMACY', 'HOSPITAL', 'BANK', 'SHOP', 'CAFE', 'GAS_STATION', 'BUS_STOP', 'OFFICE', 'OTHER'] as const;
+export const KINDS = [
+  'MARKET', 'MOSQUE', 'SCHOOL', 'KINDERGARTEN', 'PHARMACY', 'HOSPITAL', 'BANK', 'SHOP', 'CAFE',
+  'GAS_STATION', 'BUS_STOP', 'OFFICE',
+  'VILLAGE', 'RESIDENTIAL', 'JUNCTION', 'FACTORY', 'AUTO_SERVICE', 'SPORT', 'PARK',
+  'OTHER',
+] as const;
 export type LandmarkKind = (typeof KINDS)[number];
 export const isKind = (x: unknown): x is LandmarkKind => typeof x === 'string' && (KINDS as readonly string[]).includes(x);
 

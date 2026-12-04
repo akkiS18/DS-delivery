@@ -51,7 +51,10 @@ import kotlinx.coroutines.launch
 private val KIND_LABEL = mapOf(
     "MARKET" to "Bozor", "MOSQUE" to "Masjid", "SCHOOL" to "Maktab", "KINDERGARTEN" to "Boğça", "PHARMACY" to "Dorixona",
     "HOSPITAL" to "Şifoxona", "BANK" to "Bank", "SHOP" to "Dökon", "CAFE" to "Kafe / çoyxona", "GAS_STATION" to "Yoqilği quyiş",
-    "BUS_STOP" to "Bekat", "OFFICE" to "Idora", "OTHER" to "Boşqa",
+    "BUS_STOP" to "Bekat", "OFFICE" to "Idora",
+    "VILLAGE" to "Mahalla / Qişloq", "RESIDENTIAL" to "Domlar / Turar joy", "JUNCTION" to "Çorraha / Pereyezd",
+    "FACTORY" to "Zavod / Baza", "AUTO_SERVICE" to "Avtoservis / Moyka", "SPORT" to "Sport / Stadion", "PARK" to "Boğ / Köngiloçar",
+    "OTHER" to "Boşqa",
 )
 internal fun kindLabel(kind: String): String = KIND_LABEL[kind] ?: kind
 

@@ -96,7 +96,9 @@
     "test:acceptance:db": "node --env-file=.env --import tsx --test src/tests/acceptance.db.test.ts",
     "test:payment:safety": "node --env-file=.env --import tsx --test src/tests/payment.safety.db.test.ts",
     "test:support:conv": "node --env-file=.env --import tsx --test src/tests/support.conversation.db.test.ts",
-    "taxi:add": "node --env-file=.env --import tsx src/tools/add-taxi.ts"
+    "taxi:add": "node --env-file=.env --import tsx src/tools/add-taxi.ts",
+    "landmarks:studio": "node --import tsx src/tools/landmark-studio.ts",
+    "landmarks:import": "node --env-file=.env --import tsx src/tools/import-landmarks.ts"
   },
   "dependencies": {
     "@prisma/client": "6.18.0",

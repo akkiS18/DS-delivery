@@ -1,0 +1,414 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-04T06:38:36.378Z",
+  "landmarks": [
+    {
+      "name": "Paxtachi Dehqon Bozori",
+      "kind": "MARKET",
+      "lat": 40.030845,
+      "lng": 65.659104
+    },
+    {
+      "name": "Musiqa maktab (25-sonli)",
+      "kind": "SCHOOL",
+      "lat": 40.027433,
+      "lng": 65.665556
+    },
+    {
+      "name": "Paxtakor stadioni (Katta stadion)",
+      "kind": "SPORT",
+      "lat": 40.02914,
+      "lng": 65.668265
+    },
+    {
+      "name": "PED kollej",
+      "kind": "SCHOOL",
+      "lat": 40.032419,
+      "lng": 65.669382
+    },
+    {
+      "name": "22-MAKTAB",
+      "kind": "SCHOOL",
+      "lat": 40.033222,
+      "lng": 65.671829
+    },
+    {
+      "name": "MED kollej",
+      "kind": "SCHOOL",
+      "lat": 40.035385,
+      "lng": 65.674335
+    },
+    {
+      "name": "Ped kollej domlari",
+      "kind": "RESIDENTIAL",
+      "lat": 40.031993,
+      "lng": 65.671148
+    },
+    {
+      "name": "21-MAKTAB",
+      "kind": "SCHOOL",
+      "lat": 40.022774,
+      "lng": 65.668356
+    },
+    {
+      "name": "ASL MARKET",
+      "kind": "SHOP",
+      "lat": 40.029343,
+      "lng": 65.658397
+    },
+    {
+      "name": "ELEKTROMARKET (elektr jihozlari)",
+      "kind": "SHOP",
+      "lat": 40.029466,
+      "lng": 65.658551
+    },
+    {
+      "name": "SMART do'kon",
+      "kind": "SHOP",
+      "lat": 40.02956,
+      "lng": 65.658307
+    },
+    {
+      "name": "Santexnika",
+      "kind": "SHOP",
+      "lat": 40.029417,
+      "lng": 65.658223
+    },
+    {
+      "name": "SIFAT FOOD",
+      "kind": "CAFE",
+      "lat": 40.02881,
+      "lng": 65.658659
+    },
+    {
+      "name": "XUSNIDDIN OSH (MISHA OSH)",
+      "kind": "CAFE",
+      "lat": 40.028739,
+      "lng": 65.658806
+    },
+    {
+      "name": "BOBOSH OSH",
+      "kind": "CAFE",
+      "lat": 40.024268,
+      "lng": 65.664939
+    },
+    {
+      "name": "MOSHIN USTAXONA (Erkin)",
+      "kind": "AUTO_SERVICE",
+      "lat": 40.024255,
+      "lng": 65.66575
+    },
+    {
+      "name": "ZAGAZINA",
+      "kind": "FACTORY",
+      "lat": 40.023059,
+      "lng": 65.666386
+    },
+    {
+      "name": "PIKARNIY",
+      "kind": "SHOP",
+      "lat": 40.022093,
+      "lng": 65.667516
+    },
+    {
+      "name": "PEREZD",
+      "kind": "JUNCTION",
+      "lat": 40.021135,
+      "lng": 65.667648
+    },
+    {
+      "name": "PAXTA ZAVOD",
+      "kind": "FACTORY",
+      "lat": 40.020052,
+      "lng": 65.666248
+    },
+    {
+      "name": "MOY ZAVOD",
+      "kind": "FACTORY",
+      "lat": 40.016064,
+      "lng": 65.676298
+    },
+    {
+      "name": "BAXODIR AKA MAGAZIN",
+      "kind": "SHOP",
+      "lat": 40.016743,
+      "lng": 65.680091
+    },
+    {
+      "name": "25-MAKTAB",
+      "kind": "SCHOOL",
+      "lat": 40.017959,
+      "lng": 65.681936
+    },
+    {
+      "name": "SVERLOV CHORRAHA",
+      "kind": "JUNCTION",
+      "lat": 39.992003,
+      "lng": 65.705035
+    },
+    {
+      "name": "PEREZD (Sverlov)",
+      "kind": "JUNCTION",
+      "lat": 39.990186,
+      "lng": 65.702655
+    },
+    {
+      "name": "MASJID",
+      "kind": "MOSQUE",
+      "lat": 39.993252,
+      "lng": 65.706054
+    },
+    {
+      "name": "VISOL",
+      "kind": "CAFE",
+      "lat": 40.029071,
+      "lng": 65.672446
+    },
+    {
+      "name": "OLMA 24/7",
+      "kind": "SHOP",
+      "lat": 40.028945,
+      "lng": 65.67229
+    },
+    {
+      "name": "IMKON",
+      "kind": "SHOP",
+      "lat": 40.025972,
+      "lng": 65.66849
+    },
+    {
+      "name": "IDEAL",
+      "kind": "SHOP",
+      "lat": 40.02579,
+      "lng": 65.668228
+    },
+    {
+      "name": "TENGSIZ FOOD",
+      "kind": "CAFE",
+      "lat": 40.025715,
+      "lng": 65.668129
+    },
+    {
+      "name": "PROKRATURA",
+      "kind": "OFFICE",
+      "lat": 40.025273,
+      "lng": 65.667877
+    },
+    {
+      "name": "AGROBANK",
+      "kind": "BANK",
+      "lat": 40.024689,
+      "lng": 65.667278
+    },
+    {
+      "name": "SOLIQ",
+      "kind": "OFFICE",
+      "lat": 40.024401,
+      "lng": 65.666868
+    },
+    {
+      "name": "POLIKLINKA",
+      "kind": "HOSPITAL",
+      "lat": 40.026655,
+      "lng": 65.666812
+    },
+    {
+      "name": "SAM MOYKA",
+      "kind": "AUTO_SERVICE",
+      "lat": 40.026932,
+      "lng": 65.669578
+    },
+    {
+      "name": "KADASTIR",
+      "kind": "OFFICE",
+      "lat": 40.02729,
+      "lng": 65.666631
+    },
+    {
+      "name": "102 POLICE",
+      "kind": "OFFICE",
+      "lat": 40.026215,
+      "lng": 65.666229
+    },
+    {
+      "name": "SAVLAT (erkaklar kiyim do'koni)",
+      "kind": "SHOP",
+      "lat": 40.026662,
+      "lng": 65.665482
+    },
+    {
+      "name": "FAYZ",
+      "kind": "CAFE",
+      "lat": 40.027873,
+      "lng": 65.664582
+    },
+    {
+      "name": "PARK (Yoshlar bog'i)",
+      "kind": "PARK",
+      "lat": 40.028143,
+      "lng": 65.663736
+    },
+    {
+      "name": "XALQ BANKI",
+      "kind": "BANK",
+      "lat": 40.028236,
+      "lng": 65.662122
+    },
+    {
+      "name": "HOKIMIYAT",
+      "kind": "OFFICE",
+      "lat": 40.028642,
+      "lng": 65.662693
+    },
+    {
+      "name": "YAGONA",
+      "kind": "SHOP",
+      "lat": 40.028873,
+      "lng": 65.662114
+    },
+    {
+      "name": "MOLIYA",
+      "kind": "OFFICE",
+      "lat": 40.027812,
+      "lng": 65.661568
+    },
+    {
+      "name": "GAME CLUB (COSMOS)",
+      "kind": "PARK",
+      "lat": 40.028548,
+      "lng": 65.661731
+    },
+    {
+      "name": "GAME CLUB (Cardin)",
+      "kind": "PARK",
+      "lat": 40.02392,
+      "lng": 65.665333
+    },
+    {
+      "name": "BIG BOSS",
+      "kind": "SHOP",
+      "lat": 40.029828,
+      "lng": 65.660156
+    },
+    {
+      "name": "RIZQ MARKET",
+      "kind": "SHOP",
+      "lat": 40.029601,
+      "lng": 65.659908
+    },
+    {
+      "name": "MIKROKREDIT BANK",
+      "kind": "BANK",
+      "lat": 40.029999,
+      "lng": 65.659245
+    },
+    {
+      "name": "UN ZAVOD",
+      "kind": "FACTORY",
+      "lat": 40.036284,
+      "lng": 65.653128
+    },
+    {
+      "name": "RTZ DOMLARI",
+      "kind": "OTHER",
+      "lat": 40.03766,
+      "lng": 65.651441
+    },
+    {
+      "name": "ERKIN AKA GAZON",
+      "kind": "SPORT",
+      "lat": 40.03226,
+      "lng": 65.653505
+    },
+    {
+      "name": "BO'RONSHOX",
+      "kind": "CAFE",
+      "lat": 40.031471,
+      "lng": 65.654642
+    },
+    {
+      "name": "TAXTA BAZA",
+      "kind": "FACTORY",
+      "lat": 40.031862,
+      "lng": 65.654322
+    },
+    {
+      "name": "VISHKA",
+      "kind": "OTHER",
+      "lat": 40.041794,
+      "lng": 65.675089
+    },
+    {
+      "name": "QUDRAT SUYUNOV",
+      "kind": "OTHER",
+      "lat": 40.037879,
+      "lng": 65.681085
+    },
+    {
+      "name": "SARDOR AKA GAZON",
+      "kind": "SPORT",
+      "lat": 40.034592,
+      "lng": 65.677222
+    },
+    {
+      "name": "BAXT",
+      "kind": "CAFE",
+      "lat": 40.042546,
+      "lng": 65.671464
+    },
+    {
+      "name": "KARVON",
+      "kind": "SHOP",
+      "lat": 40.042332,
+      "lng": 65.671905
+    },
+    {
+      "name": "SHIRINLIKLAR DUNYOSI",
+      "kind": "CAFE",
+      "lat": 40.042485,
+      "lng": 65.671953
+    },
+    {
+      "name": "TURON",
+      "kind": "CAFE",
+      "lat": 40.037077,
+      "lng": 65.684067
+    },
+    {
+      "name": "MUSLIMA restoran",
+      "kind": "CAFE",
+      "lat": 40.047133,
+      "lng": 65.664868
+    },
+    {
+      "name": "DILSHOD-FAYZ",
+      "kind": "CAFE",
+      "lat": 40.046209,
+      "lng": 65.663819
+    },
+    {
+      "name": "MARKAZIY SHIFOXONA",
+      "kind": "HOSPITAL",
+      "lat": 40.046079,
+      "lng": 65.665654
+    },
+    {
+      "name": "BOBUR OSH",
+      "kind": "CAFE",
+      "lat": 40.029287,
+      "lng": 65.658842
+    },
+    {
+      "name": "OQ SHO'RVA",
+      "kind": "CAFE",
+      "lat": 40.028453,
+      "lng": 65.673058
+    },
+    {
+      "name": "SHIRIN",
+      "kind": "CAFE",
+      "lat": 40.028555,
+      "lng": 65.673466
+    }
+  ]
+}

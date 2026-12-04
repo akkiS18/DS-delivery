@@ -42,6 +42,31 @@ the APK size and the Mini App download: rebuild and release both. Keep the `@pro
   so installed taxi apps need no update.
 - The list is cached on the server for 30 s and the cache is cleared on every change.
 
+### Desktop Satellite Studio & bulk import
+
+For faster initial population from a computer (instead of adding places one by one on a phone):
+
+1. Start the local satellite editor (no database needed while marking; saves directly to `data/paxtachi-landmarks.json` by default):
+   ```
+   npm run landmarks:studio
+   ```
+   Open `http://127.0.0.1:4190`, click on Esri satellite imagery (or hybrid/OSM layers) to drop pins, type names (`Enter` to save), drag markers to adjust, or import/export JSON & CSV.
+   Studio also includes a **700 m qamrov** (`Alt+C`) coverage circle toggle to spot unmapped neighborhoods, an **OSM joylar** (`Alt+O`) OpenStreetMap reference overlay with 1-click add (cached locally via `/api/osm-pois`), and 20 landmark kinds (`KINDS` in `src/modules/landmarks/geo.ts`, including `VILLAGE`, `RESIDENTIAL`, `JUNCTION`, `FACTORY`, `AUTO_SERVICE`, `SPORT`, `PARK`).
+2. Export existing landmarks from a database into the studio file (optional):
+   ```
+   npm run landmarks:import -- --export data/paxtachi-landmarks.json
+   ```
+3. Preview what will be imported (dry-run; skips same-name places within 150 m):
+   ```
+   npm run landmarks:import -- data/paxtachi-landmarks.json
+   ```
+4. Apply to the database (creates `Landmark` rows + `AdminAuditEvent`):
+   ```
+   npm run landmarks:import -- data/paxtachi-landmarks.json --apply
+   ```
+   On production (after `npm run build` and copying the JSON file):
+   `docker exec ds-prod-backend-1 node dist/src/tools/import-landmarks.js /path/to/paxtachi-landmarks.json --apply`
+
 ## Checks done on 2026-11-09 (desktop Chrome, headless)
 
 - The map loads (`state ready`), draws roads, the pin stays in the centre, dragging picks a place (`lat 40.030565, lng 65.667848`) and shows "Joy belgilandi".
