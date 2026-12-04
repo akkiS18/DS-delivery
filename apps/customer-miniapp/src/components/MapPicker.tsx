@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { api } from '../lib/api';
 import { filterLandmarks, landmarkMeta } from '../lib/landmarkKinds';
-import { CHIP_COUNT, CHIP_RADIUS_METERS, NOTE_RADIUS_METERS, nearbyLandmarks, roundedMeters, type Landmark } from '../lib/landmarks';
+import { addressHint, CHIP_COUNT, CHIP_RADIUS_METERS, NOTE_RADIUS_METERS, nearbyLandmarks, roundedMeters, type Landmark } from '../lib/landmarks';
 import { insideBounds, MAP_BOUNDS, MAP_FILE, roundPoint, TOWN_CENTER, type LatLng, type MapState } from '../lib/mapConfig';
 import { computeLabelLayout, type LabelLayout } from '../lib/mapLabels';
 import { BufferSource, loadWholeFile } from '../lib/mapSource';
@@ -22,7 +22,8 @@ import { Icon } from './ui';
 interface Props {
   /** The place the customer already chose (saved address, or an earlier pick); null = nothing chosen yet. */
   value: LatLng | null;
-  onPick: (p: LatLng) => void;
+  /** [hint] = address text suggested from the nearest landmark (null when none is near). */
+  onPick: (p: LatLng, hint: string | null) => void;
   onState: (s: MapState) => void;
 }
 
@@ -90,7 +91,10 @@ export default function MapPicker({ value, onPick, onState }: Props) {
   const mapRef = useRef<maplibregl.Map | null>(null);
   const styleUrlRef = useRef<string>('');
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const pick = useRef(onPick); pick.current = onPick;
+  const onPickRef = useRef(onPick); onPickRef.current = onPick;
+  const landmarksRef = useRef<Landmark[]>([]);
+  /** Report a chosen spot together with the address text suggested by the nearest landmark. */
+  const pick = useRef((p: LatLng, hint?: string) => onPickRef.current(p, hint ?? addressHint(landmarksRef.current, p)));
   const report = useRef(onState); report.current = onState;
 
   const [note, setNote] = useState('');
@@ -107,7 +111,7 @@ export default function MapPicker({ value, onPick, onState }: Props) {
   const [layout, setLayout] = useState<LabelLayout>({ mode: 'label', placed: [] });
 
   const satRef = useRef(satellite); satRef.current = satellite;
-  const landmarksRef = useRef(landmarks); landmarksRef.current = landmarks;
+  landmarksRef.current = landmarks;
   const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -155,7 +159,7 @@ export default function MapPicker({ value, onPick, onState }: Props) {
   const chooseLandmark = useCallback((l: Landmark) => {
     const map = mapRef.current;
     map?.easeTo({ center: [l.lng, l.lat], zoom: Math.max(map.getZoom(), 16.8), duration: 400 });
-    pick.current(roundPoint(l));
+    pick.current(roundPoint(l), l.name);
     setChosen(true);
     setNote('');
     setSearchOpen(false);
