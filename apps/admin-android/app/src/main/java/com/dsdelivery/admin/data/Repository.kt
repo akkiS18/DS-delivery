@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit
 interface AdminApi {
     @POST("api/v1/admin/auth/request-code") suspend fun requestCode(@Body body: RequestCodeRequest): Response<RequestCodeResponse>
     @POST("api/v1/admin/auth/verify") suspend fun verify(@Body body: VerifyRequest): Response<VerifyResponse>
+    @POST("api/v1/admin/auth/staging-enter") suspend fun stagingEnter(@Body body: StagingEnterRequest): Response<VerifyResponse>
     @POST("api/v1/admin/auth/logout") suspend fun logout(): Response<Unit>
     @POST("api/v1/admin/auth/logout-all") suspend fun logoutAll(): Response<LogoutAllResponse>
     @GET("api/v1/admin/attention") suspend fun attention(): Response<AttentionResponse>
@@ -155,7 +156,7 @@ class Repository(private val session: SessionStore) {
     private val auth = Interceptor { chain ->
         val token = session.token
         val path = chain.request().url.encodedPath
-        val open = path.endsWith("/auth/request-code") || path.endsWith("/auth/verify")
+        val open = path.endsWith("/auth/request-code") || path.endsWith("/auth/verify") || path.endsWith("/auth/staging-enter")
         val req = if (!token.isNullOrBlank() && !open) {
             chain.request().newBuilder().header("Authorization", "Bearer $token").build()
         } else chain.request()
@@ -205,6 +206,9 @@ class Repository(private val session: SessionStore) {
         // On the login screen a 401 means "wrong code", not "session expired".
         return if (r is ApiResult.Unauthorized) ApiResult.Failed(401, "INVALID_CODE", null) else r
     }
+
+    suspend fun stagingEnter(deviceName: String?): ApiResult<VerifyResponse> =
+        call { api.stagingEnter(StagingEnterRequest(deviceName)) }
 
     suspend fun logout(): ApiResult<Unit> = call { api.logout() }
     suspend fun logoutAll(): ApiResult<LogoutAllResponse> = call { api.logoutAll() }

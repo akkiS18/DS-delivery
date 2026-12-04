@@ -38,6 +38,7 @@ android {
 
     buildTypes {
         release {
+            manifestPlaceholders["appLabel"] = "DS Kuryer"
             if (!keystorePath.isNullOrBlank()) signingConfig = signingConfigs.getByName("release")
             val releaseBaseUrl = (project.findProperty("dsApiBaseUrl") as String?) ?: "https://ds-delivery.invalid/"
             require(releaseBaseUrl.startsWith("https://")) { "dsApiBaseUrl must be an https:// URL for release builds" }
@@ -46,6 +47,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
+            manifestPlaceholders["appLabel"] = "DS Kuryer Test"
             val debugBaseUrl = (project.findProperty("dsDebugApiBaseUrl") as String?) ?: "http://10.0.2.2:4000/"
             buildConfigField("String", "API_BASE_URL", "\"$debugBaseUrl\"")
             applicationIdSuffix = ".debug"

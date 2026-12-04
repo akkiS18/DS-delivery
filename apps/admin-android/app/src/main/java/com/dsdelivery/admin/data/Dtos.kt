@@ -17,6 +17,8 @@ data class VerifyRequest(
     @SerializedName("deviceName") val deviceName: String?,
 )
 
+data class StagingEnterRequest(@SerializedName("deviceName") val deviceName: String? = null)
+
 data class AdminInfo(@SerializedName("telegramUserId") val telegramUserId: String)
 
 data class VerifyResponse(

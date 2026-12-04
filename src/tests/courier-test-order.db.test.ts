@@ -9,12 +9,14 @@ import { setAdminMessenger } from '../modules/admin-auth/messenger.js';
 import { createCourier, listAdminCourierDeliveries } from '../modules/courier/admin.js';
 import { acceptCourierOffer, completeCourierDelivery, markCourierPickedUp, setCourierDuty } from '../modules/courier/runtime.js';
 import { createCourierTestOrder } from '../modules/courier/test-order.js';
+import { stagingAutoLoginEnabled } from '../modules/admin-auth/service.js';
 
 const ADMIN = String(randomInt(500000000001, 600000000000));
 const savedAdmin = process.env.SUPPORT_ADMIN_1_TELEGRAM_ID;
 const savedAdminApp = process.env.ADMIN_APP_ENABLED;
 const savedNodeEnv = process.env.NODE_ENV;
 const savedPayMode = process.env.BOT_PAYMENT_MODE;
+const savedAutoLogin = process.env.STAGING_ADMIN_AUTO_LOGIN;
 process.env.SUPPORT_ADMIN_1_TELEGRAM_ID = ADMIN;
 process.env.NODE_ENV = 'staging';
 process.env.BOT_PAYMENT_MODE = 'MOCK';
@@ -43,6 +45,7 @@ after(async () => {
   if (savedAdminApp === undefined) delete process.env.ADMIN_APP_ENABLED; else process.env.ADMIN_APP_ENABLED = savedAdminApp;
   if (savedNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = savedNodeEnv;
   if (savedPayMode === undefined) delete process.env.BOT_PAYMENT_MODE; else process.env.BOT_PAYMENT_MODE = savedPayMode;
+  if (savedAutoLogin === undefined) delete process.env.STAGING_ADMIN_AUTO_LOGIN; else process.env.STAGING_ADMIN_AUTO_LOGIN = savedAutoLogin;
 
   await db.adminSession.deleteMany({ where: { telegramUserId: ADMIN } });
   if (orderIds.length || courierIds.length) {
@@ -166,6 +169,31 @@ test('staging courier test-order generator blocks production/REAL and runs end-t
     assert.ok(cashRow);
     assert.equal(cashRow.paymentMethod, 'CASH');
     assert.equal(cashRow.foodTotalSom, 35_000);
+
+    // 3. Staging admin auto-login: strictly disabled in production or REAL mode or when flag unset
+    assert.equal(stagingAutoLoginEnabled({ NODE_ENV: 'production', BOT_PAYMENT_MODE: 'MOCK', STAGING_ADMIN_AUTO_LOGIN: 'true' }), false);
+    assert.equal(stagingAutoLoginEnabled({ NODE_ENV: 'staging', BOT_PAYMENT_MODE: 'REAL', STAGING_ADMIN_AUTO_LOGIN: 'true' }), false);
+    assert.equal(stagingAutoLoginEnabled({ NODE_ENV: 'staging', BOT_PAYMENT_MODE: 'MOCK' }), false);
+
+    delete process.env.STAGING_ADMIN_AUTO_LOGIN;
+    const offRes = await app.inject({ method: 'POST', url: '/api/v1/admin/auth/staging-enter', payload: {} });
+    assert.equal(offRes.statusCode, 404);
+
+    process.env.STAGING_ADMIN_AUTO_LOGIN = 'true';
+    const enterRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/auth/staging-enter',
+      payload: { deviceName: 'Pixel Test' },
+    });
+    assert.equal(enterRes.statusCode, 200, enterRes.body);
+    const enterJson = enterRes.json();
+    assert.equal(enterJson.admin.telegramUserId, ADMIN);
+    const meRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/auth/me',
+      headers: { authorization: `Bearer ${enterJson.accessToken}` },
+    });
+    assert.equal(meRes.statusCode, 200);
   } finally {
     await app.close();
   }

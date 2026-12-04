@@ -112,6 +112,48 @@ export type VerifyResult =
   | { result: 'INVALID' }
   | { result: 'LOCKED'; retryAfterSeconds: number };
 
+export function stagingAutoLoginEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (
+    env.NODE_ENV !== 'production' &&
+    (env.BOT_PAYMENT_MODE?.trim() || 'MOCK') === 'MOCK' &&
+    env.STAGING_ADMIN_AUTO_LOGIN?.trim().toLowerCase() === 'true'
+  );
+}
+
+export async function createStagingAdminSession(
+  input: { deviceName?: string | null; env?: NodeJS.ProcessEnv },
+  now = new Date(),
+): Promise<{ result: 'OK'; token: string; sessionId: string; telegramUserId: string; expiresAt: Date } | { result: 'DISABLED' }> {
+  const env = input.env ?? process.env;
+  if (!stagingAutoLoginEnabled(env)) return { result: 'DISABLED' };
+  const telegramUserId = env.SUPPORT_ADMIN_1_TELEGRAM_ID?.trim() ?? '';
+  if (!/^\d{1,20}$/.test(telegramUserId) || !stillAdmin(telegramUserId)) return { result: 'DISABLED' };
+
+  const cfg = adminAuthConfig(env);
+  const deviceName = cleanDeviceName(input.deviceName) ?? 'Staging test';
+  const token = randomBytes(32).toString('base64url');
+  const out = await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1::integer AS locked FROM pg_advisory_xact_lock(7021, hashtext(${telegramUserId}))`;
+    const session = await tx.adminSession.create({
+      data: { tokenHash: hashToken(token), telegramUserId, deviceName, expiresAt: new Date(now.getTime() + cfg.sessionMs) },
+    });
+    const stale = await tx.adminSession.findMany({
+      where: { telegramUserId, revokedAt: null, expiresAt: { gt: now } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: cfg.maxSessions,
+      select: { id: true },
+    });
+    if (stale.length) {
+      await tx.adminSession.updateMany({ where: { id: { in: stale.map(s => s.id) }, revokedAt: null }, data: { revokedAt: now, revokedReason: 'SESSION_LIMIT' } });
+    }
+    await tx.adminAuditEvent.create({
+      data: { actorId: telegramUserId, action: 'ADMIN_APP_STAGING_LOGIN', targetType: 'AdminSession', targetId: session.id, details: { deviceName } },
+    });
+    return session;
+  });
+  return { result: 'OK', token, sessionId: out.id, telegramUserId, expiresAt: out.expiresAt };
+}
+
 /** Unknown id, wrong code, used code, expired code and a code that ran out of tries are indistinguishable. */
 export async function verifyCode(input: { telegramUserId: string; code: string; deviceName?: string | null; ip: string }, now = new Date()): Promise<VerifyResult> {
   const cfg = adminAuthConfig();

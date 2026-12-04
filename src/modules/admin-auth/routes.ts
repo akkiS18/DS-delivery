@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { adminAppEnabled } from '../../lib/features.js';
-import { authenticate, bearerToken, logout, logoutAll, requestCode, verifyCode } from './service.js';
+import { authenticate, bearerToken, createStagingAdminSession, logout, logoutAll, requestCode, stagingAutoLoginEnabled, verifyCode } from './service.js';
 
 const idSchema = z.string().regex(/^\d{1,20}$/);
 const requestSchema = z.object({ telegramUserId: idSchema }).strict();
@@ -10,6 +10,7 @@ const verifySchema = z.object({
   code: z.string().regex(/^\d{6}$/),
   deviceName: z.string().max(100).optional(),
 }).strict();
+const stagingEnterSchema = z.object({ deviceName: z.string().max(100).optional() }).strict();
 
 export type AdminSessionInfo = { sessionId: string; telegramUserId: string; deviceName: string | null; expiresAt: Date };
 
@@ -54,6 +55,14 @@ export async function adminAuthRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(429).header('Retry-After', String(r.retryAfterSeconds)).send({ error: 'TOO_MANY_ATTEMPTS', retryAfterSeconds: r.retryAfterSeconds });
     }
     return reply.code(401).send({ error: 'INVALID_CODE' });
+  });
+
+  app.post('/auth/staging-enter', async (request, reply) => {
+    if (!stagingAutoLoginEnabled()) return reply.code(404).send({ error: 'NOT_FOUND' });
+    const body = stagingEnterSchema.parse(request.body ?? {});
+    const r = await createStagingAdminSession({ deviceName: body.deviceName });
+    if (r.result !== 'OK') return reply.code(404).send({ error: 'NOT_FOUND' });
+    return reply.send({ accessToken: r.token, tokenType: 'Bearer', expiresAt: iso(r.expiresAt), admin: { telegramUserId: r.telegramUserId } });
   });
 
   app.get('/auth/me', async request => {

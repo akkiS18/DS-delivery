@@ -38,6 +38,7 @@ android {
 
     buildTypes {
         release {
+            manifestPlaceholders["appLabel"] = "DS Admin"
             if (!keystorePath.isNullOrBlank()) signingConfig = signingConfigs.getByName("release")
             // Production must use HTTPS. The default is a reserved, non-resolvable placeholder so a release build can never
             // silently talk to a development server. Pass the real host with -PdsApiBaseUrl=https://...
@@ -48,6 +49,7 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
+            manifestPlaceholders["appLabel"] = "DS Admin Test"
             // Staging/test builds pass -PdsDebugApiBaseUrl=https://host/ ; otherwise the emulator loopback is used.
             val debugBaseUrl = (project.findProperty("dsDebugApiBaseUrl") as String?) ?: "http://10.0.2.2:4000/"
             buildConfigField("String", "API_BASE_URL", "\"$debugBaseUrl\"")
