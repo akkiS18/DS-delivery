@@ -69,6 +69,7 @@ ${hours}`);
 <ul>
 <li>Telefon raqamingiz va yetkazish manzili — buyurtmani bajarish uchun.</li>
 <li>Joylashuv (aniq yoki taxminiy): <b>faqat</b> buyurtma paytida “mening joylashuvim” tugmasini bossangiz so‘raladi va ruxsat bergan bo‘lsangiz olinadi. Ilova fonda joylashuvni kuzatmaydi. Ruxsat bermasangiz, manzilni yozib kiritasiz.</li>
+<li>DS Kuryer ilovasidagi kuryerlar uchun joylashuv (GPS): faqat kuryer “Ishdaman” rejimini yoqqanida hamda “Taomni oldim”, “Yetkazildi” va “Mijoz olmadi” tugmalari bosilganda qayd etiladi; to‘liq yo‘l tarixi saqlanmaydi.</li>
 <li>Ismingiz va Telegram identifikatoringiz — faqat Telegram orqali kirsangiz yoki ilovani Telegramga bog‘lasangiz.</li>
 <li>Ilova o‘rnatilganda yaratiladigan tasodifiy qurilma/seans identifikatori (reklama identifikatori emas) — Telegramsiz buyurtma berish va firibgarlikdan himoya qilish uchun.</li>
 <li>Buyurtma tarixi: mahsulotlar, summa, holatlar, vaqtlar; to‘lov va qaytarish yozuvlari (summa, vaqt, restoran kartasining oxirgi 4 raqami). Sizning karta ma’lumotlaringiz saqlanmaydi.</li>
@@ -76,11 +77,12 @@ ${hours}`);
 <li>Texnik jurnallar (IP manzil, so‘rov vaqti) — xavfsizlik va xatolarni topish uchun.</li>
 </ul>
 <h2>Nima uchun ishlatiladi</h2>
-<p>Buyurtmani qabul qilish, to‘lovni tekshirish, taom tayyorlash, taksi orqali yetkazish, pulni qaytarish va yordam ko‘rsatish hamda firibgarlikdan himoya qilish uchun. Ma’lumotlar sotilmaydi, reklama yoki kuzatuv (analitika) uchun ishlatilmaydi va reklama tarmoqlariga berilmaydi. Ma’lumotlar internet orqali faqat shifrlangan (HTTPS) ulanishda uzatiladi.</p>
+<p>Buyurtmani qabul qilish, to‘lovni tekshirish, taom tayyorlash, taksi yoki DS kuryeri orqali yetkazish, pulni qaytarish va yordam ko‘rsatish hamda firibgarlikdan himoya qilish uchun. Ma’lumotlar sotilmaydi, reklama yoki kuzatuv (analitika) uchun ishlatilmaydi va reklama tarmoqlariga berilmaydi. Ma’lumotlar internet orqali faqat shifrlangan (HTTPS) ulanishda uzatiladi.</p>
 <h2>Kimlarga beriladi</h2>
 <ul>
 <li>Buyurtma berilgan restoranga: buyurtma tarkibi, telefon raqami va manzil (restoran o‘zi yetkazadigan buyurtmada xarita nuqtasi ham).</li>
 <li>Yetkazishni bajaruvchi taksi operatoriga: olib ketish va yetkazish manzili, telefon raqami (va xarita nuqtasi, agar ko‘rsatgan bo‘lsangiz).</li>
+<li>Buyurtmani yetkazishga biriktirilgan DS kuryeriga: olib ketish va yetkazish manzili, xarita nuqtasi hamda telefon raqamingiz — faqat shu buyurtmani yetkazish uchun.</li>
 <li>Telegram: bildirishnomalar yuborilganda (agar Telegramdan foydalansangiz).</li>
 </ul>
 <p>Qonun talab qilgan hollar bundan mustasno.</p>
@@ -101,13 +103,14 @@ ${hours}`);
 <h1>Foydalanish shartlari</h1>
 <p class="small">DS Delivery — sinov (pilot) bosqichi. Mas’ul tomon: ${op}. Aloqa: ${contact}.</p>
 <h2>Xizmat nima</h2>
-<p>DS Delivery mijozni restoran va yetkazib berish uchun taksi operatori bilan bog‘laydi. Taom restorandan tayyorlanadi va taksi orqali yetkaziladi.</p>
+<p>DS Delivery mijozni restoran hamda yetkazib beruvchi (taksi operatori yoki DS kuryeri) bilan bog‘laydi. Taom restorandan tayyorlanadi va tanlangan usulga qarab taksi, DS kuryeri yoki restoranning o‘zi (piyoda) orqali yetkaziladi.</p>
 <h2>To‘lov</h2>
 <ul>
 <li>Taom puli to‘g‘ridan-to‘g‘ri restoranning kartasiga o‘tkaziladi. Platforma pulni o‘zida saqlamaydi.</li>
 <li>Ilova ko‘rsatgan <b>aniq summani</b> ko‘rsatilgan vaqt ichida o‘tkazing. Boshqa summa yoki kech o‘tkazma avtomatik qabul qilinmasligi va qo‘lda tekshirilishi mumkin.</li>
 <li>Restoran pulni bankda tekshirib tasdiqlagandan keyingina taom tayyorlanadi.</li>
 <li>Taom narxlariga platformaning xizmat haqi kiritilgan. Ilovada ko‘rsatilgan narx yakuniy: ustiga hech narsa qo‘shilmaydi. Savat kattalashgan sari taomlar narxi kamayishi mumkin.</li>
+<li>DS kuryeri rejimi yoqilgan buyurtmalarda yetkazish narxi hudud (zona) jadvali bo‘yicha oldindan hisoblanadi va rasmiylashtirishda ko‘rsatiladi: karta to‘lovida umumiy summaga qo‘shiladi, naqd to‘lovda taom va yetkazish puli kuryerga beriladi. Buyurtma berilgach narx o‘zgarmaydi.</li>
 </ul>
 <h2>Bekor qilish va pulni qaytarish</h2>
 <ul>
@@ -117,7 +120,10 @@ ${hours}`);
 </ul>
 <h2>Yetkazish</h2>
 <p>Taksi qabul qilinishi yetkazilganini bildirmaydi. Buyurtma yetkazilgani operator yoki siz tomonidan tasdiqlanadi. Narx va vaqt taksi tarifiga bog‘liq bo‘lishi mumkin.</p>
-<p><b>Eshikkacha yetkazish kafolatlanmaydi.</b> Taksi haydovchisi buyurtmani manzilingizdagi bino kirish joyigacha olib keladi. Haydovchi yuqori qavatga (masalan, 5-qavatga) ko‘tarib chiqishga majbur emas; haydovchi kelganda pastga tushib olishingiz so‘raladi. Eshikkacha yetkazish xizmati keyinroq alohida qo‘shilishi va u uchun narx farq qilishi mumkin.
+<p><b>Eshikkacha yetkazish kafolatlanmaydi.</b> Taksi haydovchisi buyurtmani manzilingizdagi bino kirish joyigacha olib keladi. Haydovchi yuqori qavatga (masalan, 5-qavatga) ko‘tarib chiqishga majbur emas; haydovchi kelganda pastga tushib olishingiz so‘raladi. Eshikkacha yetkazish xizmati keyinroq alohida qo‘shilishi va u uchun narx farq qilishi mumkin.</p>
+<p><b>DS kuryeri.</b> Kuryer xizmati yoqilgan hududlarda buyurtma eng yaqin bo‘sh kuryerga yuboriladi. Kuryer yetkazishni qabul qilgach, uning ismi va telefon raqami buyurtma sahifasida ko‘rinadi. Zaxira taksi yoqilgan holatda kuryer topilmasa, karta bilan to‘langan buyurtma taksi orqali yuborilishi mumkin — bunda yo‘l haqini platforma qoplaydi.</p>
+<p><b>Piyoda yetkazish.</b> Restoran piyoda yetkazishga ruxsat bergan va manzil yaqin bo‘lsa, yetkazish bepul bo‘lishi mumkin; restoran rad etsa, buyurtma kuryer yoki taksi orqali yetkaziladi.</p>
+<p><b>Mijoz buyurtmani olmasa.</b> Kuryer manzilga yetib borgach mijoz bilan bog‘lana olmasa, kamida 10 daqiqa kutadi va qo‘ng‘iroq qiladi. Mijoz javob bermasa yoki buyurtmani olmasa, yetkazish bajarilmagan deb yopiladi va hisobga ogohlantirish (strike) yoziladi: 1 ta strike naqd to‘lovni yopadi, 5 ta strike hisobni bloklaydi. Kuryerning yetkazish xizmati haqi saqlanadi; naqd buyurtma taomi restoranga qaytariladi.</p>
 <h2>Siz nima uchun javobgarsiz</h2>
 <p>To‘g‘ri telefon raqami va manzil kiriting, boshqa shaxsning nomidan soxta buyurtma bermang, to‘lov ma’lumotlarini o‘zgartirmang.</p>
 <h2>O‘zgarishlar</h2>

@@ -148,7 +148,7 @@ Matnni ishga tushirishdan oldin yurist ko'rib chiqishi kerak. Tashkiliy tomondan
 
 Holat 2026-12-04. Yuqoridagi jadval qaysi bosqich qay holatda ekanini aytadi. Bu bo'lim esa ishni qayerdan va qanday davom ettirishni aytadi.
 
-**1. Hozir nima qayerda.** Branch `feat/stage7c-staging`, 2026-12-04 da commit qilingan: `0f860b7` (shu reja fayli + AGENTS.md ko'rsatkichi), `8cb92ff` (K0), `8e595b2` (K1), `3029c14` (K2), `86dbdb1` (K3), `0a877f0` (K4) va hozirgi K5 commit. Push qilinmagan, deploy qilinmagan. Ishchi papkada qolgan o'zgarishlar ("Joylar", reklama, video) boshqa ishlarniki, ularni kuryer commitlariga qo'shmang. Commitlarga kirgan fayllar quyida.
+**1. Hozir nima qayerda.** Branch `feat/stage7c-staging`, 2026-12-04 da commit qilingan: `0f860b7` (shu reja fayli + AGENTS.md ko'rsatkichi), `8cb92ff` (K0), `8e595b2` (K1), `3029c14` (K2), `86dbdb1` (K3), `0a877f0` (K4), `e5d0b8c` (K5) va hozirgi K6 commit. Push qilinmagan, deploy qilinmagan (`docs/ROADMAP.html` ga tegilmagan). Ishchi papkada qolgan o'zgarishlar ("Joylar", reklama, video) boshqa ishlarniki, ularni kuryer commitlariga qo'shmang. Commitlarga kirgan fayllar quyida.
 
 Faqat kuryerga tegishli yangi fayllar:
 - server: `src/modules/courier/` (`geo.ts`, `pricing.ts`, `settings.ts`, `auth.ts`, `admin.ts`, `admin-routes.ts`, `routes.ts`, `runtime-rules.ts`, `runtime.ts`, `dispatch-rules.ts`, `dispatch.ts`, `worker.ts`, `ledger-rules.ts`, `ledger.ts` va testlar `pricing.test.ts`, `geo-copy.test.ts`, `runtime-rules.test.ts`, `dispatch-rules.test.ts`, `ledger-rules.test.ts`), `src/tests/courier-k0.db.test.ts`, `src/tests/courier-k2.db.test.ts`, `src/tests/courier-k3.db.test.ts`, `src/tests/courier-k4.db.test.ts`, `src/tests/courier-k5.db.test.ts`;
@@ -165,6 +165,7 @@ Boshqa ishlar bilan **umumiy** fayllar. Commitlarga faqat kuryer qatorlari kirga
 - `src/lib/features.ts`: `courierAppEnabled`;
 - `src/modules/customer-strikes/service.ts`: `COURIER` strike manbasi va `recordStrikeTx`;
 - `src/server.ts`, `src/modules/restaurant/service.ts`, `src/modules/restaurant/manual-payment.ts`, `src/modules/orders/contract.ts`, `src/modules/orders/service.ts`, `src/modules/orders/cash.ts`, `src/modules/payment/engine.ts`, `src/modules/payment/options.ts`, `src/modules/miniapp/views.ts`, `src/modules/restaurant-orders/service.ts`, `src/modules/taxi-app/service.ts`, `src/modules/taxi/worker.ts`, `src/modules/admin-payouts/service.ts`, `src/modules/commission/settlement.ts`: K3-K5 kuryer taqsimlash, checkout/quote zona narxi, mijoz/restoran viewlari, kuryer ledger + restoran kunlik to'lovlariga naqd ovqat puli;
+- `src/modules/legal/pages.ts`, `src/modules/legal/pages.test.ts`, `docs/PENDING_MANUAL_TESTS.md` (`## P`): K6 maxfiylik/oferta matnlari va taksisiz staging sinov ro'yxati;
 - `apps/customer-miniapp/src/`: `lib/{types.ts,api.ts,order.ts,orderList.ts,checkoutErrors.ts}`, `components/StatusHero.tsx`, `screens/{Checkout.tsx,Order.tsx,Orders.tsx}`, `i18n/ru.ts`;
 - `apps/restaurant-android/app/src/main/java/com/dsdelivery/restaurant/`: `data/model/Order.kt`, `data/api/dto/OrderDtos.kt`, `ui/components/OrderComponents.kt`, `ui/screens/orders/OrdersScreen.kt`, `ui/screens/orders/detail/OrderDetailScreen.kt`;
 - `package.json`: `"test"` skriptidagi `pricing.test.ts` va `geo-copy.test.ts`. Shu fayldagi `landmarks:studio` va `landmarks:import` boshqa ishniki ("Joylar"), kuryerga tegishli emas;
@@ -176,6 +177,7 @@ Boshqa ishlar bilan **umumiy** fayllar. Commitlarga faqat kuryer qatorlari kirga
 ```
 npx tsc --noEmit
 node --import tsx --test src/modules/courier/pricing.test.ts src/modules/courier/geo-copy.test.ts src/modules/courier/runtime-rules.test.ts src/modules/courier/dispatch-rules.test.ts src/modules/courier/ledger-rules.test.ts
+node --import tsx --test src/modules/legal/pages.test.ts
 node --env-file=.env --import tsx --test src/tests/courier-k0.db.test.ts
 node --env-file=.env --import tsx --test src/tests/courier-k2.db.test.ts
 node --env-file=.env --import tsx --test src/tests/courier-k3.db.test.ts   # faqat *_test bazada ishlaydi, o'zi tekshiradi
@@ -210,7 +212,10 @@ Zona muharririni brauzerda ko'rish: `npm --prefix apps/customer-miniapp run dev`
 - 60 belgilik zona nomi bilan pastdagi xabar 3 qatorga sig'maydi, uni surib o'qish kerak bo'ladi.
 - `docs/ROADMAP.html` ga kuryer ilovasi hali qo'shilmagan.
 
-**5. Keyingi bosqich: K6 (huquqiy matnlar va staging sinovi hujjati).** Maxfiylik sahifasi (kuryer manzil, telefon va joyni ko'radi), oferta (DS kuryeri, narxlar, mijoz olmadi qoidasi va strike), `PENDING_MANUAL_TESTS` bo'limi. Staging deploy hamda K2 (`apps/courier-android`), K4 (`apps/restaurant-android`), K5 (`apps/admin-android`) Gradle unit testlari va telefonda staging sinovlari egasi ruxsat berganda bajariladi (K7 prod).
+**5. Hozirgi holat va keyingi qadamlar (K0–K6 kod/hujjatlar tayyor).** K0–K6 bo'yicha barcha server, Mini App, Android (`admin`, `courier`, `restaurant`), huquqiy matnlar (`src/modules/legal/pages.ts`) va staging sinov ro'yxati (`docs/PENDING_MANUAL_TESTS.md`, `## P`) local `feat/stage7c-staging` branchga commit qilingan (push/deploy qilinmagan). Egasining ruxsati bilan qilinadigan keyingi ishlar:
+1. Mini App `npm run build` hamda Android Gradle offline unit testlari va APK yig'ish (`admin`, `courier`, `restaurant`, `customer`).
+2. Staging deploy (4 ta kuryer migratsiyasi, backend, Mini App, `COURIER_APP_ENABLED=true`) va telefonda `docs/PENDING_MANUAL_TESTS.md` `## P` bo'yicha taksisiz to'liq sinov (Qaror 31) — K6 ni amalda yopish uchun.
+3. **K7 (prodga chiqarish):** avval kuryer rejimi o'chiq holatda prodga chiqariladi; buyurtmalar soni kunlik 1+ kuryerni ta'minlaganda (Qaror 30) barcha restoranlar platforma kartasiga o'tkaziladi va kuryer rejimi yoqiladi (`taxiBackupEnabled` o'chiq qoladi).
 
 ## Kod bo'yicha ma'lumot (2026-11-29 dagi holat)
 

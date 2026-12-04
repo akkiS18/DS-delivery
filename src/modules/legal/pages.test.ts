@@ -53,6 +53,21 @@ describe('legal pages', () => {
     assert.match(del, /Nima saqlanadi/);
     assert.match(del, /owner@example\.uz/);
   });
+  it('describes DS Kuryer location handling, customer contact sharing, zone fees, walking delivery, and customer no-show strikes', () => {
+    const cfg = legalConfig(env())!;
+    const privacy = renderLegalPage('privacy', cfg);
+    assert.match(privacy, /DS Kuryer/);
+    assert.match(privacy, /Ishdaman/);
+    assert.match(privacy, /to‘liq yo‘l tarixi saqlanmaydi/);
+    assert.match(privacy, /DS kuryeriga:.*manzili, xarita nuqtasi hamda telefon raqamingiz/);
+    const terms = renderLegalPage('terms', cfg);
+    assert.match(terms, /DS kuryeri/);
+    assert.match(terms, /zona/);
+    assert.match(terms, /Piyoda yetkazish/);
+    assert.match(terms, /10 daqiqa/);
+    assert.match(terms, /1 ta strike naqd to‘lovni yopadi/);
+    assert.match(terms, /5 ta strike hisobni bloklaydi/);
+  });
   it('are served publicly with their own CSP, 503 until configured', async () => {
     const saved = { n: process.env.LEGAL_OPERATOR_NAME, c: process.env.LEGAL_OPERATOR_CONTACT };
     const app = Fastify();
