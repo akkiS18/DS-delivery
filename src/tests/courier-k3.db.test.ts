@@ -92,6 +92,7 @@ after(async () => {
   if (orderIds.length) {
     await db.$transaction(async tx => {
       await tx.$executeRaw`SELECT set_config('ds.ledger_cleanup', 'on', true)`;
+      await tx.courierLedgerEntry.deleteMany({ where: { OR: [{ orderId: { in: orderIds } }, ...(courierIds.length ? [{ courierId: { in: courierIds } }] : [])] } });
       await tx.commissionEvent.deleteMany({ where: { entry: { orderId: { in: orderIds } } } });
       await tx.commissionEntry.deleteMany({ where: { orderId: { in: orderIds } } });
     });

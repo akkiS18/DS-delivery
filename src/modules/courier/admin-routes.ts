@@ -7,6 +7,13 @@ import {
   adminAssignCourier, createCourier, createZone, listAdminCourierDeliveries, listCouriers, listRestaurantPoints, previewQuote,
   resetCourierPassword, setRestaurantPoint, setZonePrices, TRANSPORTS, updateCourier, updateZone, zoneBoard,
 } from './admin.js';
+import {
+  courierMoneyOverview,
+  recordCashHandover,
+  recordCourierPayout,
+  settleTaxiFallbackExpense,
+  switchAllRestaurantsToPlatformCards,
+} from './ledger.js';
 import { loadCourierSettings, setCourierSettings } from './settings.js';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
@@ -26,6 +33,9 @@ const settingsSchema = z.object({
 const pointSchema = z.object({ lat: z.number(), lng: z.number() }).strict().nullable();
 const quoteQuery = z.object({ restaurantId: id, lat: z.coerce.number(), lng: z.coerce.number() }).strict();
 const assignSchema = z.object({ courierId: id }).strict();
+const handoverSchema = z.object({ amountSom: z.number().int().min(1).max(100_000_000), note: z.string().max(300).optional() }).strict();
+const payoutSchema = z.object({ expectedSom: z.number().int().min(1).max(100_000_000), note: z.string().max(300).optional() }).strict();
+const settleFallbackSchema = z.object({ actualTaxiSom: z.number().int().min(0).max(1_000_000), note: z.string().max(300).optional() }).strict();
 
 /** Service error codes -> HTTP answers the admin app shows. Anything else is a real failure (500). */
 const KNOWN: Record<string, [number, string]> = {
@@ -37,13 +47,22 @@ const KNOWN: Record<string, [number, string]> = {
   ADMIN_RUXSAT_YOQ: [403, 'FORBIDDEN'],
   YETKAZISH_TOPILMADI: [404, 'DELIVERY_NOT_FOUND'], KURYER_TOPILMADI: [404, 'COURIER_NOT_FOUND'],
   KURYER_FAOL_EMAS: [409, 'COURIER_INACTIVE'], ALMASHTIRIB_BOLMAYDI: [409, 'CANNOT_REASSIGN'],
+  SUMMA_NOTOGRI: [400, 'AMOUNT_INVALID'], SUMMA_ORTIQCHA: [409, 'AMOUNT_EXCEEDS_HELD'],
+  TOLOV_YOQ: [409, 'NOTHING_DUE'], SUMMA_OZGARDI: [409, 'AMOUNT_CHANGED'],
+  ADMIN_IZOH_NOTOGRI: [400, 'NOTE_INVALID'], PLATFORMA_KARTASI_YOQ: [409, 'NO_POOL_CARD'],
+  TAKSI_XARAJAT_TOPILMADI: [404, 'FALLBACK_NOT_FOUND'],
 };
 function known(reply: FastifyReply, e: unknown): FastifyReply | null {
   const m = e instanceof Error ? e.message : '';
   const hit = KNOWN[m];
   if (!hit) return null;
-  const extra = e as { reason?: string; zoneName?: string };
-  return reply.code(hit[0]).send({ error: hit[1], ...(extra.reason ? { reason: extra.reason } : {}), ...(extra.zoneName ? { zoneName: extra.zoneName } : {}) });
+  const extra = e as { reason?: string; zoneName?: string; payoutSom?: number };
+  return reply.code(hit[0]).send({
+    error: hit[1],
+    ...(extra.reason ? { reason: extra.reason } : {}),
+    ...(extra.zoneName ? { zoneName: extra.zoneName } : {}),
+    ...(extra.payoutSom !== undefined ? { payoutSom: extra.payoutSom } : {}),
+  });
 }
 async function guarded<T>(reply: FastifyReply, run: () => Promise<T>): Promise<T | FastifyReply> {
   try { return await run(); } catch (e) { const r = known(reply, e); if (r) return r; throw e; }
@@ -176,6 +195,49 @@ export async function adminCourierRoutes(app: FastifyInstance): Promise<void> {
     return guarded(reply, async () => {
       const r = await adminAssignCourier({ adminId: s.telegramUserId, deliveryId, courierId: body.courierId });
       if (r.changed) await notifyAdmins(`🛵 Buyurtma #${r.orderCode} kuryerga biriktirildi: ${r.courierName} — DS Admin ilovasi.`);
+      return r;
+    });
+  });
+
+  app.get('/courier-money', async request => {
+    const s = await requireAdminSession(request);
+    return courierMoneyOverview(s.telegramUserId);
+  });
+
+  app.post('/courier-money/:id/handover', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: courierId } = idParams.parse(request.params);
+    const body = handoverSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const r = await recordCashHandover({ adminId: s.telegramUserId, courierId, amountSom: body.amountSom, note: body.note });
+      await notifyAdmins(`💵 Naqd qabul qilindi: ${r.courierName} — ${r.amountSom} so‘m (DS Admin ilovasi).`);
+      return r;
+    });
+  });
+
+  app.post('/courier-money/:id/payout', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: courierId } = idParams.parse(request.params);
+    const body = payoutSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const r = await recordCourierPayout({ adminId: s.telegramUserId, courierId, expectedSom: body.expectedSom, note: body.note });
+      await notifyAdmins(`💳 Kuryerga to‘landi: ${r.courierName} — ${r.payoutSom} so‘m (DS Admin ilovasi).`);
+      return r;
+    });
+  });
+
+  app.post('/courier-taxi-fallbacks/:id/settle', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id } = idParams.parse(request.params);
+    const body = settleFallbackSchema.parse(request.body);
+    return guarded(reply, () => settleTaxiFallbackExpense({ adminId: s.telegramUserId, id, actualTaxiSom: body.actualTaxiSom, note: body.note }));
+  });
+
+  app.post('/courier-settings/platform-cards', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    return guarded(reply, async () => {
+      const r = await switchAllRestaurantsToPlatformCards({ adminId: s.telegramUserId });
+      await notifyAdmins(`💳 Platforma kartalari: ${r.switched.length} ta restoran o‘tkazildi, ${r.skipped.length} tasi kutmoqda (DS Admin ilovasi).`);
       return r;
     });
   });

@@ -22,6 +22,25 @@ export const MAX_DAYS = 31;
 /** A real card payment that landed on a platform card. */
 export const PLATFORM_COLLECTED: Prisma.PaymentWhereInput = { method: 'CARD', isTest: false, card: { is: { restaurantId: null, isTest: false } } };
 
+/**
+ * DS Kuryer K5 (Decisions 2 & 4): restaurants receive food payouts for platform-card orders AND cash orders delivered by DS couriers
+ * (where the courier collects the cash and hands it to DS). Delivery fees (`courierFeeSom`) are excluded from restaurant food payouts.
+ */
+const DS_COLLECTED_ORDER: Prisma.OrderWhereInput = {
+  paymentIsTest: false,
+  OR: [
+    { payment: { is: PLATFORM_COLLECTED } },
+    { deliveryMode: 'COURIER', payment: { is: { method: 'CASH', isTest: false } } },
+  ],
+};
+const DS_COLLECTED_CLEARED: Prisma.OrderWhereInput = {
+  paymentIsTest: false,
+  OR: [
+    { payment: { is: { ...PLATFORM_COLLECTED, status: 'CONFIRMED_MANUAL' } } },
+    { deliveryMode: 'COURIER', payment: { is: { method: 'CASH', isTest: false, status: 'CASH_ACCEPTED' } } },
+  ],
+};
+
 /** In progress: paid and verified, but not delivered yet (so not payable yet). */
 const IN_PROGRESS = ['PAYMENT_CONFIRMED', 'ACCEPTED', 'PREPARING', 'READY', 'TAXI_REQUESTED', 'DRIVER_ASSIGNED', 'DELIVERY_ASSUMED'] as const;
 
@@ -51,6 +70,8 @@ export interface InProgress { restaurantId: string; name: string; orders: number
 export interface PayoutReport { days: PayoutDay[]; inProgress: InProgress[]; generatedAt: string }
 
 const som = (tiyin: bigint): number => Number(tiyin / 100n);
+const collectedFoodSom = (o: { totalSom: number; courierFeeSom: number | null; payment: { amountTiyin: bigint } | null }): number =>
+  o.courierFeeSom !== null ? o.totalSom : (o.payment ? som(o.payment.amountTiyin) : 0);
 
 /** `restaurantId` narrows every query to one restaurant (the restaurant app's own payout view); without it the report covers all restaurants. */
 export async function payoutReport(days = 7, now = new Date(), restaurantId?: string): Promise<PayoutReport> {
@@ -62,12 +83,13 @@ export async function payoutReport(days = 7, now = new Date(), restaurantId?: st
 
   const [events, refunds, active, marks] = await Promise.all([
     db.orderEvent.findMany({
-      where: { toStatus: 'COMPLETED', createdAt: { gte: from, lt: to }, order: { ...only, status: 'COMPLETED', paymentIsTest: false, payment: { is: PLATFORM_COLLECTED } } },
+      where: { toStatus: 'COMPLETED', createdAt: { gte: from, lt: to }, order: { ...only, status: 'COMPLETED', ...DS_COLLECTED_ORDER } },
       orderBy: { createdAt: 'asc' },
       select: {
         orderId: true, createdAt: true,
         order: {
           select: {
+            totalSom: true, courierFeeSom: true,
             restaurantId: true, restaurant: { select: { name: true } }, commission: { select: { amountSom: true, waiver: { select: { id: true } } } },
             payment: { select: { status: true, amountTiyin: true } },
             supportTickets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] } }, select: { id: true }, take: 1 },
@@ -78,13 +100,13 @@ export async function payoutReport(days = 7, now = new Date(), restaurantId?: st
     db.refundRequest.findMany({
       where: {
         status: { in: ['SENT', 'DISPUTED', 'CONFIRMED'] }, sentAt: { gte: from, lt: to },
-        order: { ...only, status: 'COMPLETED', paymentIsTest: false, payment: { is: PLATFORM_COLLECTED } },
+        order: { ...only, status: 'COMPLETED', ...DS_COLLECTED_ORDER },
       },
       select: { sentAt: true, approvedAmountTiyin: true, paidAmountTiyin: true, order: { select: { restaurantId: true, restaurant: { select: { name: true } } } } },
     }),
     db.order.findMany({
-      where: { ...only, status: { in: [...IN_PROGRESS] }, paymentIsTest: false, payment: { is: { ...PLATFORM_COLLECTED, status: 'CONFIRMED_MANUAL' } } },
-      select: { restaurantId: true, restaurant: { select: { name: true } }, payment: { select: { amountTiyin: true } } },
+      where: { ...only, status: { in: [...IN_PROGRESS] }, ...DS_COLLECTED_CLEARED },
+      select: { totalSom: true, courierFeeSom: true, restaurantId: true, restaurant: { select: { name: true } }, payment: { select: { amountTiyin: true } } },
     }),
     db.payoutMark.findMany({ where: { ...only, revokedAt: null, day: { gte: dateKey(from), lte: dateKey(now) } }, select: { restaurantId: true, day: true, amountSom: true, createdAt: true } }),
   ]);
@@ -107,7 +129,7 @@ export async function payoutReport(days = 7, now = new Date(), restaurantId?: st
     if (!e.order.payment || !isPaymentCleared(e.order.payment.status)) continue; // money not verified by the restaurant: nothing to pay out
     const r = slot(dateKey(e.createdAt), e.order.restaurantId, e.order.restaurant.name);
     r.orders += 1;
-    r.collectedSom += som(e.order.payment.amountTiyin);
+    r.collectedSom += collectedFoodSom(e.order);
     r.commissionSom += effectiveCommissionSom(e.order.commission);
     if (e.order.supportTickets.length) r.withOpenTicket += 1;
   }
@@ -129,7 +151,7 @@ export async function payoutReport(days = 7, now = new Date(), restaurantId?: st
   for (const o of active) {
     const p = pending.get(o.restaurantId) ?? { restaurantId: o.restaurantId, name: o.restaurant.name, orders: 0, amountSom: 0 };
     p.orders += 1;
-    p.amountSom += o.payment ? som(o.payment.amountTiyin) : 0;
+    p.amountSom += collectedFoodSom(o);
     pending.set(o.restaurantId, p);
   }
   return { days: outDays, inProgress: [...pending.values()].sort((a, b) => a.name.localeCompare(b.name)), generatedAt: now.toISOString() };
@@ -148,13 +170,13 @@ export async function payoutDayDetail(date: string, restaurantId: string): Promi
   const to = new Date(from.getTime() + DAY_MS);
   const [events, refunds] = await Promise.all([
     db.orderEvent.findMany({
-      where: { toStatus: 'COMPLETED', createdAt: { gte: from, lt: to }, order: { restaurantId, status: 'COMPLETED', paymentIsTest: false, payment: { is: PLATFORM_COLLECTED } } },
+      where: { toStatus: 'COMPLETED', createdAt: { gte: from, lt: to }, order: { restaurantId, status: 'COMPLETED', ...DS_COLLECTED_ORDER } },
       orderBy: { createdAt: 'asc' },
       select: {
         orderId: true, createdAt: true,
         order: {
           select: {
-            code: true, restaurant: { select: { name: true } }, commission: { select: { amountSom: true, waiver: { select: { id: true } } } },
+            code: true, totalSom: true, courierFeeSom: true, restaurant: { select: { name: true } }, commission: { select: { amountSom: true, waiver: { select: { id: true } } } },
             payment: { select: { status: true, amountTiyin: true } },
             supportTickets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] } }, select: { id: true }, take: 1 },
           },
@@ -164,7 +186,7 @@ export async function payoutDayDetail(date: string, restaurantId: string): Promi
     db.refundRequest.findMany({
       where: {
         status: { in: ['SENT', 'DISPUTED', 'CONFIRMED'] }, sentAt: { gte: from, lt: to },
-        order: { restaurantId, status: 'COMPLETED', paymentIsTest: false, payment: { is: PLATFORM_COLLECTED } },
+        order: { restaurantId, status: 'COMPLETED', ...DS_COLLECTED_ORDER },
       },
       orderBy: { sentAt: 'asc' },
       select: { number: true, status: true, sentAt: true, approvedAmountTiyin: true, paidAmountTiyin: true, order: { select: { code: true, restaurant: { select: { name: true } } } } },
@@ -176,7 +198,7 @@ export async function payoutDayDetail(date: string, restaurantId: string): Promi
     if (seen.has(e.orderId) || !e.order.payment || !isPaymentCleared(e.order.payment.status)) continue;
     seen.add(e.orderId);
     orders.push({
-      code: e.order.code, at: e.createdAt.toISOString(), collectedSom: som(e.order.payment.amountTiyin),
+      code: e.order.code, at: e.createdAt.toISOString(), collectedSom: collectedFoodSom(e.order),
       commissionSom: effectiveCommissionSom(e.order.commission), openTicket: e.order.supportTickets.length > 0,
     });
   }

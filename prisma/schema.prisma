@@ -365,6 +365,8 @@ model Order {
   events                     OrderEvent[]
   taxiDispatches             TaxiDispatch[]
   courierDeliveries          CourierDelivery[]
+  courierLedgerEntries       CourierLedgerEntry[]
+  courierTaxiFallbacks       CourierTaxiFallback[]
   supportTickets             SupportTicket[]
   rating                     OrderRating?
   refundRequests             RefundRequest[]
@@ -1285,6 +1287,7 @@ model Courier {
   sessions          CourierSession[]
   deliveries        CourierDelivery[]
   offers            CourierOffer[]
+  ledgerEntries     CourierLedgerEntry[]
 
   @@index([isActive])
   @@index([isOnline, lastLocationAt])
@@ -1373,6 +1376,8 @@ model CourierDelivery {
   createdAt          DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime       @updatedAt @db.Timestamptz(3)
   offers             CourierOffer[]
+  ledgerEntries      CourierLedgerEntry[]
+  taxiFallback       CourierTaxiFallback?
 
   @@index([courierId, status])
   @@index([status, updatedAt])
@@ -1396,4 +1401,47 @@ model CourierOffer {
 
   @@index([courierId, status, expiresAt])
   @@index([deliveryId, roundNo, attemptNo])
+}
+
+/// DS Kuryer K5 (append-only DB trigger): single source of truth for courier card earnings, cash food held, DS share debt,
+/// cash handovers to admin, and end-of-day payouts.
+model CourierLedgerEntry {
+  id                  String           @id @default(cuid())
+  courierId           String
+  courier             Courier          @relation(fields: [courierId], references: [id], onDelete: Restrict)
+  /// DELIVERY_CARD | DELIVERY_CASH | DELIVERY_NO_SHOW | CASH_HANDOVER | PAYOUT
+  kind                String
+  deliveryId          String?
+  delivery            CourierDelivery? @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  orderId             String?
+  order               Order?           @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  cardEarningDeltaSom Int              @default(0)
+  cashFoodDeltaSom    Int              @default(0)
+  dsShareDebtDeltaSom Int              @default(0)
+  actorId             String
+  note                String?
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([courierId, createdAt])
+  @@index([kind, createdAt])
+}
+
+/// DS Kuryer K5: records card orders that fell back to taxi where DS covers the taxi fare (Decision 24).
+model CourierTaxiFallback {
+  id                 String          @id @default(cuid())
+  deliveryId         String          @unique
+  delivery           CourierDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  orderId            String
+  order              Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerPaidFeeSom Int
+  actualTaxiSom      Int?
+  dsLossSom          Int?
+  paidBy             String?
+  paidAt             DateTime?       @db.Timestamptz(3)
+  note               String?
+  createdAt          DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@index([paidAt, createdAt])
+  @@index([orderId])
 }

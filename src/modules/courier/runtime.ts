@@ -9,6 +9,7 @@ import { activeLandmarks, landmarkNote } from '../landmarks/service.js';
 import { isPaymentCleared } from '../payment/status.js';
 import { mapLinks } from '../taxi/map-links.js';
 import { isValidPoint, type LatLng } from './geo.js';
+import { loadCourierBalanceFromLedger, recordDeliveryLedgerTx } from './ledger.js';
 import { loadCourierSettings } from './settings.js';
 import {
   canTakeAnotherDelivery,
@@ -16,7 +17,6 @@ import {
   isCourierOnline,
   NO_SHOW_WAIT_SECONDS,
   noShowEligibility,
-  summarizeCourierBalance,
   type CourierBalanceSummary,
 } from './runtime-rules.js';
 
@@ -185,22 +185,7 @@ export type CourierOfferView = ReturnType<typeof toOfferView>;
 export type CourierDeliveryView = ReturnType<typeof toDeliveryView>;
 
 async function loadBalanceForCourier(tx: Prisma.TransactionClient | typeof db, courierId: string, cashLimitSom: number, now: Date): Promise<CourierBalanceSummary> {
-  const rows = await tx.courierDelivery.findMany({
-    where: { courierId, status: { in: ['DELIVERED', 'NO_SHOW'] } },
-    select: { status: true, deliveryFeeSom: true, dsShareSom: true, foodCashSom: true, feeCashSom: true, deliveredAt: true, noShowAt: true, updatedAt: true },
-  });
-  return summarizeCourierBalance({
-    deliveries: rows.map(r => ({
-      status: r.status,
-      deliveryFeeSom: r.deliveryFeeSom,
-      dsShareSom: r.dsShareSom,
-      foodCashSom: r.foodCashSom,
-      feeCashSom: r.feeCashSom,
-      completedAt: r.deliveredAt ?? r.noShowAt ?? r.updatedAt,
-    })),
-    todayStart: dayStart(dateKey(now)),
-    cashLimitSom,
-  });
+  return loadCourierBalanceFromLedger(tx, courierId, cashLimitSom, now);
 }
 
 export async function setCourierDuty(input: { courierId: string; online: boolean; lat?: number | null; lng?: number | null; now?: Date }) {
@@ -567,6 +552,17 @@ export async function completeCourierDelivery(input: {
       },
     });
     const commission = await accrueCommissionTx(tx, order.id, { id: 'courier-delivery-confirmation', type: 'SYSTEM' });
+    await recordDeliveryLedgerTx(tx, {
+      courierId: input.courierId,
+      deliveryId: delivery.id,
+      orderId: order.id,
+      status: 'DELIVERED',
+      deliveryFeeSom: delivery.deliveryFeeSom,
+      dsShareSom: delivery.dsShareSom,
+      foodCashSom: delivery.foodCashSom,
+      feeCashSom: delivery.feeCashSom,
+      actorId: input.courierId,
+    });
     return {
       changed: true as const,
       orderCode: order.code,
@@ -656,6 +652,17 @@ export async function reportCourierNoShow(input: { courierId: string; deliveryId
       source: 'COURIER',
       reportedBy: input.courierId,
       note: 'Mijoz kuryer buyurtmasini olmadi (10 daqiqa kutildi)',
+    });
+    await recordDeliveryLedgerTx(tx, {
+      courierId: input.courierId,
+      deliveryId: delivery.id,
+      orderId: order.id,
+      status: 'NO_SHOW',
+      deliveryFeeSom: delivery.deliveryFeeSom,
+      dsShareSom: delivery.dsShareSom,
+      foodCashSom: 0,
+      feeCashSom: 0,
+      actorId: input.courierId,
     });
     return {
       changed: true as const,

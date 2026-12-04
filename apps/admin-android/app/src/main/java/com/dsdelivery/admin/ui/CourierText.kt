@@ -93,6 +93,12 @@ fun courierFailText(f: ApiResult.Failed): String = when (f.error) {
     "SHARE_INVALID" -> "DS uluşi 0 dan $SHARE_PERCENT_MAX % gaça bölsin."
     "SETTING_INVALID" -> "Sozlama notöğri."
     "FORBIDDEN" -> "Bu amalga ruxsatingiz yöq."
+    "AMOUNT_INVALID" -> "Summa notöğri."
+    "AMOUNT_EXCEEDS_HELD" -> "Kuryer qölidagi puldan köp kiritildi. Röyxatni yangilang."
+    "NOTHING_DUE" -> "Bu kuryerga ötkażiladigan pul yöq."
+    "AMOUNT_CHANGED" -> "Summa özgarib qoldi. Ekranni yangilab qayta urining."
+    "NO_POOL_CARD" -> "Avval Pul bölimida faol platforma kartasini qöşing."
+    "FALLBACK_NOT_FOUND" -> "Taksi xarajati topilmadi."
     else -> failText(f)
 }
 

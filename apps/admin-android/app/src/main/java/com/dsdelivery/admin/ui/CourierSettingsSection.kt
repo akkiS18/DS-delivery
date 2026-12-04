@@ -37,7 +37,7 @@ import com.dsdelivery.admin.ui.kit.Notice
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import kotlinx.coroutines.launch
 
-private enum class SwitchAsk { MODE_ON, MODE_OFF, TAXI_ON, TAXI_OFF }
+private enum class SwitchAsk { MODE_ON, MODE_OFF, TAXI_ON, TAXI_OFF, PLATFORM_CARDS }
 
 /** Yana > Kuryerlar > Sozlama: the courier mode, the taxi backup, DS share, when the offer goes out, the default cash limit. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -87,7 +87,7 @@ internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
                         }
                         Switch(checked = s.modeEnabled, enabled = !saving, onCheckedChange = { ask = if (it) SwitchAsk.MODE_ON else SwitchAsk.MODE_OFF })
                     }
-                    Notice("Hozirça bu tugma faqat saqlanadi: kuryerga buyurtma yuboriş keyingi bosqiçlarda qöşiladi.", Tone.INFO)
+                    Notice("Kuryer rejimi yoqilganda barça restoranlarni platforma kartasiga ötkażiş tavsiya etiladi.", Tone.INFO)
                 }
             }
             item {
@@ -127,6 +127,16 @@ internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
                 }
             }
             item { CashLimitCard(s, saving) { save(CourierSettingsPatch(defaultCashLimitSom = it), "Standart naqd limiti saqlandi: ${somText(it)}.") } }
+            item {
+                AdminCard {
+                    Text("Platforma kartasi rejimi", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Kuryerlar işga tuşganda mijoz kartada tölav qilganda yetkaziş puli ham DSga tuşişi uçun barça faol restoranlar DS kartalariga ötkażiladi.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SecondaryButton("Barça restoranlarni ötkażiş", { ask = SwitchAsk.PLATFORM_CARDS }, Modifier.fillMaxWidth(), enabled = !saving)
+                }
+            }
         }
     }
 
@@ -136,6 +146,7 @@ internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
             SwitchAsk.MODE_OFF -> Triple("Kuryer rejimini öçirasizmi?", "Buyurtmalar taksi orqali yetkaziladi.", "Ha, öçiraman")
             SwitchAsk.TAXI_ON -> Triple("Taksi zaxirani yoqasizmi?", "Kuryer topilmasa, buyurtma taksi kompaniyasiga ötadi (taksi haqini DS tölaydi).", "Ha, yoqaman")
             SwitchAsk.TAXI_OFF -> Triple("Taksi zaxirani öçirasizmi?", "Kuryer topilmasa, buyurtma taksiga ötmaydi: administrator qölda hal qiladi.", "Ha, öçiraman")
+            SwitchAsk.PLATFORM_CARDS -> Triple("Platforma kartasiga ötkażasizmi?", "Barça faol restoranlar (oçiq karta tölovi bölmasa) DS platforma kartalariga ötkażiladi.", "Ha, ötkażaman")
         }
         ConfirmDialog(
             title = title, message = text, confirmText = confirm, busy = saving, onDismiss = { ask = null },
@@ -146,6 +157,18 @@ internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
                     SwitchAsk.MODE_OFF -> save(CourierSettingsPatch(modeEnabled = false), "Kuryer rejimi öçirildi.")
                     SwitchAsk.TAXI_ON -> save(CourierSettingsPatch(taxiBackup = true), "Taksi zaxira yoqildi.")
                     SwitchAsk.TAXI_OFF -> save(CourierSettingsPatch(taxiBackup = false), "Taksi zaxira öçirildi.")
+                    SwitchAsk.PLATFORM_CARDS -> {
+                        saving = true
+                        scope.launch {
+                            val res = unwrapCourier(app.repository.switchAllRestaurantsToPlatformCards(), onMessage)
+                            saving = false
+                            if (res != null) {
+                                val msg = "${res.switched.size} ta restoran ötkażildi, ${res.alreadyOn} tasi tayyor edi" +
+                                    if (res.skipped.isNotEmpty()) ", ${res.skipped.size} tasida oçiq tölov bor." else "."
+                                onMessage(msg)
+                            }
+                        }
+                    }
                 }
             },
         )

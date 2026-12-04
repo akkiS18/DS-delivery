@@ -12,8 +12,9 @@ import {
   type DispatchCandidate,
 } from './dispatch-rules.js';
 import type { LatLng } from './geo.js';
+import { loadBalancesForCouriers, recordTaxiFallbackExpenseTx } from './ledger.js';
 import { quoteCourier } from './pricing.js';
-import { COURIER_STALE_MS, summarizeCourierBalance } from './runtime-rules.js';
+import { COURIER_STALE_MS } from './runtime-rules.js';
 import { loadCourierSettings } from './settings.js';
 
 type Tx = Prisma.TransactionClient;
@@ -312,7 +313,7 @@ export async function runCourierDispatchCycle(
       ]);
 
       const courierIds = onlineCouriers.map(c => c.id);
-      const [activeDeliveries, pendingOffers, completedDeliveries] = courierIds.length
+      const [activeDeliveries, pendingOffers, balances] = courierIds.length
         ? await Promise.all([
             tx.courierDelivery.findMany({
               where: { courierId: { in: courierIds }, status: { in: ['ASSIGNED', 'PICKED_UP'] } },
@@ -322,33 +323,20 @@ export async function runCourierDispatchCycle(
               where: { courierId: { in: courierIds }, status: 'PENDING', expiresAt: { gt: now }, delivery: { status: 'OFFERED' } },
               select: { courierId: true },
             }),
-            tx.courierDelivery.findMany({
-              where: { courierId: { in: courierIds }, status: { in: ['DELIVERED', 'NO_SHOW'] } },
-              select: { courierId: true, status: true, deliveryFeeSom: true, dsShareSom: true, foodCashSom: true, feeCashSom: true, deliveredAt: true, noShowAt: true, updatedAt: true },
-            }),
+            loadBalancesForCouriers(
+              tx,
+              onlineCouriers.map(c => ({ id: c.id, cashLimitSom: c.cashLimitSom ?? settings.defaultCashLimitSom })),
+              now,
+            ),
           ])
-        : [[], [], []];
+        : [[], [], new Map()];
 
       const pendingSet = new Set(pendingOffers.map(p => p.courierId));
       const candidates: DispatchCandidate[] = onlineCouriers.map(c => {
         const active = activeDeliveries
           .filter(a => a.courierId === c.id)
           .map(a => ({ restaurantId: a.order.restaurantId, status: a.status }));
-        const done = completedDeliveries
-          .filter(d => d.courierId === c.id)
-          .map(d => ({
-            status: d.status,
-            deliveryFeeSom: d.deliveryFeeSom,
-            dsShareSom: d.dsShareSom,
-            foodCashSom: d.foodCashSom,
-            feeCashSom: d.feeCashSom,
-            completedAt: d.deliveredAt ?? d.noShowAt ?? d.updatedAt,
-          }));
-        const bal = summarizeCourierBalance({
-          deliveries: done,
-          todayStart: today,
-          cashLimitSom: c.cashLimitSom ?? settings.defaultCashLimitSom,
-        });
+        const bal = balances.get(c.id);
         return {
           id: c.id,
           isActive: c.isActive,
@@ -358,7 +346,7 @@ export async function runCourierDispatchCycle(
           lastLocationAt: c.lastLocationAt,
           hasPendingOffer: pendingSet.has(c.id),
           activeDeliveries: active,
-          cashBlocked: bal.cashBlocked,
+          cashBlocked: bal?.cashBlocked ?? false,
         };
       });
 
@@ -411,6 +399,13 @@ export async function runCourierDispatchCycle(
       if (settings.taxiBackup) {
         const dsPaysTaxi = ord.payment?.method !== 'CASH';
         await tx.courierDelivery.update({ where: { id: delivery.id }, data: { status: 'FALLBACK_TAXI', courierId: null } });
+        if (dsPaysTaxi) {
+          await recordTaxiFallbackExpenseTx(tx, {
+            deliveryId: delivery.id,
+            orderId: ord.id,
+            customerPaidFeeSom: delivery.deliveryFeeSom,
+          });
+        }
         await tx.order.update({ where: { id: ord.id }, data: { deliveryMode: 'TAXI' } });
         await tx.orderEvent.create({
           data: {

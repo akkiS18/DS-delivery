@@ -7,7 +7,12 @@ import { isSupportAdmin } from '../support/service.js';
  * daily payout report (admin-payouts). Billing it again in the weekly statement would charge the restaurant twice. Cash and own-card orders
  * (the restaurant holds the money) stay in the weekly statement exactly as before.
  */
-export const PLATFORM_COLLECTED: Prisma.CommissionEntryWhereInput = { payment: { is: { method: 'CARD', card: { is: { restaurantId: null } } } } };
+export const PLATFORM_COLLECTED: Prisma.CommissionEntryWhereInput = {
+  OR: [
+    { payment: { is: { method: 'CARD', card: { is: { restaurantId: null } } } } },
+    { order: { is: { deliveryMode: 'COURIER' } }, payment: { is: { method: 'CASH' } } },
+  ],
+};
 export const NOT_PLATFORM_COLLECTED: Prisma.CommissionEntryWhereInput = { NOT: PLATFORM_COLLECTED };
 
 /**

@@ -64,7 +64,7 @@ import kotlinx.coroutines.launch
 
 /** The parts of Yana > Kuryerlar, as a row of chips (like the Pul tab). */
 private enum class CourierSection(val label: String) {
-    COURIERS("Kuryerlar"), ZONES("Zonalar"), PRICES("Narxlar"), POINTS("Nuqtalar"), SETTINGS("Sozlama")
+    COURIERS("Kuryerlar"), MONEY("Pul"), ZONES("Zonalar"), PRICES("Narxlar"), POINTS("Nuqtalar"), SETTINGS("Sozlama")
 }
 
 /** What the map editor is open for. */
@@ -168,6 +168,7 @@ fun CouriersPane(onMessage: (String) -> Unit) {
             val reload: () -> Unit = { scope.launch { loadMap() } }
             when (section) {
                 CourierSection.COURIERS -> CouriersSection(onMessage)
+                CourierSection.MONEY -> CourierMoneySection(onMessage)
                 CourierSection.ZONES -> ZonesSection(b, mapOffline, reload, onOpen = { openEditor(it) }, onMessage = onMessage)
                 CourierSection.PRICES -> PricesSection(b, p, mapOffline, reload, onMessage)
                 CourierSection.POINTS -> PointsSection(p, mapOffline, reload, onOpen = { openEditor(it) }, onMessage = onMessage)

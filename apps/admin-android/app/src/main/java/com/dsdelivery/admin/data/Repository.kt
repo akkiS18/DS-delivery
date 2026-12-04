@@ -119,6 +119,11 @@ interface AdminApi {
     @PUT("api/v1/admin/courier-points/{id}") suspend fun setRestaurantPoint(@Path("id") id: String, @Body body: RequestBody): Response<RestaurantPointResponse>
     @GET("api/v1/admin/courier-settings") suspend fun courierSettings(): Response<CourierSettingsResponse>
     @PUT("api/v1/admin/courier-settings") suspend fun setCourierSettings(@Body body: CourierSettingsPatch): Response<CourierSettingsResponse>
+    @GET("api/v1/admin/courier-money") suspend fun courierMoney(): Response<CourierMoneyResponse>
+    @POST("api/v1/admin/courier-money/{id}/handover") suspend fun courierHandover(@Path("id") id: String, @Body body: CourierHandoverRequest): Response<CourierHandoverResponse>
+    @POST("api/v1/admin/courier-money/{id}/payout") suspend fun courierPayout(@Path("id") id: String, @Body body: CourierPayoutRequest): Response<CourierPayoutResponse>
+    @POST("api/v1/admin/courier-taxi-fallbacks/{id}/settle") suspend fun settleTaxiFallback(@Path("id") id: String, @Body body: CourierTaxiFallbackSettleRequest): Response<CourierTaxiFallbackSettleResponse>
+    @POST("api/v1/admin/courier-settings/platform-cards") suspend fun switchPlatformCards(@Body body: RequestBody): Response<BulkPlatformCardsResponse>
 }
 
 sealed interface ApiResult<out T> {
@@ -337,4 +342,13 @@ class Repository(private val session: SessionStore) {
         call { api.setRestaurantPoint(id, json(if (lat != null && lng != null) linkedMapOf("lat" to lat, "lng" to lng) else null)) }
     suspend fun courierSettings(): ApiResult<CourierSettingsResponse> = call { api.courierSettings() }
     suspend fun setCourierSettings(patch: CourierSettingsPatch): ApiResult<CourierSettingsResponse> = call { api.setCourierSettings(patch) }
+    suspend fun courierMoney(): ApiResult<CourierMoneyResponse> = call { api.courierMoney() }
+    suspend fun courierHandover(id: String, amountSom: Long, note: String?): ApiResult<CourierHandoverResponse> =
+        call { api.courierHandover(id, CourierHandoverRequest(amountSom, note?.trim()?.ifEmpty { null })) }
+    suspend fun courierPayout(id: String, expectedSom: Long, note: String?): ApiResult<CourierPayoutResponse> =
+        call { api.courierPayout(id, CourierPayoutRequest(expectedSom, note?.trim()?.ifEmpty { null })) }
+    suspend fun settleTaxiFallback(id: String, actualTaxiSom: Long, note: String?): ApiResult<CourierTaxiFallbackSettleResponse> =
+        call { api.settleTaxiFallback(id, CourierTaxiFallbackSettleRequest(actualTaxiSom, note?.trim()?.ifEmpty { null })) }
+    suspend fun switchAllRestaurantsToPlatformCards(): ApiResult<BulkPlatformCardsResponse> =
+        call { api.switchPlatformCards(json(emptyMap<String, Any>())) }
 }

@@ -680,3 +680,75 @@ data class CourierSettingsPatch(
     @SerializedName("sharePercent") val sharePercent: Int? = null, @SerializedName("offerAt") val offerAt: String? = null,
     @SerializedName("defaultCashLimitSom") val defaultCashLimitSom: Long? = null,
 )
+
+// ---- DS Kuryer K5 (src/modules/courier/admin-routes.ts): courier money ledger, cash handover, payout, taxi fallbacks, bulk platform cards ----
+
+data class CourierBalanceDto(
+    @SerializedName("earnedTodaySom") val earnedTodaySom: Long = 0,
+    @SerializedName("cashFoodHeldSom") val cashFoodHeldSom: Long = 0,
+    @SerializedName("dsShareDebtSom") val dsShareDebtSom: Long = 0,
+    @SerializedName("cashHeldTotalSom") val cashHeldTotalSom: Long = 0,
+    @SerializedName("cardEarningDueSom") val cardEarningDueSom: Long = 0,
+    @SerializedName("netPayoutDueSom") val netPayoutDueSom: Long = 0,
+    @SerializedName("cashLimitSom") val cashLimitSom: Long = 0,
+    @SerializedName("cashBlocked") val cashBlocked: Boolean = false,
+)
+data class CourierMoneyRowDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("name") val name: String,
+    @SerializedName("phone") val phone: String,
+    @SerializedName("isActive") val isActive: Boolean,
+    @SerializedName("balance") val balance: CourierBalanceDto,
+)
+data class CourierMoneyTotalsDto(
+    @SerializedName("cashFoodHeldSom") val cashFoodHeldSom: Long = 0,
+    @SerializedName("dsShareDebtSom") val dsShareDebtSom: Long = 0,
+    @SerializedName("cashHeldTotalSom") val cashHeldTotalSom: Long = 0,
+    @SerializedName("netPayoutDueSom") val netPayoutDueSom: Long = 0,
+    @SerializedName("taxiFallbackUnsettledCount") val taxiFallbackUnsettledCount: Int = 0,
+    @SerializedName("taxiFallbackTotalLossSom") val taxiFallbackTotalLossSom: Long = 0,
+)
+data class CourierTaxiFallbackDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("deliveryId") val deliveryId: String,
+    @SerializedName("orderCode") val orderCode: String,
+    @SerializedName("restaurantName") val restaurantName: String,
+    @SerializedName("customerPaidFeeSom") val customerPaidFeeSom: Long,
+    @SerializedName("actualTaxiSom") val actualTaxiSom: Long?,
+    @SerializedName("dsLossSom") val dsLossSom: Long?,
+    @SerializedName("paidAt") val paidAt: String?,
+    @SerializedName("note") val note: String?,
+    @SerializedName("createdAt") val createdAt: String,
+)
+data class CourierMoneyResponse(
+    @SerializedName("couriers") val couriers: List<CourierMoneyRowDto>,
+    @SerializedName("totals") val totals: CourierMoneyTotalsDto,
+    @SerializedName("taxiFallbacks") val taxiFallbacks: List<CourierTaxiFallbackDto>,
+    @SerializedName("generatedAt") val generatedAt: String,
+)
+data class CourierHandoverRequest(@SerializedName("amountSom") val amountSom: Long, @SerializedName("note") val note: String? = null)
+data class CourierHandoverResponse(
+    @SerializedName("ok") val ok: Boolean, @SerializedName("courierName") val courierName: String,
+    @SerializedName("amountSom") val amountSom: Long, @SerializedName("balanceAfter") val balanceAfter: CourierBalanceDto,
+)
+data class CourierPayoutRequest(@SerializedName("expectedSom") val expectedSom: Long, @SerializedName("note") val note: String? = null)
+data class CourierPayoutResponse(
+    @SerializedName("ok") val ok: Boolean, @SerializedName("courierName") val courierName: String,
+    @SerializedName("payoutSom") val payoutSom: Long, @SerializedName("balanceAfter") val balanceAfter: CourierBalanceDto,
+)
+data class CourierTaxiFallbackSettleRequest(@SerializedName("actualTaxiSom") val actualTaxiSom: Long, @SerializedName("note") val note: String? = null)
+data class CourierTaxiFallbackSettleResponse(
+    @SerializedName("ok") val ok: Boolean, @SerializedName("id") val id: String,
+    @SerializedName("actualTaxiSom") val actualTaxiSom: Long?, @SerializedName("dsLossSom") val dsLossSom: Long?,
+)
+data class SwitchedRestaurantDto(@SerializedName("id") val id: String, @SerializedName("slug") val slug: String, @SerializedName("name") val name: String)
+data class SkippedRestaurantDto(
+    @SerializedName("id") val id: String, @SerializedName("slug") val slug: String, @SerializedName("name") val name: String,
+    @SerializedName("openPayments") val openPayments: Int,
+)
+data class BulkPlatformCardsResponse(
+    @SerializedName("ok") val ok: Boolean,
+    val switched: List<SwitchedRestaurantDto>,
+    @SerializedName("alreadyOn") val alreadyOn: Int,
+    @SerializedName("skipped") val skipped: List<SkippedRestaurantDto>,
+)
