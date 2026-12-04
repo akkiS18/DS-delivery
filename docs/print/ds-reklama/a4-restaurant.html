@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>DS restoran A4 samokleyka</title>
+<!-- A4 sticker per restaurant/shop: a4-restaurant.html?r=<slug>. 210x297 trim + 3 mm bleed = 216x303 mm; &trim=1 = exact 210x297 for a home/office A4 printer.
+     The QR opens that place's menu straight away (t.me startapp=m_<restaurant id>); ids read from production 2026-11-30.
+     The bot name alone opens the general home, so its caption tells people to pick this place.
+     Logos and dish photos: assets/a4/ (from the production menus). Display names follow the menu names. -->
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  html, body { overflow: hidden; }
+  .page { position: relative; width: 216mm; height: 303mm; overflow: hidden; background: var(--bg); color: var(--fg); }
+  .abs { position: absolute; }
+  .hero { left: 14mm; right: 14mm; top: 10mm; height: 52mm; display: flex; align-items: center; justify-content: center; }
+  .hero img { display: block; max-width: 100%; max-height: 100%; }
+  h1 { left: 12mm; right: 12mm; top: 65mm; text-align: center; font-weight: 900; line-height: 1; letter-spacing: -.3mm; white-space: nowrap; }
+  h1 .l1 { display: block; font-size: 11.5mm; }
+  h1 .l2 { display: block; font-size: 15.5mm; color: var(--hl); margin-top: 1.2mm; }
+  .grid { left: 14mm; right: 14mm; top: 96.5mm; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm 5mm; }
+  .tile { height: 34.5mm; background: #fff; border-radius: 4.5mm; overflow: hidden; position: relative; box-shadow: 0 .8mm 2.4mm rgba(0,0,0,.2); }
+  .tile .ph { position: absolute; inset: 0 0 8.5mm; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
+  .tile.fit img { object-fit: contain; padding: 1mm; }
+  .tile b { position: absolute; left: 0; right: 0; bottom: 0; height: 8.5mm; display: grid; place-items: center; font-size: 4.7mm; font-weight: 800; color: var(--tfg); background: var(--tbg); white-space: nowrap; }
+  .qrrow { left: 14mm; right: 14mm; top: 174mm; height: 76mm; display: flex; gap: 8mm; align-items: center; }
+  .qrcard { flex: none; width: 76mm; height: 76mm; background: #fff; border-radius: 6mm; padding: 2.5mm; box-shadow: 0 1.4mm 4mm rgba(0,0,0,.22); }
+  .side { flex: 1; display: flex; flex-direction: column; gap: 4.6mm; min-width: 0; }
+  .step { display: flex; align-items: center; gap: 4mm; }
+  .step b { flex: none; width: 10.5mm; height: 10.5mm; border-radius: 50%; background: var(--num); color: var(--numfg); font-size: 6mm; font-weight: 900; display: grid; place-items: center; }
+  .step span { font-size: 6mm; font-weight: 700; line-height: 1.14; }
+  .foot { display: flex; align-items: center; gap: 5mm; font-size: 4.6mm; font-weight: 700; white-space: nowrap; }
+  .foot img { height: 8.5mm; display: block; }
+  .foot i { width: 6mm; height: 6mm; flex: none; margin-right: -3mm; }
+  /* bottom band: the bot name is the second focus after the QR */
+  .band { left: 0; right: 0; top: 256mm; bottom: 0; background: var(--band); color: var(--bandfg); text-align: center; }
+  .band .cap { position: absolute; left: 12mm; right: 12mm; top: 4.6mm; font-size: 5.3mm; font-weight: 750; white-space: nowrap; }
+  .pill { position: absolute; left: 14mm; right: 14mm; top: 13.2mm; height: 23.5mm; border-radius: 12mm; background: #fff; display: flex; align-items: center; justify-content: center; gap: 5mm; box-shadow: 0 1mm 3mm rgba(0,0,0,.25); }
+  .pill svg { width: 17mm; height: 17mm; flex: none; }
+  .pill span { font-size: 16.5mm; font-weight: 850; letter-spacing: -.2mm; color: #0B1F2A; line-height: 1; padding-bottom: 1.6mm; white-space: nowrap; }
+  /* red block with a round bottom edge behind the logo (Asl Market: white and red, no black; owner 2026-11-30) */
+  .header::before { content: ''; position: absolute; left: -30mm; right: -30mm; top: -60mm; height: 127mm; border-radius: 0 0 50% 50% / 0 0 15mm 15mm; background: linear-gradient(90deg,#C00818,#E0142A); }
+  .header h1 { top: 68.5mm; }
+  .header h1 .l1 { font-size: 10.5mm; }
+  .header h1 .l2 { font-size: 13.6mm; margin-top: .6mm; }
+  .header .hero { top: 9.5mm; height: 49mm; }
+  /* osh places: their own banner is the hero */
+  .osh .hero { left: 13mm; right: 13mm; top: 13mm; height: 106mm; }
+  .osh .hero img { width: 190mm; height: 106mm; max-width: none; max-height: none; border-radius: 5mm; box-shadow: 0 1.2mm 4mm rgba(0,0,0,.2); }
+  .osh h1 { top: 124mm; }
+  .osh h1 .l1 { font-size: 13mm; }
+  .osh h1 .l2 { font-size: 18mm; }
+  .menu { left: 14mm; right: 14mm; top: 160mm; display: none; justify-content: center; gap: 4mm; }
+  .osh .menu { display: flex; }
+  .menu span { font-size: 7.2mm; font-weight: 850; background: var(--num); color: var(--numfg); border-radius: 5mm; padding: 1.4mm 6mm; line-height: 1.1; }
+  .osh .qrrow { top: 175mm; }
+</style></head>
+<body>
+<div class="page" id="page">
+  <div class="abs hero"><img id="logo" alt=""></div>
+  <h1 class="abs"><span class="l1">Buyurtma bering —</span><span class="l2">olib boramiz</span></h1>
+  <div class="abs grid" id="grid"></div>
+  <div class="abs menu" id="menu"></div>
+  <div class="abs qrrow">
+    <div class="qrcard"><div id="qr" style="width:100%;height:100%" data-logo="assets/logo-color.png"></div></div>
+    <div class="side">
+      <div class="step"><b>1</b><span>QR kodni telefonda skanerlang</span></div>
+      <div class="step"><b>2</b><span id="s2"></span></div>
+      <div class="step"><b>3</b><span>Eshigingizgacha olib boramiz</span></div>
+      <div class="foot"><img id="ds" alt="DS"><i data-icon="instagram"></i>@ds.dostavka</div>
+    </div>
+  </div>
+  <div class="abs band">
+    <div class="cap" id="cap"></div>
+    <div class="pill"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#229ED9"/><path d="M5.4 11.7L17.2 7.1C17.8 6.9 18.3 7.2 18.1 8L16.1 17.4C16 18 15.5 18.2 15 17.9L12 15.7L10.5 17.1C10.4 17.3 10.2 17.4 9.9 17.4L10.1 14.3L15.8 9.2C16 9 15.7 8.9 15.4 9.1L8.4 13.5L5.4 12.6C4.7 12.4 4.7 11.9 5.4 11.7Z" fill="#fff"/></svg><span>@ds_dostavka_bot</span></div>
+  </div>
+</div>
+<script>
+// id = production restaurant id; what = the word in step 2; dishes = [file stem, label, 'fit' = show the whole picture]
+const OSH = { fg: '#0E4A2E', hl: '#B07A16', num: '#0E4A2E', numfg: '#fff', band: 'linear-gradient(90deg,#0B4A31,#12694A)', bandfg: '#fff', ds: 'color', what: 'taomni', osh: true };
+const R = {
+  'asl-market': { id: 'cmwknlqt40035pa07tdfylz9j', name: 'Asl Market', logoFile: 'logo-asl-market-white.png', what: 'mahsulotni', ds: 'color',
+    bg: 'linear-gradient(180deg,#FFFFFF 0%,#FFFFFF 55%,#FFF1F1 100%)', fg: '#5A0A12', hl: '#D60A1C', num: '#D60A1C', numfg: '#fff', tbg: '#D60A1C', tfg: '#fff',
+    band: 'linear-gradient(90deg,#C00818,#E0142A)', bandfg: '#fff', header: true,
+    dishes: [['kinder-chocolate-50-g', 'Kinder Chocolate', 'fit'], ['raffaello-150-g', 'Raffaello', 'fit'], ['nutella-katta', 'Nutella', 'fit'], ['ferrero-collection', 'Ferrero Collection', 'fit'], ['milka-shokolad-pastasi-180-g', 'Milka pastasi', 'fit'], ['kinder-joy', 'Kinder Joy', 'fit']] },
+  'sifat-food': { id: 'cmvqgnqrv000gp207q9xle7t6', name: 'Sifat Food', logo: 'jpg', what: 'taomni', ds: 'color',
+    bg: '#FFFFFF', fg: '#0B3D22', hl: '#129B48', num: '#FFD90F', numfg: '#0B3D22', tbg: '#FFE01A', tfg: '#0B3D22',
+    band: 'linear-gradient(90deg,#0C7F3A,#14A84F)', bandfg: '#fff',
+    dishes: [['tandir-lavash-katta', 'Tandir lavash'], ['lavash-katta', 'Lavash'], ['pizza-pepperonni-katta', 'Pitsa'], ['chez-burger', 'Chizburger', 'fit'], ['hod-dog-ortacha', 'Hot-dog'], ['donar-katta', 'Donar', 'fit']] },
+  'tengsiz-food': { id: 'cmwlvjhib003lpa07ev0otffi', name: 'Tengsiz Food', logo: 'png', what: 'taomni', ds: 'color',
+    bg: 'linear-gradient(180deg,#FFE6A3 0%,#FFF8E6 42%,#FFFFFF 100%)', fg: '#2B1A0A', hl: '#E8141B', num: '#FFA800', numfg: '#2B1A0A', tbg: '#FFB31A', tfg: '#2B1A0A',
+    band: 'linear-gradient(90deg,#C90F16,#E0241C)', bandfg: '#fff',
+    dishes: [['tandir-lavash', 'Tandir lavash', 'fit'], ['tovuqli-burger', 'Tovuqli burger', 'fit'], ['pitsa-margarita', 'Pitsa Margarita', 'fit'], ['hot-dog-klassik', 'Hot-dog klassik', 'fit'], ['donar-blyuda-goshtli', 'Donar blyuda go‘shtli', 'fit'], ['file-1-kg', 'File', 'fit']] },
+  'muslima': { id: 'cmw6b0kxa0003pp078whr89xd', name: 'Muslima', logo: 'png', what: 'taomni', ds: 'white',
+    bg: '#0B4735', fg: '#F3EBD3', hl: '#E3C987', num: '#D9BE7C', numfg: '#0B3A2B', tbg: '#F3EBD3', tfg: '#0B4735',
+    band: 'linear-gradient(90deg,#D9BE7C,#EBD9A6)', bandfg: '#0B3A2B',
+    dishes: [['osh-1-porsiya', 'Osh'], ['qozon-kabob-1-porsiya', 'Qozon kabob'], ['shorva-1-porsiya', 'Sho‘rva'], ['lagmon-uygur-1-porsiya', 'Lag‘mon uyg‘ur'], ['qiyma-katta-1-dona', 'Qiyma'], ['buyurtma-somsa', 'Buyurtma somsa']] },
+  'xusniddin-osh': { ...OSH, id: 'cmvtcowfr0025pj07hrofudmv', name: 'Xusniddin osh', logo: 'jpg', bg: 'linear-gradient(180deg,#E9F2E8 0%,#FBF8EF 60%)', menu: ['Osh', 'Gumma'] },
+  'bobosher-osh': { ...OSH, id: 'cmvtbaaai000rpj07gw0h7k6v', name: 'Bobosher Osh', logo: 'jpg', bg: 'linear-gradient(180deg,#F8EED2 0%,#FFFBF2 60%)', menu: ['Osh'] },
+};
+const q = new URLSearchParams(location.search), slug = q.get('r') || 'sifat-food', c = R[slug], $ = (id) => document.getElementById(id);
+const page = $('page');
+for (const k of ['bg', 'fg', 'hl', 'num', 'numfg', 'tbg', 'tfg', 'band', 'bandfg']) page.style.setProperty('--' + k, c[k]);
+if (c.osh) page.classList.add('osh');
+$('logo').src = 'assets/a4/' + (c.logoFile || `logo-${slug}.${c.logo}`);
+if (c.header) page.classList.add('header');
+$('grid').innerHTML = (c.dishes || []).map(([f, t, fit]) => `<div class="tile ${fit || ''}"><div class="ph"><img src="assets/a4/${slug}--${f}.jpg" alt=""></div><b>${t}</b></div>`).join('');
+$('menu').innerHTML = (c.menu || []).map((t) => `<span>${t}</span>`).join('');
+$('s2').textContent = `«${c.name}» menyusi ochiladi, ${c.what} tanlang`;
+$('cap').textContent = `Yoki Telegramda shu botni toping va «${c.name}»ni tanlang:`;
+$('ds').src = `assets/logo-${c.ds}.png`;
+$('qr').dataset.qr = `https://t.me/ds_dostavka_bot?startapp=m_${c.id}`;
+document.title = 'DS A4: ' + slug;
+const trim = q.get('trim'), st = document.createElement('style'), W = trim ? 210 : 216, H = trim ? 297 : 303;
+st.textContent = `@page{size:${W}mm ${H}mm;margin:0} html,body{width:${W}mm;height:${H}mm} .page{${trim ? 'left:-3mm;top:-3mm' : ''}}`;
+document.head.appendChild(st);
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="assets/icons.js"></script><script src="assets/qr.js"></script>
+<script>mountIcons(); mountQR();</script>
+</body></html>

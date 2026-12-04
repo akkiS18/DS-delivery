@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>DS vizitka orqa (tarqatish)</title>
+<!-- General DS card for handing out, back (owner 2026-12-02): two EMPTY white places; the owner puts the two QR codes on them himself.
+     Places (mm on the 88x56 piece): Android left 12.6, iPhone left 45.4, both top 14.6, 30x30.
+     85.6x54 mm cut on an 88x56 mm piece, no cut line. Background changes only left-to-right. -->
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  @page { size: 88mm 56mm; }
+  html, body { width: 88mm; height: 56mm; overflow: hidden; }
+  .card { position: relative; width: 88mm; height: 56mm; overflow: hidden; color: #fff; background: linear-gradient(90deg, #13B077 0%, #07805A 52%, #05634A 100%); }
+  .card > * { position: absolute; }
+  .os { top: 9.4mm; width: 30mm; height: 4.4mm; display: flex; align-items: center; justify-content: center; gap: 1.1mm; font-size: 3.1mm; font-weight: 850; line-height: 1; }
+  .os svg { width: 3.4mm; height: 3.4mm; flex: none; }
+  .slot { top: 14.6mm; width: 30mm; height: 30mm; background: #fff; border-radius: 2.2mm; box-shadow: 0 .5mm 1.4mm rgba(0,0,0,.2); }
+  .nm { top: 45.9mm; width: 30mm; text-align: center; font-size: 2.5mm; font-weight: 750; line-height: 1.2; white-space: nowrap; }
+  .a { left: 12.6mm; } .i { left: 45.4mm; }
+</style></head>
+<body>
+<div class="card" style="--eye: #07805A">
+  <div class="os a" id="osA"></div><div class="os i" id="osI"></div>
+  <div class="slot a"></div><div class="slot i"></div>
+  <div class="nm a">Play Market: DS Delivery</div><div class="nm i">@ds_dostavka_bot</div>
+</div>
+<script src="assets/scooter.js"></script>
+<script>
+document.getElementById('osA').innerHTML = OS_ICONS.android + 'Android';
+document.getElementById('osI').innerHTML = OS_ICONS.apple + 'iPhone';
+</script>
+</body></html>

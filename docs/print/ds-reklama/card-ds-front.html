@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>DS vizitka old (tarqatish)</title>
+<!-- General DS card for handing out, front (owner 2026-12-02, third design): 2/3 = a showroom with the two ways we deliver standing on
+     podiums (scooter + passenger car, not driving), 1/3 = DS logo and the restaurants/shops as coloured chips with food pictures
+     (pictures copied from the Mini App category cards, assets/food-art.js). The list is what is active on production 2026-12-02.
+     85.6x54 mm cut on an 88x56 mm piece (1.2 mm extra left/right, 1 mm top/bottom), no cut line. Text 5 mm inside the cut. -->
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  @page { size: 88mm 56mm; }
+  html, body { width: 88mm; height: 56mm; overflow: hidden; }
+  .card { position: relative; width: 88mm; height: 56mm; overflow: hidden; background: linear-gradient(90deg, #0A6E4C 0%, #0E8A5F 35%, #076244 64%); }
+  .card > * { position: absolute; }
+  .glow { border-radius: 50%; background: radial-gradient(closest-side, rgba(255,255,255,.3), rgba(255,255,255,.08) 60%, rgba(255,255,255,0)); }
+  .beam { top: 0; height: 40mm; background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,0)); }
+  .floor { left: 0; top: 36.5mm; width: 56mm; height: 20mm; background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.28)); border-top: .25mm solid rgba(255,255,255,.18); }
+  .h1 { left: 6.2mm; top: 5.6mm; color: #fff; font-size: 4.5mm; font-weight: 900; line-height: 1; letter-spacing: -.05mm; }
+  .h2 { left: 6.3mm; top: 10.6mm; color: #FFC72C; font-size: 3mm; font-weight: 800; line-height: 1; }
+  .pod > div { position: absolute; left: 0; width: 100%; }
+  .pod .sd { top: 2.1mm; height: 4.4mm; border-radius: 0 0 50% 50% / 0 0 2.1mm 2.1mm; background: linear-gradient(90deg, #C99300, #FFC72C 30%, #FFE27A 55%, #E3A500); }
+  .pod .sd b { position: absolute; left: 0; right: 0; top: 2.4mm; text-align: center; font-size: 1.75mm; font-weight: 900; letter-spacing: .18mm; color: #0A3B2B; line-height: 1; }
+  .pod .tp { top: 0; height: 4.2mm; border-radius: 50%; background: radial-gradient(ellipse at 50% 40%, #FFFFFF, #DDF0E7 70%, #BFE3D2); box-shadow: 0 0 0 .3mm #FFE27A; }
+  .refl { border-radius: 50%; background: radial-gradient(closest-side, rgba(255,199,44,.35), rgba(255,199,44,0)); }
+  .spark { width: 2.4mm; height: 2.4mm; }
+  .scooter { left: 3.75mm; top: 28.6mm; width: 17.5mm; height: 13.4mm; }
+  .car { left: 23mm; top: 29.36mm; width: 28mm; height: 12.13mm; }
+  .panel { left: 49.6mm; top: 0; width: 38.4mm; height: 56mm; }
+  .side { left: 57.8mm; top: 5.6mm; width: 24mm; color: #0A3B2B; }
+  .side .logo { display: block; width: 15mm; }
+  .side .nm { margin-top: .4mm; font-size: 2.6mm; font-weight: 900; line-height: 1.1; white-space: nowrap; }
+  .side .rb { display: inline-block; margin-top: 1mm; padding: .55mm 1mm .5mm; transform: rotate(-2.5deg); transform-origin: left center; background: #FFC72C; border-radius: .8mm; font-size: 1.95mm; font-weight: 850; line-height: 1; white-space: nowrap; box-shadow: .35mm .35mm 0 #07805A; }
+  .side ul { margin-top: 1.3mm; list-style: none; }
+  .side li { display: flex; align-items: center; height: 3.6mm; margin-top: .55mm; border-radius: 1.8mm; padding-right: 1.1mm; background: color-mix(in srgb, var(--c) 13%, white); }
+  .side li:first-child { margin-top: 0; }
+  .side li i { position: relative; flex: none; width: 3.6mm; height: 3.6mm; border-radius: 50%; background: linear-gradient(135deg, var(--c), var(--c2)); margin-right: 1mm; }
+  .side li i svg { position: absolute; left: -.35mm; top: -.6mm; width: 4.3mm; height: 4.3mm; overflow: visible; }
+  .side li span { font-size: 2.15mm; font-weight: 800; line-height: 1; white-space: nowrap; }
+</style></head>
+<body>
+<div class="card">
+  <div class="beam" style="left: 6mm; width: 15mm; clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%)"></div>
+  <div class="beam" style="left: 26mm; width: 24mm; clip-path: polygon(42% 0, 58% 0, 100% 100%, 0 100%)"></div>
+  <div class="glow" style="left: 1.5mm; top: 19mm; width: 24mm; height: 24mm"></div>
+  <div class="glow" style="left: 22mm; top: 18mm; width: 32mm; height: 28mm"></div>
+  <div class="floor"></div>
+  <div class="h1">Eshigingizgacha</div>
+  <div class="h2">yetkazib beramiz</div>
+  <div class="pod" style="left: 3.75mm; top: 38.9mm; width: 17.5mm; height: 8.6mm"><div class="sd"><b>SKUTERDA</b></div><div class="tp"></div></div>
+  <div class="pod" style="left: 23mm; top: 38.9mm; width: 28mm; height: 8.6mm"><div class="sd"><b>MASHINADA</b></div><div class="tp"></div></div>
+  <div class="scooter" id="scooter"></div>
+  <div class="car" id="car"></div>
+  <svg class="spark" style="left: 21.6mm; top: 22.5mm" viewBox="0 0 10 10"><path d="M5 0Q5.6 4.4 10 5Q5.6 5.6 5 10Q4.4 5.6 0 5Q4.4 4.4 5 0Z" fill="#FFE27A"/></svg>
+  <svg class="spark" style="left: 47.5mm; top: 21.5mm; width: 3mm; height: 3mm" viewBox="0 0 10 10"><path d="M5 0Q5.6 4.4 10 5Q5.6 5.6 5 10Q4.4 5.6 0 5Q4.4 4.4 5 0Z" fill="#fff"/></svg>
+  <svg class="spark" style="left: 3.4mm; top: 24.5mm; width: 1.8mm; height: 1.8mm" viewBox="0 0 10 10"><path d="M5 0Q5.6 4.4 10 5Q5.6 5.6 5 10Q4.4 5.6 0 5Q4.4 4.4 5 0Z" fill="#fff"/></svg>
+  <svg class="spark" style="left: 35mm; top: 20mm; width: 1.6mm; height: 1.6mm" viewBox="0 0 10 10"><path d="M5 0Q5.6 4.4 10 5Q5.6 5.6 5 10Q4.4 5.6 0 5Q4.4 4.4 5 0Z" fill="#FFE27A"/></svg>
+  <!-- white panel with a wavy edge and a yellow line along it -->
+  <svg class="panel" viewBox="0 0 38.4 56" preserveAspectRatio="none">
+    <path d="M3.9 0C0.4 12 6.4 22 3.6 34C1.8 42 4.4 50 3.6 56" fill="none" stroke="#FFC72C" stroke-width=".9"/>
+    <path d="M5.4 0C1.9 12 7.9 22 5.1 34C3.3 42 5.9 50 5.1 56H38.4V0Z" fill="#fff"/>
+    <g fill="#07805A" opacity=".1"><circle cx="35" cy="3" r=".45"/><circle cx="32.6" cy="3" r=".45"/><circle cx="30.2" cy="3" r=".45"/><circle cx="35" cy="5.4" r=".45"/><circle cx="32.6" cy="5.4" r=".45"/><circle cx="35" cy="7.8" r=".45"/></g>
+  </svg>
+  <div class="side">
+    <img class="logo" src="assets/logo-color.png" alt="DS">
+    <div class="nm">DS Dostavka</div>
+    <div class="rb">Restoran va do‘konlar</div>
+    <ul id="list"></ul>
+  </div>
+</div>
+<script src="assets/scooter.js"></script><script src="assets/car.js"></script><script src="assets/food-art.js"></script>
+<script>
+// Active on production 2026-12-02 (Restaurant.isActive). New places need a reprint. Picture = what each place sells most.
+const PLACES = [['Asl Market', 'chocolate'], ['Bobosher Osh', 'osh'], ['Bobur Osh', 'osh'], ['Muslima kafe', 'manti'],
+  ['Sifat Food', 'lavash'], ['Tengsiz Food', 'burger'], ['Xusniddin osh', 'osh']];
+const COLORS = [['#1e9e55', '#3cc472'], ['#e06c00', '#f7a024'], ['#e0457a', '#f9779c'], ['#2563eb', '#4f8ff7'], ['#7c3aed', '#a175f9'], ['#0d9488', '#2cc4b4']];
+document.getElementById('list').innerHTML = PLACES.map(([name, art], n) => {
+  const [c, c2] = COLORS[n % COLORS.length];
+  return `<li style="--c:${c};--c2:${c2}"><i><svg viewBox="0 0 120 120">${FOOD_ART[art]}</svg></i><span>${name}</span></li>`;
+}).join('');
+document.getElementById('car').innerHTML = carSVG({});
+document.getElementById('scooter').innerHTML = scooterSVG({ m: '#FFC72C', d: '#E3A500', l: '#FFE27A', k: '#946B00' });
+</script>
+</body></html>

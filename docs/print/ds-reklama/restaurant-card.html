@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>DS restoran vizitkasi</title>
+<!-- One business card per restaurant: restaurant-card.html?r=<slug>. Same piece as card-front.html: 85.6x54 mm cut (CR80) on 88x56 mm,
+     no cut line (owner 2026-11-28), text 5 mm inside the cut. The restaurant name is set in a free font close to the one in its logo
+     (logos taken from production 2026-11-28). Under the name: the restaurant's own dishes, photos from its production menu
+     (assets/dishes/<slug>--<dish>.jpg, square crops), so it is clear what gets delivered.
+     Two QR codes (owner 2026-12-01, the app is on Play Market): Android = the Play Market page, iPhone = the bot, opening this place's
+     menu straight away (t.me startapp=m_<restaurant id>; ids read from production 2026-11-30, same as a4-restaurant.html).
+     Fonts come from Google Fonts, so rendering needs internet (like the QR library). -->
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Lilita+One&family=Lobster&family=Marcellus&family=Oswald:wght@600;700&family=Playfair+Display:ital,wght@1,600&display=block">
+<style>
+  @page { size: 88mm 56mm; }
+  html, body { width: 88mm; height: 56mm; overflow: hidden; }
+  .card { position: relative; width: 88mm; height: 56mm; overflow: hidden; background: var(--bg); color: var(--fg); }
+  /* content box = cut (left 1.2, top 1) + 5 mm safe margin */
+  .card > * { position: absolute; }
+  .name { left: 6.2mm; top: 6mm; width: 49mm; white-space: nowrap; line-height: 1; }
+  .name > span { display: block; }
+  .tag { left: 6.2mm; top: 15.2mm; font-size: 2.75mm; font-weight: 750; color: var(--accent); white-space: nowrap; }
+  .ride { left: 57.5mm; top: 3.9mm; width: 24mm; height: 18.4mm; }
+  .dishes { left: 6.2mm; top: 20.8mm; width: 31.4mm; display: grid; grid-template-columns: 1fr 1fr; gap: .7mm 1.2mm; }
+  .dish { text-align: center; }
+  .dish img { width: 100%; height: 9.2mm; object-fit: cover; border-radius: 1.7mm; display: block; background: #fff; box-shadow: 0 .3mm .8mm rgba(0,0,0,.22); }
+  .dish.fit img { object-fit: contain; padding: .3mm; }
+  .dish span { display: block; margin-top: .5mm; height: 2.4mm; font-size: 1.95mm; font-weight: 750; line-height: 1.15; color: var(--fg); white-space: nowrap; }
+  .dishes.big { display: block; }
+  .dishes.big .dish img { height: 19mm; border-radius: 2.4mm; }
+  .dishes.big .dish span { margin-top: .9mm; height: auto; font-size: 3.5mm; font-weight: 850; }
+  .ds { left: 6.2mm; top: 46.2mm; height: 3.6mm; display: flex; align-items: center; gap: 1.3mm; font-size: 2.8mm; font-weight: 800; color: var(--fg); white-space: nowrap; }
+  .ds img { height: 3.4mm; display: block; }
+  .panel { left: 39.2mm; top: 21mm; width: 42.6mm; height: 29mm; border-radius: 2.6mm; background: var(--panel); color: var(--pfg); display: flex; justify-content: space-between; padding: .7mm .9mm 0; }
+  .way { width: 20.1mm; text-align: center; }
+  .way .os { height: 3.7mm; display: flex; align-items: center; justify-content: center; gap: .9mm; font-size: 2.6mm; font-weight: 850; line-height: 1; }
+  .way .os svg { width: 2.9mm; height: 2.9mm; flex: none; }
+  .way .box { width: 20.1mm; height: 20.1mm; background: #fff; border-radius: 1.6mm; padding: .5mm; }
+  .way .box > div { width: 100%; height: 100%; }
+  .way .nm { margin-top: .75mm; font-size: 2.1mm; font-weight: 800; line-height: 1.2; white-space: nowrap; letter-spacing: -.02mm; }
+</style></head>
+<body>
+<div class="card" id="card">
+  <div class="name" id="name"></div>
+  <div class="tag" id="tag"></div>
+  <div class="dishes" id="dishes"></div>
+  <div class="ds"><img id="dslogo" alt="DS">DS Dostavka</div>
+  <div class="panel" id="panel"></div>
+  <div class="ride" id="ride"></div>
+</div>
+<script src="assets/scooter.js"></script>
+<script>
+// Per restaurant: name (one line, html), font, start size mm, extra css; tagline; page colours (backgrounds change only left-to-right);
+// dishes = [photo file stem, label]. One dish = big photo with the dish names beside it (list).
+const STROKE = '-webkit-text-stroke: .28mm #D2A94E; paint-order: stroke fill';
+const R = {
+  'asl-market': { id: 'cmwknlqt40035pa07tdfylz9j', panel: '#D60A1C', pfg: '#fff', scooter: { boxLogo: 'assets/a4/logo-asl-market-red.png' },
+    bg: 'linear-gradient(90deg, #FFFFFF 0%, #FFF1F2 100%)', fg: '#5A0A12', muted: '#8A4A50', accent: '#D60A1C', logo: 'color',
+    nameImg: 'assets/a4/logo-asl-market-red.png', // the lettering of its own logo, slogan included (white and red, no black; owner 2026-11-30)
+    dishes: [['kinder-chocolate-50-g', 'Kinder', 'fit'], ['raffaello-150-g', 'Raffaello', 'fit'], ['nutella-180-g', 'Nutella', 'fit'], ['ferrero-collection', 'Ferrero', 'fit']],
+  },
+  'tengsiz-food': { id: 'cmwlvjhib003lpa07ev0otffi', panel: '#E8141B', pfg: '#fff', scooter: { m: '#FFA800', d: '#E07F00', l: '#FFC24D', k: '#A85B00' },
+    bg: 'linear-gradient(90deg, #FFF3CC 0%, #FFFFFF 60%)', fg: '#2B1A0A', muted: '#6B5A45', accent: '#E8141B', logo: 'color',
+    name: ['<span style="color:#FFA800">TENGSIZ</span> <span style="color:#E8141B">FOOD</span>', 'Lilita One', 9, ''],
+    dishes: [['lavash', 'Lavash', 'fit'], ['big-burger', 'Burger', 'fit'], ['pitsa-pepironi', 'Pitsa'], ['hot-dog-klassik', 'Hot-dog', 'fit']],
+  },
+  'sifat-food': { id: 'cmvqgnqrv000gp207q9xle7t6', panel: '#129B48', pfg: '#fff', scooter: { m: '#129B48', d: '#0B7A37', l: '#35C06B', k: '#07582A' },
+    bg: '#FFFFFF', fg: '#0B3D22', muted: '#3F5F4C', accent: '#129B48', logo: 'color',
+    name: ['<span style="color:#129B48;-webkit-text-stroke:.18mm #F2C200;paint-order:stroke fill">SIFAT</span> <b style="display:inline-block;line-height:1.08;font-weight:400;color:#129B48;background:#FFE01A;border-radius:1mm;padding:0 1.2mm;margin-left:.4mm">FOOD</b>', 'Anton', 8, ''],
+    dishes: [['tandir-lavash-katta', 'Lavash'], ['pizza-pepperonni-katta', 'Pitsa'], ['chez-burger', 'Burger', 'fit'], ['hod-dog-o-rtacha', 'Hot-dog']],
+  },
+  'xusniddin-osh': { id: 'cmvtcowfr0025pj07hrofudmv', panel: '#0E4A2E', pfg: '#fff', scooter: { m: '#14724A', d: '#0E4A2E', l: '#2E9C6B', k: '#08301D' },
+    bg: 'linear-gradient(90deg, #EFF4EC 0%, #FBF8EF 60%)', fg: '#0E4A2E', muted: '#4D6A58', accent: '#B8892E', logo: 'color',
+    name: ['XUSNIDDIN OSH', 'Oswald', 9.5, 'color:#0E4A2E;font-weight:700;' + STROKE],
+    tag: 'Misha osh · uyga yetkazib beramiz',
+    dishes: [['osh', 'Osh']], list: ['Osh', 'Gumma'],
+  },
+  'bobosher-osh': { id: 'cmvtbaaai000rpj07gw0h7k6v', panel: '#0F4D33', pfg: '#fff', scooter: { m: '#14724A', d: '#0E4A2E', l: '#2E9C6B', k: '#08301D' },
+    bg: 'linear-gradient(90deg, #FBF5E4 0%, #FFFBF2 60%)', fg: '#0F4D33', muted: '#55705F', accent: '#B8892E', logo: 'color',
+    name: ['BOBOSHER OSH', 'Oswald', 9.5, 'color:#0F4D33;font-weight:700;' + STROKE],
+    dishes: [['osh', 'Osh']], list: ['Osh'],
+  },
+  'muslima': { id: 'cmw6b0kxa0003pp078whr89xd', panel: '#D9BE7C', pfg: '#0A3B2B', scooter: { m: '#D9BE7C', d: '#B3924A', l: '#EBD9A6', k: '#7A5F26' },
+    bg: 'linear-gradient(90deg, #0F5A41 0%, #0A4232 100%)', fg: '#F3EBD3', muted: '#CFC3A0', accent: '#D9BE7C', logo: 'white',
+    name: ['MUSLIMA <i style="font-family:\'Playfair Display\';font-weight:600;font-size:.62em;letter-spacing:0;color:#CDB57A">kafe</i>', 'Marcellus', 8.6, 'color:#EADCB4;letter-spacing:.3mm'],
+    dishes: [['osh-1-porsiya', 'Osh'], ['manti-1-porsiya', 'Manti'], ['qozon-kabob-1-porsiya', 'Kabob'], ['sho-rva-1-porsiya', 'Sho‘rva']],
+  },
+};
+const slug = new URLSearchParams(location.search).get('r') || 'sifat-food';
+const c = R[slug];
+const card = document.getElementById('card');
+card.style.setProperty('--bg', c.bg); card.style.setProperty('--fg', c.fg); card.style.setProperty('--muted', c.muted); card.style.setProperty('--accent', c.accent);
+for (const k of ['panel', 'pfg']) card.style.setProperty('--' + k, c[k]);
+card.style.setProperty('--eye', c.panel);
+document.getElementById('panel').innerHTML = twoWays(`${BOT_URL}?startapp=m_${c.id}`);
+document.getElementById('ride').innerHTML = scooterSVG(c.scooter);
+const [html, font, size, css] = c.name || [];
+document.getElementById('name').innerHTML = c.nameImg ? `<img src="${c.nameImg}" alt="" style="display:block;width:41mm;margin-top:-1.2mm">` : `<span style="font-family:'${font}';font-size:${size}mm;${css}">${html}</span>`;
+if (c.nameImg) document.getElementById('tag').remove(); else document.getElementById('tag').textContent = c.tag || 'Uyga yetkazib beramiz';
+const img = (d) => `<img src="assets/dishes/${slug}--${d}.jpg" alt="">`;
+const box = document.getElementById('dishes');
+if (c.list) {
+  box.classList.add('big');
+  box.innerHTML = `<div class="dish">${img(c.dishes[0][0])}<span>${c.list.join(' · ')}</span></div>`;
+} else {
+  box.innerHTML = c.dishes.map(([d, t, fit]) => `<div class="dish ${fit || ''}">${img(d)}<span>${t}</span></div>`).join('');
+}
+document.getElementById('dslogo').src = c.logo === 'white' ? 'assets/logo-white.png' : 'assets/logo-color.png';
+document.title = 'DS vizitka: ' + slug;
+// Shrink the name until it fits the 49 mm column (fonts must be loaded first).
+// Compare whole pixels on both sides: a block's scrollWidth is rounded up, so against the fractional column width it always "overflows".
+document.fonts.ready.then(() => {
+  const s = document.querySelector('#name > span');
+  if (!s) return;
+  let mm = parseFloat(s.style.fontSize);
+  while (s.scrollWidth > s.clientWidth && mm > 4) { mm -= 0.2; s.style.fontSize = mm + 'mm'; }
+});
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="assets/icons.js"></script><script src="assets/qr.js"></script>
+<script>mountIcons(); mountQR();</script>
+</body></html>

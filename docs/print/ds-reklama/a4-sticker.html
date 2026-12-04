@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>DS A4 samokleyka</title>
+<!-- A4 sticker (samokleyka): 210x297 mm trim + 3 mm bleed = 216x303 mm. Same look as the table tent, bigger QR, shashlik added. -->
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  @page { size: 216mm 303mm; }
+  html, body { width: 216mm; height: 303mm; overflow: hidden; }
+  .face { position: relative; width: 216mm; height: 303mm; overflow: hidden; color: #fff; }
+  .safe { position: absolute; inset: 15mm 13mm 13mm; display: flex; flex-direction: column; align-items: center; }
+  .head { display: flex; align-items: center; gap: 6mm; }
+  .head img { height: 26mm; display: block; }
+  .brand b { display: block; font-size: 12mm; font-weight: 850; letter-spacing: -.2mm; line-height: 1; }
+  .brand span { display: block; font-size: 5.4mm; font-weight: 600; opacity: .85; margin-top: 2mm; letter-spacing: .5mm; text-transform: uppercase; }
+  h1 { margin-top: 9mm; text-align: center; line-height: 1.02; font-weight: 900; letter-spacing: -.4mm; }
+  h1 .l1 { display: block; font-size: 15.5mm; }
+  h1 .l2 { display: block; font-size: 22mm; color: var(--y); margin-top: 1.5mm; }
+  .food { position: relative; width: 186mm; height: 58mm; margin-top: 6mm; }
+  .food [data-icon] { position: absolute; filter: drop-shadow(0 2mm 2mm rgba(0,0,0,.25)); }
+  .plate { position: absolute; left: 10mm; right: 10mm; bottom: 0; height: 13mm; border-radius: 50%; background: rgba(0,0,0,.16); }
+  .bottom { margin-top: 7mm; display: flex; align-items: center; gap: 9mm; }
+  .qrcard { width: 110mm; background: #fff; border-radius: 9mm; padding: 7mm 7mm 6mm; color: var(--ink); text-align: center; box-shadow: 0 2.5mm 6mm rgba(0,0,0,.22); }
+  .qrcard .qr { width: 96mm; height: 96mm; margin: 0 auto; }
+  .side { width: 64mm; display: flex; flex-direction: column; gap: 7mm; }
+  .step { display: flex; align-items: center; gap: 3.5mm; }
+  .step b { flex: none; width: 11mm; height: 11mm; border-radius: 50%; background: var(--y); color: var(--ink); font-size: 6.4mm; font-weight: 900; display: grid; place-items: center; }
+  .step span { font-size: 6mm; font-weight: 750; line-height: 1.12; }
+  .bot { display: flex; align-items: center; gap: 2.4mm; font-size: 5.4mm; font-weight: 700; background: rgba(255,255,255,.14); border-radius: 4mm; padding: 3mm 3.5mm; }
+  .bot i { width: 7mm; height: 7mm; flex: none; }
+  .insta { margin-top: auto; display: flex; align-items: center; gap: 3mm; font-size: 7mm; font-weight: 700; }
+  .insta i { width: 8mm; height: 8mm; color: #fff; }
+</style></head>
+<body>
+<div class="face green-bg">
+  <div class="dot" style="width:130mm;height:130mm;right:-55mm;top:-45mm"></div>
+  <div class="dot" style="width:80mm;height:80mm;left:-40mm;top:120mm"></div>
+  <div class="dot" style="width:60mm;height:60mm;right:-26mm;top:205mm"></div>
+  <div class="safe">
+    <div class="head">
+      <img src="assets/logo-white.png" alt="DS">
+      <div class="brand"><b>DS Dostavka</b><span>taom yetkazib berish</span></div>
+    </div>
+    <h1><span class="l1">Buyurtma bering —</span><span class="l2">olib boramiz</span></h1>
+    <div class="food">
+      <div class="plate"></div>
+      <i data-icon="lavash" style="left:0;top:16mm;width:34mm;height:34mm;transform:rotate(-14deg)"></i>
+      <i data-icon="pizza" style="left:19mm;top:4mm;width:42mm;height:42mm;transform:rotate(-12deg)"></i>
+      <i data-icon="shashlik" style="left:96mm;top:-2mm;width:52mm;height:52mm;transform:rotate(-58deg)"></i>
+      <i data-icon="burger" style="left:55mm;top:0;width:54mm;height:54mm"></i>
+      <i data-icon="fries" style="left:130mm;top:6mm;width:38mm;height:38mm;transform:rotate(9deg)"></i>
+      <i data-icon="cola" style="left:157mm;top:18mm;width:30mm;height:30mm;transform:rotate(12deg)"></i>
+    </div>
+    <div class="bottom">
+      <div class="qrcard"><div class="qr" data-qr="https://t.me/ds_dostavka_bot" data-logo="assets/logo-color.png"></div></div>
+      <div class="side">
+        <div class="step"><b>1</b><span>QR kodni telefonda skanerlang</span></div>
+        <div class="step"><b>2</b><span>Taomni tanlang</span></div>
+        <div class="step"><b>3</b><span>Eshigingizgacha olib boramiz</span></div>
+        <div class="bot"><i data-icon="telegram"></i>@ds_dostavka_bot</div>
+      </div>
+    </div>
+    <div class="insta"><i data-icon="instagram"></i>@ds.dostavka</div>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="assets/icons.js"></script><script src="assets/qr.js"></script>
+<script>mountIcons(); mountQR();</script>
+</body></html>

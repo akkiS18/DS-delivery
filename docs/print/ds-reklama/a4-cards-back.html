@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>DS vizitka A4 (back)</title>
+<!-- A4 die-cut card sheet, back. Cell positions live in assets/sheet.js (SHEET). Print at 100 % / "Actual size", never "Fit to page". -->
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  @page { size: 210mm 297mm; }
+  html, body { width: 210mm; height: 297mm; overflow: hidden; background: #fff; }
+  #sheet { position: relative; width: 210mm; height: 297mm; }
+  .cell { position: absolute; overflow: hidden; }
+  .cell iframe { position: absolute; border: 0; display: block; }
+  .guide { position: absolute; border: .25mm dashed #E0007A; }
+</style></head>
+<body>
+<div id="sheet"></div>
+<script src="assets/sheet.js"></script>
+<script>buildSheet('back', false);</script>
+</body></html>
