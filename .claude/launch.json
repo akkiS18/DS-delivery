@@ -1,0 +1,16 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "miniapp-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "apps/customer-miniapp",
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    }
+  ]
+}

@@ -14,3 +14,8 @@
 # OkHttp
 -dontwarn okhttp3.**
 -dontwarn okio.**
+
+# DS Kuryer K1: the zone editor page calls these from JavaScript
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

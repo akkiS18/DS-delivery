@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>DS zonalar</title>
+  </head>
+  <body>
+    <!-- DS Kuryer K1: courier zone and restaurant point editor. Opened by the DS Admin app in a WebView; ?demo=1 runs it in a browser. -->
+    <div id="map" aria-label="Xarita"></div>
+    <div id="hint" class="hint"></div>
+    <div id="fail" class="fail" hidden>Xarita oçilmadi. Internetni tekşirib, oynani yopib qayta oçing.</div>
+    <div class="bar">
+      <div id="status" class="status" role="status"></div>
+      <div id="tools" class="tools">
+        <button id="undo" type="button">Orqaga</button>
+        <button id="del" type="button">Nuqtani öçiriş</button>
+        <button id="clear" type="button">Tozalaş</button>
+      </div>
+      <button id="save" type="button" class="primary">Saqlaş</button>
+    </div>
+    <script type="module" src="/src/zone-editor/main.ts"></script>
+  </body>
+</html>

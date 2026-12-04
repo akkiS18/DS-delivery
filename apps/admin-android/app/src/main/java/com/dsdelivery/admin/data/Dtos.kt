@@ -135,6 +135,8 @@ data class ApiErrorBody(
     @SerializedName("assignedAdminName") val assignedAdminName: String? = null,
     /** ALREADY_ACTIVE: the number of the ticket that is still open for that order. */
     @SerializedName("number") val number: Int? = null,
+    /** ZONE_OVERLAP: the active zone the new shape would overlap. */
+    @SerializedName("zoneName") val zoneName: String? = null,
 )
 
 // ---- A2: money review, cards, platform pool (src/modules/admin-money) ----
@@ -606,4 +608,75 @@ data class CreateLandmarkRequest(
 data class PatchLandmarkRequest(
     @SerializedName("name") val name: String? = null, @SerializedName("kind") val kind: String? = null,
     @SerializedName("lat") val lat: Double? = null, @SerializedName("lng") val lng: Double? = null, @SerializedName("isActive") val isActive: Boolean? = null,
+)
+
+// ---- DS Kuryer K1 (src/modules/courier/admin-routes.ts): couriers, zones, the price table, restaurant points, settings ----
+
+data class CourierRowDto(
+    @SerializedName("id") val id: String, @SerializedName("name") val name: String, @SerializedName("phone") val phone: String,
+    /** FOOT / BIKE / MOTO / CAR */
+    @SerializedName("transport") val transport: String, @SerializedName("isActive") val isActive: Boolean,
+    /** null = the default limit from the courier settings. */
+    @SerializedName("cashLimitSom") val cashLimitSom: Long?,
+    @SerializedName("effectiveCashLimitSom") val effectiveCashLimitSom: Long,
+    /** The courier app's last call; null = never signed in. */
+    @SerializedName("lastSeenAt") val lastSeenAt: String?,
+    @SerializedName("createdAt") val createdAt: String,
+)
+data class CouriersResponse(@SerializedName("couriers") val couriers: List<CourierRowDto>)
+data class CreateCourierRequest(
+    @SerializedName("name") val name: String, @SerializedName("phone") val phone: String, @SerializedName("transport") val transport: String,
+    @SerializedName("cashLimitSom") val cashLimitSom: Long? = null,
+)
+/** The one-time password of a new courier or a reset. It is never shown again. */
+data class CourierCredentialResponse(
+    @SerializedName("ok") val ok: Boolean, @SerializedName("name") val name: String, @SerializedName("phone") val phone: String,
+    @SerializedName("password") val password: String,
+)
+data class CourierResponse(@SerializedName("courier") val courier: CourierRowDto)
+
+data class ZoneDto(
+    @SerializedName("id") val id: String, @SerializedName("name") val name: String, @SerializedName("isActive") val isActive: Boolean,
+    /** [[lat, lng], ...] without the closing point. */
+    @SerializedName("polygon") val polygon: List<List<Double>>,
+    @SerializedName("updatedAt") val updatedAt: String,
+)
+data class ZonePriceDto(@SerializedName("fromZoneId") val fromZoneId: String, @SerializedName("toZoneId") val toZoneId: String, @SerializedName("priceSom") val priceSom: Long)
+data class ZoneBoardResponse(
+    @SerializedName("zones") val zones: List<ZoneDto>, @SerializedName("prices") val prices: List<ZonePriceDto>,
+    /** Pairs of active zone ids whose areas overlap (should stay empty: the server refuses new overlaps). */
+    @SerializedName("overlaps") val overlaps: List<List<String>>,
+)
+data class ZoneResponse(@SerializedName("zone") val zone: ZoneDto)
+/** [changed] has no @SerializedName on purpose (the field name is the JSON name; data classes are kept by proguard-rules.pro). */
+data class ChangedResponse(@SerializedName("ok") val ok: Boolean, val changed: Int)
+
+data class RestaurantPointDto(
+    @SerializedName("id") val id: String, @SerializedName("name") val name: String,
+    @SerializedName("lat") val lat: Double?, @SerializedName("lng") val lng: Double?, @SerializedName("pickupAddress") val pickupAddress: String?,
+)
+data class RestaurantPointsResponse(@SerializedName("restaurants") val restaurants: List<RestaurantPointDto>)
+data class RestaurantPointResponse(@SerializedName("restaurant") val restaurant: RestaurantPointDto)
+
+/** ok = true: priceSom/dsShareSom/courierSom are set; ok = false: [reason] says why no courier price comes out. */
+data class CourierQuoteDto(
+    @SerializedName("ok") val ok: Boolean, @SerializedName("reason") val reason: String? = null,
+    @SerializedName("priceSom") val priceSom: Long? = null, @SerializedName("dsShareSom") val dsShareSom: Long? = null,
+    @SerializedName("courierSom") val courierSom: Long? = null,
+    @SerializedName("fromZoneId") val fromZoneId: String? = null, @SerializedName("toZoneId") val toZoneId: String? = null,
+)
+data class CourierQuoteResponse(@SerializedName("quote") val quote: CourierQuoteDto)
+
+data class CourierSettingsDto(
+    @SerializedName("modeEnabled") val modeEnabled: Boolean, @SerializedName("taxiBackup") val taxiBackup: Boolean,
+    @SerializedName("sharePercent") val sharePercent: Int,
+    /** ACCEPTED (the restaurant accepted the order) or READY (the food is ready). */
+    @SerializedName("offerAt") val offerAt: String,
+    @SerializedName("defaultCashLimitSom") val defaultCashLimitSom: Long,
+)
+data class CourierSettingsResponse(@SerializedName("settings") val settings: CourierSettingsDto)
+data class CourierSettingsPatch(
+    @SerializedName("modeEnabled") val modeEnabled: Boolean? = null, @SerializedName("taxiBackup") val taxiBackup: Boolean? = null,
+    @SerializedName("sharePercent") val sharePercent: Int? = null, @SerializedName("offerAt") val offerAt: String? = null,
+    @SerializedName("defaultCashLimitSom") val defaultCashLimitSom: Long? = null,
 )

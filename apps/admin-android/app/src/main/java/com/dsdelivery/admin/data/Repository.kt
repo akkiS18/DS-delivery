@@ -2,6 +2,7 @@ package com.dsdelivery.admin.data
 
 import com.dsdelivery.admin.BuildConfig
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -14,6 +15,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.PUT
@@ -102,6 +104,21 @@ interface AdminApi {
     @DELETE("api/v1/admin/promo/banners/{id}") suspend fun deleteSlide(@Path("id") id: String): Response<OkResponse>
     @PUT("api/v1/admin/promo/banners/{id}/image") suspend fun setSlideImage(@Path("id") id: String, @Body body: RequestBody): Response<ImageResponse>
     @GET("api/v1/admin/promo/banners/{id}/image") suspend fun slideImage(@Path("id") id: String): Response<ResponseBody>
+
+    // DS Kuryer K1. Bodies that may carry an explicit null (clear a limit, a price or a point) go as ready JSON (see Repository.json).
+    @GET("api/v1/admin/couriers") suspend fun couriers(): Response<CouriersResponse>
+    @POST("api/v1/admin/couriers") suspend fun createCourier(@Body body: CreateCourierRequest): Response<CourierCredentialResponse>
+    @PATCH("api/v1/admin/couriers/{id}") suspend fun updateCourier(@Path("id") id: String, @Body body: RequestBody): Response<CourierResponse>
+    @POST("api/v1/admin/couriers/{id}/password") suspend fun resetCourierPassword(@Path("id") id: String): Response<CourierCredentialResponse>
+    @GET("api/v1/admin/courier-zones") suspend fun zoneBoard(): Response<ZoneBoardResponse>
+    @POST("api/v1/admin/courier-zones") suspend fun createZone(@Body body: RequestBody): Response<ZoneResponse>
+    @PATCH("api/v1/admin/courier-zones/{id}") suspend fun updateZone(@Path("id") id: String, @Body body: RequestBody): Response<ZoneResponse>
+    @PUT("api/v1/admin/courier-zones/prices") suspend fun setZonePrices(@Body body: RequestBody): Response<ChangedResponse>
+    @GET("api/v1/admin/courier-zones/quote") suspend fun courierQuote(@Query("restaurantId") restaurantId: String, @Query("lat") lat: Double, @Query("lng") lng: Double): Response<CourierQuoteResponse>
+    @GET("api/v1/admin/courier-points") suspend fun restaurantPoints(): Response<RestaurantPointsResponse>
+    @PUT("api/v1/admin/courier-points/{id}") suspend fun setRestaurantPoint(@Path("id") id: String, @Body body: RequestBody): Response<RestaurantPointResponse>
+    @GET("api/v1/admin/courier-settings") suspend fun courierSettings(): Response<CourierSettingsResponse>
+    @PUT("api/v1/admin/courier-settings") suspend fun setCourierSettings(@Body body: CourierSettingsPatch): Response<CourierSettingsResponse>
 }
 
 sealed interface ApiResult<out T> {
@@ -123,6 +140,9 @@ sealed interface ApiResult<out T> {
 class Repository(private val session: SessionStore) {
 
     private val gson = Gson()
+    /** Keeps explicit nulls ("no limit", "clear this price"), which the plain converter would drop. */
+    private val gsonNulls: Gson = GsonBuilder().serializeNulls().create()
+    private fun json(value: Any?): RequestBody = gsonNulls.toJson(value).toRequestBody("application/json".toMediaType())
 
     private val auth = Interceptor { chain ->
         val token = session.token
@@ -160,7 +180,7 @@ class Repository(private val session: SessionStore) {
             else -> {
                 val body = runCatching { gson.fromJson(r.errorBody()?.string(), ApiErrorBody::class.java) }.getOrNull()
                 if (r.code() == 429) ApiResult.Locked(body?.retryAfterSeconds ?: 900)
-                else ApiResult.Failed(r.code(), body?.error, body?.message, body?.count, body?.blockers, body?.amountSom, body?.otherSlug ?: body?.reason ?: body?.assignedAdminName ?: body?.number?.toString())
+                else ApiResult.Failed(r.code(), body?.error, body?.message, body?.count, body?.blockers, body?.amountSom, body?.otherSlug ?: body?.reason ?: body?.assignedAdminName ?: body?.number?.toString() ?: body?.zoneName)
             }
         }
     } catch (e: IOException) {
@@ -278,4 +298,43 @@ class Repository(private val session: SessionStore) {
         is ApiResult.Ok -> try { r.data.bytes() } catch (e: IOException) { null }
         else -> null
     }
+
+    // ---- DS Kuryer K1 ----
+    suspend fun couriers(): ApiResult<CouriersResponse> = call { api.couriers() }
+    suspend fun createCourier(name: String, phone: String, transport: String, cashLimitSom: Long?): ApiResult<CourierCredentialResponse> =
+        call { api.createCourier(CreateCourierRequest(name.trim(), phone.trim(), transport, cashLimitSom)) }
+    /** Only the given fields change. [clearCashLimit] = back to the default limit from the settings. */
+    suspend fun updateCourier(
+        id: String, name: String? = null, transport: String? = null, cashLimitSom: Long? = null, clearCashLimit: Boolean = false, isActive: Boolean? = null,
+    ): ApiResult<CourierResponse> {
+        val body = linkedMapOf<String, Any?>()
+        name?.let { body["name"] = it.trim() }
+        transport?.let { body["transport"] = it }
+        if (clearCashLimit) body["cashLimitSom"] = null else cashLimitSom?.let { body["cashLimitSom"] = it }
+        isActive?.let { body["isActive"] = it }
+        return call { api.updateCourier(id, json(body)) }
+    }
+    suspend fun resetCourierPassword(id: String): ApiResult<CourierCredentialResponse> = call { api.resetCourierPassword(id) }
+
+    suspend fun zoneBoard(): ApiResult<ZoneBoardResponse> = call { api.zoneBoard() }
+    /** [pointsJson] is the editor page's [[lat, lng], ...] exactly as drawn (snapped corners must keep their exact numbers). */
+    suspend fun createZone(name: String, points: List<List<Double>>): ApiResult<ZoneResponse> =
+        call { api.createZone(json(mapOf("name" to name.trim(), "points" to points))) }
+    suspend fun updateZone(id: String, name: String? = null, points: List<List<Double>>? = null, isActive: Boolean? = null): ApiResult<ZoneResponse> {
+        val body = linkedMapOf<String, Any?>()
+        name?.let { body["name"] = it.trim() }
+        points?.let { body["points"] = it }
+        isActive?.let { body["isActive"] = it }
+        return call { api.updateZone(id, json(body)) }
+    }
+    /** Each cell: a price in söm, or null to clear it. All or nothing on the server. */
+    suspend fun setZonePrices(cells: List<Triple<String, String, Long?>>): ApiResult<ChangedResponse> =
+        call { api.setZonePrices(json(mapOf("prices" to cells.map { (from, to, price) -> linkedMapOf("fromZoneId" to from, "toZoneId" to to, "priceSom" to price) }))) }
+    suspend fun courierQuote(restaurantId: String, lat: Double, lng: Double): ApiResult<CourierQuoteResponse> = call { api.courierQuote(restaurantId, lat, lng) }
+    suspend fun restaurantPoints(): ApiResult<RestaurantPointsResponse> = call { api.restaurantPoints() }
+    /** null clears the point (the restaurant then gets no courier price). */
+    suspend fun setRestaurantPoint(id: String, lat: Double?, lng: Double?): ApiResult<RestaurantPointResponse> =
+        call { api.setRestaurantPoint(id, json(if (lat != null && lng != null) linkedMapOf("lat" to lat, "lng" to lng) else null)) }
+    suspend fun courierSettings(): ApiResult<CourierSettingsResponse> = call { api.courierSettings() }
+    suspend fun setCourierSettings(patch: CourierSettingsPatch): ApiResult<CourierSettingsResponse> = call { api.setCourierSettings(patch) }
 }

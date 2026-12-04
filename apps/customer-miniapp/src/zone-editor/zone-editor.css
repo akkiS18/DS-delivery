@@ -1,0 +1,45 @@
+/* DS Kuryer K1 zone editor. Colours follow the DS Admin app (one indigo accent; red/amber/green only for status). */
+:root {
+  --accent: #4F5BD5; --on-accent: #ffffff; --urgent: #C62828; --warn: #8A5A00; --ok: #1B7A3E; --neutral: #4A4F5C;
+  --surface: #ffffff; --on-surface: #1B1D22; --muted: #5B606C; --outline: #D9DBE1;
+  /* the map tiles are always the light style, so the shapes on it keep the light colours in dark mode too */
+  --map-accent: #4F5BD5; --map-urgent: #C62828; --map-neutral: #4A4F5C;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #A3AAFF; --on-accent: #14163A; --urgent: #FF8A80; --warn: #FFC861; --ok: #7DDB9A; --neutral: #3C4150;
+    --surface: #17191E; --on-surface: #ECEDF1; --muted: #A9ADB8; --outline: #353945;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--surface); color: var(--on-surface); font: 15px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overflow: hidden; }
+body { display: flex; flex-direction: column; position: relative; }
+#map { flex: 1; min-height: 0; position: relative; }
+.hint { position: absolute; top: 8px; left: 8px; right: 8px; padding: 8px 12px; border-radius: 12px; background: var(--surface); color: var(--muted); border: 1px solid var(--outline); font-size: 13px; z-index: 2; }
+.hint:empty { display: none; }
+.fail { position: absolute; top: 40%; left: 16px; right: 16px; padding: 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--outline); color: var(--urgent); text-align: center; z-index: 3; }
+.bar { flex: none; padding: 12px 16px 16px; background: var(--surface); border-top: 1px solid var(--outline); display: flex; flex-direction: column; gap: 10px; z-index: 2; }
+/* Always three lines tall: if the bar grew with a longer message, the map would shrink and slide under the finger while a zone is drawn. */
+.status { height: 4.2em; line-height: 1.4; overflow-y: auto; font-size: 14px; }
+.status[data-tone="ok"] { color: var(--ok); }
+.status[data-tone="warn"] { color: var(--warn); }
+.status[data-tone="bad"] { color: var(--urgent); }
+.tools { display: flex; gap: 8px; }
+.tools[hidden] { display: none; }
+button { font: inherit; min-height: 48px; border-radius: 12px; border: 1px solid var(--outline); background: var(--surface); color: var(--on-surface); padding: 0 12px; flex: 1; }
+button:disabled { opacity: 0.45; }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; width: 100%; }
+
+/* corners of the zone being drawn: a 28 px dot inside a 44 px touch area */
+.vx { width: 44px; height: 44px; min-height: 0; padding: 0; border: 0; background: transparent; flex: none; display: grid; place-items: center; cursor: grab; touch-action: none; }
+.vx::after { content: ''; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); border: 3px solid var(--accent); }
+.vx.sel::after { width: 24px; height: 24px; background: var(--accent); border-color: var(--on-accent); box-shadow: 0 0 0 3px var(--accent); }
+
+.zlabel { max-width: 150px; overflow: hidden; text-overflow: ellipsis; padding: 2px 8px; border-radius: 8px; background: var(--surface); border: 1px solid var(--outline); color: var(--on-surface); font-size: 13px; font-weight: 600; pointer-events: none; white-space: nowrap; }
+.zlabel.off { color: var(--muted); font-weight: 400; }
+.rest { display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.rest i { width: 10px; height: 10px; border-radius: 50%; background: var(--neutral); border: 2px solid var(--surface); }
+.rest span { margin-top: 2px; font-size: 12px; padding: 0 4px; border-radius: 6px; background: var(--surface); color: var(--muted); white-space: nowrap; }
+.pin { width: 28px; height: 40px; cursor: grab; touch-action: none; }
+.pin::before { content: ''; display: block; width: 28px; height: 28px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); }

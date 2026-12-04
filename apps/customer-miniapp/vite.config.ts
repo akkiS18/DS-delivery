@@ -1,5 +1,6 @@
 /// <reference types="vitest" />
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 
 // The backend serves the built app at /app/ (same origin as /api, so no CORS and a single HTTPS URL for Telegram).
@@ -29,7 +30,13 @@ export default defineConfig(({ mode }) => {
       __DS_API_BASE__: JSON.stringify(android ? apiBase : ''),
     },
     server: { host: true, port: 5173, proxy: { '/api': { target: process.env.VITE_BACKEND_URL ?? 'http://127.0.0.1:4000', changeOrigin: false } } },
-    build: { target: 'es2020', sourcemap: false, chunkSizeWarningLimit: 600, ...(android ? { outDir: 'dist-android', emptyOutDir: true } : {}) },
+    build: {
+      target: 'es2020', sourcemap: false, chunkSizeWarningLimit: 600,
+      // The web build also carries the DS Admin zone editor (DS Kuryer K1), opened by the admin app at /app/zone-editor.html. The APK does not.
+      ...(android ? { outDir: 'dist-android', emptyOutDir: true } : {
+        rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), zoneEditor: fileURLToPath(new URL('./zone-editor.html', import.meta.url)) } },
+      }),
+    },
     test: { environment: 'node', include: ['tests/**/*.test.{ts,tsx}'] },
   };
 });

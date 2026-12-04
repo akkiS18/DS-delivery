@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.LocalTaxi
 import androidx.compose.material.icons.filled.MoreHoriz
@@ -114,6 +115,7 @@ private enum class MoneySection(val label: String) {
 private enum class MoreItem(val label: String, val hint: String) {
     RESTAURANTS("Restoranlar", "Restoranlar röyxati va sozlamalari"),
     TAXI("Taksi", "Taksi kompaniyalari va sörovlar"),
+    COURIERS("Kuryerlar", "Kuryerlar, zonalar, narxlar va restoran nuqtalari"),
     CUSTOMERS("Mijozlar", "Ogohlantirişlar va bloklar"),
     PROMO("Aksiya", "Bannerlar va aksiyalar"),
     LANDMARKS("Joylar", "Xaritadagi nomli joylar"),
@@ -124,6 +126,7 @@ private enum class MoreItem(val label: String, val hint: String) {
 private fun MoreItem.icon() = when (this) {
     MoreItem.RESTAURANTS -> Icons.Filled.Restaurant
     MoreItem.TAXI -> Icons.Filled.LocalTaxi
+    MoreItem.COURIERS -> Icons.Filled.DeliveryDining
     MoreItem.CUSTOMERS -> Icons.Filled.People
     MoreItem.PROMO -> Icons.Filled.LocalOffer
     MoreItem.LANDMARKS -> Icons.Filled.Place
@@ -250,6 +253,7 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
                     null -> MoreList(readiness, state.items, onOpen = { more = it })
                     MoreItem.RESTAURANTS -> RestaurantsPane(onMessage = { say(it) })
                     MoreItem.TAXI -> TaxiPane(onMessage = { say(it) })
+                    MoreItem.COURIERS -> CouriersPane(onMessage = { say(it) })
                     MoreItem.CUSTOMERS -> CustomersPane(onMessage = { say(it) })
                     MoreItem.PROMO -> PromoPane(onMessage = { say(it) })
                     MoreItem.LANDMARKS -> LandmarksPane(onMessage = { say(it) })
