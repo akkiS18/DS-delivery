@@ -99,6 +99,12 @@ fun courierFailText(f: ApiResult.Failed): String = when (f.error) {
     "AMOUNT_CHANGED" -> "Summa özgarib qoldi. Ekranni yangilab qayta urining."
     "NO_POOL_CARD" -> "Avval Pul bölimida faol platforma kartasini qöşing."
     "FALLBACK_NOT_FOUND" -> "Taksi xarajati topilmadi."
+    "PRODUCTION_FORBIDDEN" -> "Sinov buyurtma faqat test (staging) serverida işlaydi."
+    "RESTAURANT_NOT_FOUND" -> "Faol restoran topilmadi."
+    "DELIVERY_NOT_FOUND" -> "Yetkaziş topilmadi."
+    "COURIER_NOT_FOUND" -> "Kuryer topilmadi."
+    "COURIER_INACTIVE" -> "Bu kuryer öçirilgan."
+    "CANNOT_REASSIGN" -> "Bu buyurtmada kuryerni almaştirib bölmaydi."
     else -> failText(f)
 }
 

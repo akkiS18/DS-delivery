@@ -623,7 +623,7 @@ data class CourierRowDto(
     @SerializedName("lastSeenAt") val lastSeenAt: String?,
     @SerializedName("createdAt") val createdAt: String,
 )
-data class CouriersResponse(@SerializedName("couriers") val couriers: List<CourierRowDto>)
+data class CouriersResponse(@SerializedName("couriers") val couriers: List<CourierRowDto>, val testOrdersEnabled: Boolean = false)
 data class CreateCourierRequest(
     @SerializedName("name") val name: String, @SerializedName("phone") val phone: String, @SerializedName("transport") val transport: String,
     @SerializedName("cashLimitSom") val cashLimitSom: Long? = null,
@@ -751,4 +751,55 @@ data class BulkPlatformCardsResponse(
     val switched: List<SwitchedRestaurantDto>,
     @SerializedName("alreadyOn") val alreadyOn: Int,
     @SerializedName("skipped") val skipped: List<SkippedRestaurantDto>,
+)
+
+// ---- DS Kuryer deliveries + staging test orders ----
+
+data class CourierDeliveryRestaurantDto(val id: String, val name: String)
+data class CourierDeliveryTargetDto(val addressText: String, val phone: String?)
+data class CourierDeliveryCourierDto(val id: String, val name: String, val phone: String)
+data class CourierDeliveryRowDto(
+    val id: String,
+    val orderId: String,
+    val orderCode: String,
+    val orderStatus: String,
+    val status: String,
+    val roundNo: Int,
+    val searchStartedAt: String,
+    val assignedAt: String?,
+    val pickedUpAt: String?,
+    val deliveredAt: String?,
+    val deliveryFeeSom: Long,
+    val dsShareSom: Long,
+    val suspiciousDelivery: Boolean,
+    val deliveredDistanceM: Int?,
+    val paymentMethod: String = "CARD",
+    val foodTotalSom: Long = 0,
+    val isTest: Boolean = false,
+    val restaurant: CourierDeliveryRestaurantDto,
+    val delivery: CourierDeliveryTargetDto,
+    val courier: CourierDeliveryCourierDto?,
+)
+data class CourierDeliveriesResponse(val deliveries: List<CourierDeliveryRowDto>, val testOrdersEnabled: Boolean = false)
+data class CourierAssignRequest(val courierId: String)
+data class CourierAssignResponse(val changed: Boolean, val deliveryId: String, val courierId: String, val courierName: String, val orderCode: String)
+data class CreateCourierTestOrderRequest(
+    val paymentMethod: String,
+    val restaurantId: String? = null,
+    val totalSom: Long? = null,
+    val deliveryFeeSom: Long? = null,
+    val courierId: String? = null,
+)
+data class CreateCourierTestOrderResponse(
+    val ok: Boolean,
+    val orderId: String,
+    val orderCode: String,
+    val deliveryId: String,
+    val deliveryStatus: String,
+    val paymentMethod: String,
+    val totalSom: Long,
+    val deliveryFeeSom: Long,
+    val dsShareSom: Long,
+    val restaurantName: String,
+    val offeredToName: String?,
 )

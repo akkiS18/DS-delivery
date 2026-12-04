@@ -64,7 +64,7 @@ import kotlinx.coroutines.launch
 
 /** The parts of Yana > Kuryerlar, as a row of chips (like the Pul tab). */
 private enum class CourierSection(val label: String) {
-    COURIERS("Kuryerlar"), MONEY("Pul"), ZONES("Zonalar"), PRICES("Narxlar"), POINTS("Nuqtalar"), SETTINGS("Sozlama")
+    COURIERS("Kuryerlar"), DELIVERIES("Buyurtmalar"), MONEY("Pul"), ZONES("Zonalar"), PRICES("Narxlar"), POINTS("Nuqtalar"), SETTINGS("Sozlama")
 }
 
 /** What the map editor is open for. */
@@ -167,7 +167,8 @@ fun CouriersPane(onMessage: (String) -> Unit) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val reload: () -> Unit = { scope.launch { loadMap() } }
             when (section) {
-                CourierSection.COURIERS -> CouriersSection(onMessage)
+                CourierSection.COURIERS -> CouriersSection(p, onMessage)
+                CourierSection.DELIVERIES -> CourierDeliveriesSection(p, onMessage)
                 CourierSection.MONEY -> CourierMoneySection(onMessage)
                 CourierSection.ZONES -> ZonesSection(b, mapOffline, reload, onOpen = { openEditor(it) }, onMessage = onMessage)
                 CourierSection.PRICES -> PricesSection(b, p, mapOffline, reload, onMessage)
@@ -193,15 +194,17 @@ private fun editorPayload(t: EditorTarget, board: ZoneBoardResponse, points: Lis
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CouriersSection(onMessage: (String) -> Unit) {
+private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
     var couriers by remember { mutableStateOf<List<CourierRowDto>?>(null) }
+    var testEnabled by remember { mutableStateOf(false) }
     var defaultLimit by remember { mutableStateOf<Long?>(null) }
     var offline by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var creatingTest by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<CourierRowDto?>(null) }
     var resetFor by remember { mutableStateOf<CourierRowDto?>(null) }
     var toggleFor by remember { mutableStateOf<CourierRowDto?>(null) }
@@ -213,7 +216,7 @@ private fun CouriersSection(onMessage: (String) -> Unit) {
         val c = app.repository.couriers()
         val s = app.repository.courierSettings()
         if (c is ApiResult.Unauthorized || s is ApiResult.Unauthorized) app.watcher.signOutLocally()
-        if (c is ApiResult.Ok) { couriers = c.data.couriers; offline = false } else offline = true
+        if (c is ApiResult.Ok) { couriers = c.data.couriers; testEnabled = c.data.testOrdersEnabled; offline = false } else offline = true
         if (s is ApiResult.Ok) defaultLimit = s.data.settings.defaultCashLimitSom
         loading = false
     }
@@ -227,7 +230,14 @@ private fun CouriersSection(onMessage: (String) -> Unit) {
     PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (offline) item { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
-            item { PrimaryButton("Yangi kuryer", onClick = { adding = true }, enabled = !saving, icon = Icons.Filled.PersonAdd) }
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryButton("Yangi kuryer", onClick = { adding = true }, enabled = !saving, icon = Icons.Filled.PersonAdd)
+                    if (testEnabled) {
+                        SecondaryButton("Sinov buyurtma", { creatingTest = true }, enabled = !saving)
+                    }
+                }
+            }
             val cs = couriers
             if (cs == null) item { ListPlaceholder(offline) { scope.launch { load() } } }
             else if (cs.isEmpty()) item { EmptyState("Hali kuryer yöq", hint = "«Yangi kuryer» bilan qöşing: DS Kuryer ilovasiga kiriş uçun parol beriladi.") }
@@ -263,6 +273,29 @@ private fun CouriersSection(onMessage: (String) -> Unit) {
                 saving = false
                 if (res != null) { adding = false; secret = res }
                 load()
+            }
+        },
+    )
+
+    if (creatingTest) CreateTestOrderDialog(
+        restaurants = restaurants ?: emptyList(),
+        couriers = couriers ?: emptyList(),
+        busy = saving,
+        onDismiss = { creatingTest = false },
+        onCreate = { method, restId, totalSom, feeSom, courierId ->
+            saving = true
+            scope.launch {
+                val res = unwrapCourier(
+                    app.repository.createCourierTestOrder(method, restId, totalSom, feeSom, courierId),
+                    onMessage,
+                )
+                saving = false
+                if (res != null) {
+                    creatingTest = false
+                    val target = res.offeredToName?.let { " → $it" } ?: " (kuryer qidirilmoqda)"
+                    onMessage("Sinov buyurtma #${res.orderCode} yaratildi$target")
+                    load()
+                }
             }
         },
     )

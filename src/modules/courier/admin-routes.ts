@@ -15,6 +15,7 @@ import {
   switchAllRestaurantsToPlatformCards,
 } from './ledger.js';
 import { loadCourierSettings, setCourierSettings } from './settings.js';
+import { courierTestOrdersEnabled, createCourierTestOrder } from './test-order.js';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const idParams = z.object({ id }).strict();
@@ -36,6 +37,14 @@ const assignSchema = z.object({ courierId: id }).strict();
 const handoverSchema = z.object({ amountSom: z.number().int().min(1).max(100_000_000), note: z.string().max(300).optional() }).strict();
 const payoutSchema = z.object({ expectedSom: z.number().int().min(1).max(100_000_000), note: z.string().max(300).optional() }).strict();
 const settleFallbackSchema = z.object({ actualTaxiSom: z.number().int().min(0).max(1_000_000), note: z.string().max(300).optional() }).strict();
+const testOrderSchema = z.object({
+  paymentMethod: z.enum(['CARD', 'CASH']).default('CARD'),
+  restaurantId: id.nullable().optional(),
+  totalSom: z.number().int().min(1000).max(5_000_000).optional(),
+  deliveryFeeSom: z.number().int().min(1000).max(200_000).nullable().optional(),
+  addressText: z.string().max(200).nullable().optional(),
+  courierId: id.nullable().optional(),
+}).strict();
 
 /** Service error codes -> HTTP answers the admin app shows. Anything else is a real failure (500). */
 const KNOWN: Record<string, [number, string]> = {
@@ -51,6 +60,7 @@ const KNOWN: Record<string, [number, string]> = {
   TOLOV_YOQ: [409, 'NOTHING_DUE'], SUMMA_OZGARDI: [409, 'AMOUNT_CHANGED'],
   ADMIN_IZOH_NOTOGRI: [400, 'NOTE_INVALID'], PLATFORMA_KARTASI_YOQ: [409, 'NO_POOL_CARD'],
   TAKSI_XARAJAT_TOPILMADI: [404, 'FALLBACK_NOT_FOUND'],
+  PRODDA_MUMKIN_EMAS: [403, 'PRODUCTION_FORBIDDEN'], RESTORAN_TOPILMADI: [404, 'RESTAURANT_NOT_FOUND'],
 };
 function known(reply: FastifyReply, e: unknown): FastifyReply | null {
   const m = e instanceof Error ? e.message : '';
@@ -80,7 +90,7 @@ export async function adminCourierRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/couriers', async request => {
     const s = await requireAdminSession(request);
-    return { couriers: await listCouriers(s.telegramUserId) };
+    return { couriers: await listCouriers(s.telegramUserId), testOrdersEnabled: courierTestOrdersEnabled() };
   });
 
   app.post('/couriers', async (request, reply) => {
@@ -185,7 +195,21 @@ export async function adminCourierRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/courier-deliveries', async request => {
     const s = await requireAdminSession(request);
-    return { deliveries: await listAdminCourierDeliveries(s.telegramUserId) };
+    return { deliveries: await listAdminCourierDeliveries(s.telegramUserId), testOrdersEnabled: courierTestOrdersEnabled() };
+  });
+
+  app.post('/courier-test-orders', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const body = testOrderSchema.parse(request.body ?? {});
+    return guarded(reply, async () => {
+      const r = await createCourierTestOrder({ adminId: s.telegramUserId, ...body });
+      await notifyAdmins(
+        `🧪 SINOV kuryer buyurtmasi #${r.orderCode} (${r.restaurantName}, ${r.paymentMethod === 'CASH' ? 'naqd' : 'karta'})` +
+          (r.offeredToName ? ` → ${r.offeredToName}` : '') +
+          ' — DS Admin ilovasi.',
+      );
+      return reply.code(201).send(r);
+    });
   });
 
   app.post('/courier-deliveries/:id/assign', async (request, reply) => {

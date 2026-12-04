@@ -124,6 +124,9 @@ interface AdminApi {
     @POST("api/v1/admin/courier-money/{id}/payout") suspend fun courierPayout(@Path("id") id: String, @Body body: CourierPayoutRequest): Response<CourierPayoutResponse>
     @POST("api/v1/admin/courier-taxi-fallbacks/{id}/settle") suspend fun settleTaxiFallback(@Path("id") id: String, @Body body: CourierTaxiFallbackSettleRequest): Response<CourierTaxiFallbackSettleResponse>
     @POST("api/v1/admin/courier-settings/platform-cards") suspend fun switchPlatformCards(@Body body: RequestBody): Response<BulkPlatformCardsResponse>
+    @GET("api/v1/admin/courier-deliveries") suspend fun courierDeliveries(): Response<CourierDeliveriesResponse>
+    @POST("api/v1/admin/courier-deliveries/{id}/assign") suspend fun assignCourierDelivery(@Path("id") id: String, @Body body: CourierAssignRequest): Response<CourierAssignResponse>
+    @POST("api/v1/admin/courier-test-orders") suspend fun createCourierTestOrder(@Body body: CreateCourierTestOrderRequest): Response<CreateCourierTestOrderResponse>
 }
 
 sealed interface ApiResult<out T> {
@@ -351,4 +354,16 @@ class Repository(private val session: SessionStore) {
         call { api.settleTaxiFallback(id, CourierTaxiFallbackSettleRequest(actualTaxiSom, note?.trim()?.ifEmpty { null })) }
     suspend fun switchAllRestaurantsToPlatformCards(): ApiResult<BulkPlatformCardsResponse> =
         call { api.switchPlatformCards(json(emptyMap<String, Any>())) }
+    suspend fun courierDeliveries(): ApiResult<CourierDeliveriesResponse> = call { api.courierDeliveries() }
+    suspend fun assignCourierDelivery(deliveryId: String, courierId: String): ApiResult<CourierAssignResponse> =
+        call { api.assignCourierDelivery(deliveryId, CourierAssignRequest(courierId)) }
+    suspend fun createCourierTestOrder(
+        paymentMethod: String,
+        restaurantId: String?,
+        totalSom: Long?,
+        deliveryFeeSom: Long?,
+        courierId: String?,
+    ): ApiResult<CreateCourierTestOrderResponse> = call {
+        api.createCourierTestOrder(CreateCourierTestOrderRequest(paymentMethod, restaurantId, totalSom, deliveryFeeSom, courierId))
+    }
 }

@@ -308,6 +308,9 @@ export interface AdminCourierDeliveryRow {
   dsShareSom: number;
   suspiciousDelivery: boolean;
   deliveredDistanceM: number | null;
+  paymentMethod: 'CARD' | 'CASH';
+  foodTotalSom: number;
+  isTest: boolean;
   restaurant: { id: string; name: string };
   delivery: { addressText: string; phone: string | null };
   courier: { id: string; name: string; phone: string } | null;
@@ -331,9 +334,12 @@ export async function listAdminCourierDeliveries(adminId: string, now = new Date
         select: {
           code: true,
           status: true,
+          totalSom: true,
+          paymentIsTest: true,
           addressText: true,
           phoneSnapshot: true,
           restaurant: { select: { id: true, name: true } },
+          payment: { select: { method: true } },
         },
       },
     },
@@ -353,6 +359,9 @@ export async function listAdminCourierDeliveries(adminId: string, now = new Date
     dsShareSom: d.dsShareSom,
     suspiciousDelivery: d.suspiciousDelivery,
     deliveredDistanceM: d.deliveredDistanceM,
+    paymentMethod: d.foodCashSom > 0 || d.feeCashSom > 0 || d.order.payment?.method === 'CASH' ? 'CASH' : 'CARD',
+    foodTotalSom: d.order.totalSom,
+    isTest: d.order.paymentIsTest,
     restaurant: d.order.restaurant,
     delivery: { addressText: d.order.addressText, phone: d.order.phoneSnapshot },
     courier: d.courier,

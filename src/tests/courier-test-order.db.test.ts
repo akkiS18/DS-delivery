@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import test, { after, before } from 'node:test';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { buildApp } from '../app.js';
+import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
+import { hashToken } from '../modules/admin-auth/service.js';
+import { setAdminMessenger } from '../modules/admin-auth/messenger.js';
+import { createCourier, listAdminCourierDeliveries } from '../modules/courier/admin.js';
+import { acceptCourierOffer, completeCourierDelivery, markCourierPickedUp, setCourierDuty } from '../modules/courier/runtime.js';
+import { createCourierTestOrder } from '../modules/courier/test-order.js';
+
+const ADMIN = String(randomInt(500000000001, 600000000000));
+const savedAdmin = process.env.SUPPORT_ADMIN_1_TELEGRAM_ID;
+const savedAdminApp = process.env.ADMIN_APP_ENABLED;
+const savedNodeEnv = process.env.NODE_ENV;
+const savedPayMode = process.env.BOT_PAYMENT_MODE;
+process.env.SUPPORT_ADMIN_1_TELEGRAM_ID = ADMIN;
+process.env.NODE_ENV = 'staging';
+process.env.BOT_PAYMENT_MODE = 'MOCK';
+
+const db = new PrismaClient();
+const nonce = randomUUID().slice(0, 8);
+const phone = () => `+99893${String(randomInt(0, 10_000_000)).padStart(7, '0')}`;
+const adminToken = randomBytes(32).toString('base64url');
+
+const courierIds: string[] = [];
+const orderIds: string[] = [];
+const customerIds: string[] = [];
+const restaurantIds: string[] = [];
+
+before(async () => {
+  await db.$connect();
+  const [{ name }] = await db.$queryRaw<{ name: string }[]>`select current_database() as name`;
+  assert.match(name, /test/i, `refusing to run against database "${name}"`);
+  await db.adminSession.create({ data: { tokenHash: hashToken(adminToken), telegramUserId: ADMIN, expiresAt: new Date(Date.now() + 3_600_000) } });
+  setAdminMessenger(async () => undefined);
+});
+
+after(async () => {
+  setAdminMessenger(null);
+  if (savedAdmin === undefined) delete process.env.SUPPORT_ADMIN_1_TELEGRAM_ID; else process.env.SUPPORT_ADMIN_1_TELEGRAM_ID = savedAdmin;
+  if (savedAdminApp === undefined) delete process.env.ADMIN_APP_ENABLED; else process.env.ADMIN_APP_ENABLED = savedAdminApp;
+  if (savedNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = savedNodeEnv;
+  if (savedPayMode === undefined) delete process.env.BOT_PAYMENT_MODE; else process.env.BOT_PAYMENT_MODE = savedPayMode;
+
+  await db.adminSession.deleteMany({ where: { telegramUserId: ADMIN } });
+  if (orderIds.length || courierIds.length) {
+    await db.$transaction(async tx => {
+      await tx.$executeRaw`SET LOCAL ds.ledger_cleanup = 'on'`;
+      await tx.courierLedgerEntry.deleteMany({
+        where: {
+          OR: [
+            ...(courierIds.length ? [{ courierId: { in: courierIds } }] : []),
+            ...(orderIds.length ? [{ orderId: { in: orderIds } }] : []),
+          ],
+        },
+      });
+    });
+  }
+  if (orderIds.length) {
+    const deliveries = await db.courierDelivery.findMany({ where: { orderId: { in: orderIds } }, select: { id: true } });
+    const dIds = deliveries.map(d => d.id);
+    if (dIds.length) await db.courierOffer.deleteMany({ where: { deliveryId: { in: dIds } } });
+    await db.courierDelivery.deleteMany({ where: { orderId: { in: orderIds } } });
+    await db.orderEvent.deleteMany({ where: { orderId: { in: orderIds } } });
+    await db.payment.deleteMany({ where: { orderId: { in: orderIds } } });
+    await db.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
+    await db.order.deleteMany({ where: { id: { in: orderIds } } });
+  }
+  if (customerIds.length) await db.customer.deleteMany({ where: { id: { in: customerIds } } });
+  if (courierIds.length) {
+    await db.courierSession.deleteMany({ where: { courierId: { in: courierIds } } });
+    await db.courier.deleteMany({ where: { id: { in: courierIds } } });
+  }
+  if (restaurantIds.length) await db.restaurant.deleteMany({ where: { id: { in: restaurantIds } } });
+  await db.$disconnect();
+});
+
+test('staging courier test-order generator blocks production/REAL and runs end-to-end on CARD + CASH', async () => {
+  await assert.rejects(
+    createCourierTestOrder({ adminId: ADMIN, paymentMethod: 'CARD', env: { NODE_ENV: 'production', BOT_PAYMENT_MODE: 'REAL' } }),
+    /PRODDA_MUMKIN_EMAS/,
+  );
+  await assert.rejects(
+    createCourierTestOrder({ adminId: ADMIN, paymentMethod: 'CARD', env: { NODE_ENV: 'staging', BOT_PAYMENT_MODE: 'REAL' } }),
+    /PRODDA_MUMKIN_EMAS/,
+  );
+
+  const r = await db.restaurant.create({
+    data: {
+      slug: `test-rest-${nonce}`,
+      name: `Test Oshxona ${nonce}`,
+      isActive: true,
+      pickupLat: 40.0304,
+      pickupLng: 65.6672,
+    },
+  });
+  restaurantIds.push(r.id);
+
+  const c = await createCourier({ adminId: ADMIN, name: `Sinov Kuryer ${nonce}`, phone: phone(), transport: 'MOTO' });
+  courierIds.push(c.id);
+  const now = new Date();
+  await setCourierDuty({ courierId: c.id, online: true, lat: 40.0305, lng: 65.6673, now });
+
+  process.env.ADMIN_APP_ENABLED = 'true';
+  const app = buildApp(new PaymentEngineV3(db, defaultOptions, () => {}));
+  await app.ready();
+
+  try {
+    // 1. CARD test order via HTTP route: offered automatically to online courier, completed through courier runtime
+    const resCard = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/courier-test-orders',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { paymentMethod: 'CARD', restaurantId: r.id, totalSom: 50_000, deliveryFeeSom: 12_000 },
+    });
+    assert.equal(resCard.statusCode, 201, resCard.body);
+    const cardBody = resCard.json();
+    orderIds.push(cardBody.orderId);
+    assert.equal(cardBody.deliveryStatus, 'OFFERED');
+    assert.equal(cardBody.offeredToName, c.name);
+    assert.equal(cardBody.deliveryFeeSom, 12_000);
+
+    const ord = await db.order.findUniqueOrThrow({ where: { id: cardBody.orderId }, select: { customerId: true } });
+    customerIds.push(ord.customerId);
+
+    const offer = await db.courierOffer.findFirstOrThrow({
+      where: { deliveryId: cardBody.deliveryId, courierId: c.id, status: 'PENDING' },
+    });
+    await acceptCourierOffer({ courierId: c.id, offerId: offer.id, now });
+    await markCourierPickedUp({ courierId: c.id, deliveryId: cardBody.deliveryId, lat: 40.0304, lng: 65.6672, now });
+    const done = await completeCourierDelivery({ courierId: c.id, deliveryId: cardBody.deliveryId, lat: 40.0332, lng: 65.67, now });
+    assert.equal(done.changed, true);
+
+    const rowsAfterCard = await listAdminCourierDeliveries(ADMIN, now);
+    const cardRow = rowsAfterCard.find(row => row.id === cardBody.deliveryId);
+    assert.ok(cardRow);
+    assert.equal(cardRow.paymentMethod, 'CARD');
+    assert.equal(cardRow.foodTotalSom, 50_000);
+    assert.equal(cardRow.isTest, true);
+    assert.equal(cardRow.status, 'DELIVERED');
+
+    // 2. CASH test order with explicit courier assignment -> immediately ASSIGNED
+    const resCash = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/courier-test-orders',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { paymentMethod: 'CASH', restaurantId: r.id, totalSom: 35_000, deliveryFeeSom: 8_000, courierId: c.id },
+    });
+    assert.equal(resCash.statusCode, 201, resCash.body);
+    const cashBody = resCash.json();
+    orderIds.push(cashBody.orderId);
+    assert.equal(cashBody.deliveryStatus, 'ASSIGNED');
+    assert.equal(cashBody.offeredToName, c.name);
+
+    const resList = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/courier-deliveries',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(resList.statusCode, 200);
+    const listJson = resList.json();
+    assert.equal(listJson.testOrdersEnabled, true);
+    const cashRow = listJson.deliveries.find((d: { id: string }) => d.id === cashBody.deliveryId);
+    assert.ok(cashRow);
+    assert.equal(cashRow.paymentMethod, 'CASH');
+    assert.equal(cashRow.foodTotalSom, 35_000);
+  } finally {
+    await app.close();
+  }
+});
