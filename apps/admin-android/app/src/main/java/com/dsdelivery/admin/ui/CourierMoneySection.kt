@@ -108,7 +108,7 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
                     AdminCard {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(row.name, style = MaterialTheme.typography.titleMedium)
-                            if (b.cashBlocked) StatusChip("Naqd limiti töldi", Tone.BAD)
+                            if (b.cashBlocked) StatusChip("Naqd limiti töldi", Tone.URGENT)
                         }
                         MoneyLine("Bugun topgani", b.earnedTodaySom)
                         MoneyLine("Qölidagi jami naqd", b.cashHeldTotalSom)

@@ -4,8 +4,8 @@ prompt and lives only in this process's environment while Gradle runs.
 
   powershell -ExecutionPolicy Bypass -File scripts\build-release-apks.ps1 -ApiUrl https://api.example.uz -VersionCode 1 -VersionName 1.0.0
 
-Output: <OutDir>\ds-customer-release-<versionName>.apk, ds-restaurant-release-<versionName>.apk, ds-taxi-release-<versionName>.apk and
-ds-admin-release-<versionName>.apk with SHA-256 files. Add -CustomerAab to build ONLY the customer app as a Google Play bundle (.aab, signed with the upload key; the other apps are skipped). Add -OnlyAdmin to build just the DS Admin app, or -OnlyRestaurant for just the restaurant app (neither needs Node / the customer web build), or -OnlyCustomer for just the customer APK, or -TestInstall for a customer APK with its own id (com.dsdelivery.customer.test, name "DS Test") that installs NEXT TO the Play app.
+Output: <OutDir>\ds-customer-release-<versionName>.apk, ds-restaurant-release-<versionName>.apk, ds-taxi-release-<versionName>.apk,
+ds-admin-release-<versionName>.apk and ds-courier-release-<versionName>.apk with SHA-256 files. Add -CustomerAab to build ONLY the customer app as a Google Play bundle (.aab, signed with the upload key; the other apps are skipped). Add -OnlyAdmin to build just the DS Admin app, -OnlyCourier for just the DS Courier app, -OnlyRestaurant for just the restaurant app (none of those three need Node / the customer web build), or -OnlyCustomer for just the customer APK, or -TestInstall for a customer APK with its own id (com.dsdelivery.customer.test, name "DS Test") that installs NEXT TO the Play app.
 Needs Node (customer web build), the Android SDK and a JDK (Android Studio's is found automatically). The keystore comes from
 scripts\create-release-keystore.ps1. It does not install anything on a phone and never uses the debug key.
 #>
@@ -17,6 +17,7 @@ param(
   [string]$Alias = 'ds-release',
   [string]$OutDir = (Join-Path $env:USERPROFILE 'Documents\DS-backups\apk'),
   [switch]$OnlyAdmin,
+  [switch]$OnlyCourier,
   [switch]$CustomerAab,
   [switch]$OnlyRestaurant,
   [switch]$OnlyCustomer,
@@ -64,7 +65,7 @@ try {
     return
   }
 
-  if (-not $OnlyAdmin -and -not $OnlyRestaurant) {
+  if (-not $OnlyAdmin -and -not $OnlyRestaurant -and -not $OnlyCourier) {
     Write-Host '== customer: web build (release mode) + Capacitor sync'
     Push-Location (Join-Path $root 'apps\customer-miniapp')
     try { npm run android:sync:release; if ($LASTEXITCODE -ne 0) { throw 'customer web build failed' } } finally { Pop-Location }
@@ -73,31 +74,39 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'customer APK build failed' }
   }
 
-  if (-not $OnlyAdmin -and -not $OnlyCustomer) {
+  if (-not $OnlyAdmin -and -not $OnlyCustomer -and -not $OnlyCourier) {
     Write-Host '== restaurant: signed release APK'
     & $gradle -p (Join-Path $root 'apps\restaurant-android') :app:assembleRelease "-PdsApiBaseUrl=$ApiUrl/" "-PdsVersionCode=$VersionCode" "-PdsVersionName=$VersionName" --console=plain -q
     if ($LASTEXITCODE -ne 0) { throw 'restaurant APK build failed' }
   }
 
-  if (-not $OnlyAdmin -and -not $OnlyRestaurant -and -not $OnlyCustomer) {
+  if (-not $OnlyAdmin -and -not $OnlyRestaurant -and -not $OnlyCustomer -and -not $OnlyCourier) {
     Write-Host '== taxi operator: signed release APK'
     & $gradle -p (Join-Path $root 'apps\taxi-android') :app:assembleRelease "-PdsApiBaseUrl=$ApiUrl/" "-PdsVersionCode=$VersionCode" "-PdsVersionName=$VersionName" --console=plain -q
     if ($LASTEXITCODE -ne 0) { throw 'taxi APK build failed' }
   }
 
-  if (-not $OnlyRestaurant -and -not $OnlyCustomer) {
+  if (-not $OnlyRestaurant -and -not $OnlyCustomer -and -not $OnlyCourier) {
     Write-Host '== admin: signed release APK'
     & $gradle -p (Join-Path $root 'apps\admin-android') :app:assembleRelease "-PdsApiBaseUrl=$ApiUrl/" "-PdsVersionCode=$VersionCode" "-PdsVersionName=$VersionName" --console=plain -q
     if ($LASTEXITCODE -ne 0) { throw 'admin APK build failed' }
+  }
+
+  if (-not $OnlyAdmin -and -not $OnlyRestaurant -and -not $OnlyCustomer) {
+    Write-Host '== courier: signed release APK'
+    & $gradle -p (Join-Path $root 'apps\courier-android') :app:assembleRelease "-PdsApiBaseUrl=$ApiUrl/" "-PdsVersionCode=$VersionCode" "-PdsVersionName=$VersionName" --console=plain -q
+    if ($LASTEXITCODE -ne 0) { throw 'courier APK build failed' }
   }
 
   $pairs = @(
     @{ From = Join-Path $root 'apps\customer-miniapp\android\app\build\outputs\apk\release\app-release.apk'; To = "ds-customer-$kind-$VersionName.apk" },
     @{ From = Join-Path $root 'apps\restaurant-android\app\build\outputs\apk\release\app-release.apk'; To = "ds-restaurant-release-$VersionName.apk" },
     @{ From = Join-Path $root 'apps\taxi-android\app\build\outputs\apk\release\app-release.apk'; To = "ds-taxi-release-$VersionName.apk" },
-    @{ From = Join-Path $root 'apps\admin-android\app\build\outputs\apk\release\app-release.apk'; To = "ds-admin-release-$VersionName.apk" }
+    @{ From = Join-Path $root 'apps\admin-android\app\build\outputs\apk\release\app-release.apk'; To = "ds-admin-release-$VersionName.apk" },
+    @{ From = Join-Path $root 'apps\courier-android\app\build\outputs\apk\release\app-release.apk'; To = "ds-courier-release-$VersionName.apk" }
   )
   if ($OnlyAdmin) { $pairs = @($pairs | Where-Object { $_.To -like 'ds-admin-*' }) }
+  if ($OnlyCourier) { $pairs = @($pairs | Where-Object { $_.To -like 'ds-courier-*' }) }
   if ($OnlyRestaurant) { $pairs = @($pairs | Where-Object { $_.To -like 'ds-restaurant-*' }) }
   if ($OnlyCustomer) { $pairs = @($pairs | Where-Object { $_.To -like 'ds-customer-*' }) }
   foreach ($p in $pairs) {

@@ -52,6 +52,12 @@ apps/admin-android/.idea/
 apps/admin-android/**/build/
 apps/admin-android/local.properties
 
+# DS Courier Android (Kotlin) build output and machine-local files
+apps/courier-android/.gradle/
+apps/courier-android/.idea/
+apps/courier-android/**/build/
+apps/courier-android/local.properties
+
 # Rendered print files (rebuild with docs/print/ds-reklama/build.py)
 docs/print/ds-reklama/out/
 
