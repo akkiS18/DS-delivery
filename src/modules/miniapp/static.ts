@@ -14,7 +14,7 @@ const TYPES: Record<string, string> = {
 /** Telegram clients render the Mini App in a webview / iframe, so framing is allowed for Telegram origins only. */
 export const MINIAPP_CSP = [
   "default-src 'self'", "script-src 'self' https://telegram.org", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https:",
-  "font-src 'self' data:", "connect-src 'self'", "base-uri 'none'", "form-action 'none'",
+  "font-src 'self' data:", "connect-src 'self' https://server.arcgisonline.com", "base-uri 'none'", "form-action 'none'",
   "worker-src 'self' blob:", "child-src 'self' blob:", // the map library runs its tile decoder in a worker built from a blob
   'frame-ancestors https://web.telegram.org https://webk.telegram.org https://webz.telegram.org https://*.telegram.org',
 ].join('; ');
