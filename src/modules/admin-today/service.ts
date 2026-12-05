@@ -1,6 +1,7 @@
 import { db } from '../../lib/db.js';
 import { commissionStatements } from '../commission/settlement.js';
 import { listUnhandledReviews } from '../payment/review.js';
+import { todayOrders, type TodayOrderView } from './orders.js';
 
 /**
  * DS Admin home screen: today's numbers. READ-ONLY (no money, no state is changed) and derived from the database on every call.
@@ -27,18 +28,21 @@ export interface TodaySummary {
   commissionDue: { restaurants: number; amountSom: number };
   openTickets: number;
   moneyReviews: number;
+  /** Today's real orders, newest first (at most ORDER_LIST_LIMIT): customer, channel, items, delivery and steps. */
+  list: TodayOrderView[];
   generatedAt: string;
 }
 
 export async function todaySummary(now = new Date()): Promise<TodaySummary> {
   const real = { createdViaBot: true, paymentIsTest: false, createdAt: { gte: tashkentDayStart(now) } } as const;
-  const [byStatus, revenue, cash, statements, openTickets, reviews] = await Promise.all([
+  const [byStatus, revenue, cash, statements, openTickets, reviews, list] = await Promise.all([
     db.order.groupBy({ by: ['status'], where: real, _count: { _all: true } }),
     db.order.aggregate({ where: { ...real, status: { in: [...PAID] } }, _sum: { totalSom: true } }),
     db.order.aggregate({ where: { ...real, status: { in: [...PAID] }, payment: { is: { method: 'CASH' } } }, _sum: { totalSom: true } }),
     commissionStatements(now),
     db.supportTicket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
     listUnhandledReviews(1000),
+    todayOrders(tashkentDayStart(now)),
   ]);
   const count = (set: readonly string[]) => byStatus.filter(r => set.includes(r.status)).reduce((n, r) => n + r._count._all, 0);
   const total = byStatus.reduce((n, r) => n + r._count._all, 0);
@@ -53,6 +57,7 @@ export async function todaySummary(now = new Date()): Promise<TodaySummary> {
     commissionDue: { restaurants: owing.length, amountSom: owing.reduce((n, s) => n + s.due.amountSom, 0) },
     openTickets,
     moneyReviews: reviews.length,
+    list,
     generatedAt: now.toISOString(),
   };
 }
