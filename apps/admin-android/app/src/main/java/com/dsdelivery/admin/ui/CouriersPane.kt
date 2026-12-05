@@ -205,7 +205,6 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
     val scope = rememberCoroutineScope()
     var couriers by remember { mutableStateOf<List<CourierRowDto>?>(null) }
     var testEnabled by remember { mutableStateOf(false) }
-    var defaultLimit by remember { mutableStateOf<Long?>(null) }
     var offline by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -221,10 +220,8 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
         if (loading) return
         loading = true
         val c = app.repository.couriers()
-        val s = app.repository.courierSettings()
-        if (c is ApiResult.Unauthorized || s is ApiResult.Unauthorized) app.watcher.signOutLocally()
+        if (c is ApiResult.Unauthorized) app.watcher.signOutLocally()
         if (c is ApiResult.Ok) { couriers = c.data.couriers; testEnabled = c.data.testOrdersEnabled; offline = false } else offline = true
-        if (s is ApiResult.Ok) defaultLimit = s.data.settings.defaultCashLimitSom
         loading = false
     }
     LaunchedEffect(Unit) {
@@ -288,10 +285,6 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                     if (vehicleSummary.isNotBlank() && c.transport != "FOOT") {
                         Text(vehicleSummary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     }
-                    Text(
-                        "Naqd limiti: ${somText(c.effectiveCashLimitSom)}" + if (c.cashLimitSom == null) " (standart)" else "",
-                        style = MaterialTheme.typography.bodyMedium.merge(AmountStyle), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SecondaryButton("Tahrirlaş", { editing = c }, Modifier, enabled = !saving)
                         SecondaryButton(if (c.driverPhotoUrl != null) "Haydovçi rasmi ✓" else "Haydovçi rasmi", {
@@ -313,11 +306,11 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
     }
 
     if (adding) CourierDialog(
-        initial = null, defaultLimit = defaultLimit, busy = saving, onDismiss = { adding = false },
-        onSave = { name, phone, transport, limit, model, color, plate ->
+        initial = null, busy = saving, onDismiss = { adding = false },
+        onSave = { name, phone, transport, model, color, plate ->
             saving = true
             scope.launch {
-                val res = unwrapCourier(app.repository.createCourier(name, phone, transport, limit, model, color, plate), onMessage)
+                val res = unwrapCourier(app.repository.createCourier(name, phone, transport, null, model, color, plate), onMessage)
                 saving = false
                 if (res != null) { adding = false; secret = res }
                 load()
@@ -350,18 +343,17 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
 
     editing?.let { c ->
         CourierDialog(
-            initial = c, defaultLimit = defaultLimit, busy = saving, onDismiss = { editing = null },
-            onSave = { name, _, transport, limit, model, color, plate ->
+            initial = c, busy = saving, onDismiss = { editing = null },
+            onSave = { name, _, transport, model, color, plate ->
                 val newName = name.takeIf { it != c.name }
                 val newTransport = transport.takeIf { it != c.transport }
-                val limitChanged = limit != c.cashLimitSom
                 val cleanM = model?.takeIf { it.isNotBlank() }
                 val cleanC = color?.takeIf { it.isNotBlank() }
                 val cleanP = plate?.takeIf { it.isNotBlank() }?.uppercase()
                 val modelChanged = cleanM != c.vehicleModel
                 val colorChanged = cleanC != c.vehicleColor
                 val plateChanged = cleanP != c.vehiclePlate
-                if (newName == null && newTransport == null && !limitChanged && !modelChanged && !colorChanged && !plateChanged) {
+                if (newName == null && newTransport == null && !modelChanged && !colorChanged && !plateChanged) {
                     editing = null; onMessage("Özgariş yöq."); return@CourierDialog
                 }
                 saving = true
@@ -369,7 +361,6 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                     val res = unwrapCourier(
                         app.repository.updateCourier(
                             c.id, name = newName, transport = newTransport,
-                            cashLimitSom = if (limitChanged) limit else null, clearCashLimit = limitChanged && limit == null,
                             vehicleModel = if (modelChanged) cleanM else null, clearVehicleModel = modelChanged && cleanM == null,
                             vehicleColor = if (colorChanged) cleanC else null, clearVehicleColor = colorChanged && cleanC == null,
                             vehiclePlate = if (plateChanged) cleanP else null, clearVehiclePlate = plateChanged && cleanP == null,
@@ -425,17 +416,16 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
     secret?.let { CourierSecretDialog(it, onDone = { secret = null }) }
 }
 
-/** Add (initial = null) or edit a courier. The phone is the login and is set once; an empty limit = the default from Sozlama. */
+/** Add (initial = null) or edit a courier. The phone is the login and is set once. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun CourierDialog(
-    initial: CourierRowDto?, defaultLimit: Long?, busy: Boolean, onDismiss: () -> Unit,
-    onSave: (name: String, phone: String, transport: String, limit: Long?, model: String?, color: String?, plate: String?) -> Unit,
+    initial: CourierRowDto?, busy: Boolean, onDismiss: () -> Unit,
+    onSave: (name: String, phone: String, transport: String, model: String?, color: String?, plate: String?) -> Unit,
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var phone by remember { mutableStateOf(initial?.phone?.let { phoneText(it) } ?: "+998 ") }
     var transport by remember { mutableStateOf(initial?.transport) }
-    var limitText by remember { mutableStateOf(initial?.cashLimitSom?.toString() ?: "") }
     var vehicleModel by remember { mutableStateOf(initial?.vehicleModel ?: "") }
     var vehicleColor by remember { mutableStateOf(initial?.vehicleColor ?: "") }
     var vehiclePlate by remember { mutableStateOf(initial?.vehiclePlate ?: "") }
@@ -443,9 +433,7 @@ private fun CourierDialog(
     val nameError = if (name.isNotBlank() && cleanName.length !in 2..80) "Ism 2–80 belgi bölsin." else null
     val normalized = normalizeUzPhone(phone)
     val phoneError = if (initial == null && phone.count { it.isDigit() } > 3 && normalized == null) "+998 va 9 raqam: +998 90 123 45 67" else null
-    val limit = parseSom(limitText)
-    val limitError = if (limit != null && (limit < 0 || limit > CASH_LIMIT_MAX_SOM)) "0 dan ${somText(CASH_LIMIT_MAX_SOM)} gaça" else null
-    val ready = cleanName.length in 2..80 && transport != null && limitError == null && (initial != null || normalized != null)
+    val ready = cleanName.length in 2..80 && transport != null && (initial != null || normalized != null)
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -480,10 +468,6 @@ private fun CourierDialog(
                         )
                     }
                 }
-                FormField(
-                    limitText, { if (it.length <= 12) limitText = it }, "Naqd limiti, söm", keyboardType = KeyboardType.Number, error = limitError,
-                    hint = "Bös qoldirilsa: standart" + (defaultLimit?.let { " (${somText(it)})" } ?: "") + ". Kuryer qölidagi naqd pul şundan oşmaydi.",
-                )
                 if (initial == null) {
                     Text(
                         "DS Kuryer ilovasiga kiriş uçun parol keyingi oynada BIR MARTA körsatiladi. Haydovçi va transport rasmini saqlagandan keyin kartadan yuklaysiz.",
@@ -498,7 +482,7 @@ private fun CourierDialog(
                 val m = if (t == "FOOT") null else vehicleModel.trim().ifBlank { null }
                 val c = if (t == "FOOT") null else vehicleColor.trim().ifBlank { null }
                 val p = if (t == "CAR" || t == "MOTO") vehiclePlate.trim().ifBlank { null }?.uppercase() else null
-                onSave(cleanName, normalized ?: initial?.phone ?: "", t, limit, m, c, p)
+                onSave(cleanName, normalized ?: initial?.phone ?: "", t, m, c, p)
             }) {
                 Text(if (initial == null) "Qöşiş" else "Saqlaş")
             }

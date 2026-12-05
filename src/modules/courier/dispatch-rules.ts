@@ -53,7 +53,6 @@ export function pickNearestCandidate(input: {
     if (c.hasPendingOffer) continue;
     if (input.triedInRound.has(c.id)) continue;
     if (!canTakeAnotherDelivery(c.activeDeliveries, input.restaurantId)) continue;
-    if (input.isCashOrder && c.cashBlocked) continue;
 
     const distanceM =
       input.restaurantPoint && c.lastLat !== null && c.lastLng !== null

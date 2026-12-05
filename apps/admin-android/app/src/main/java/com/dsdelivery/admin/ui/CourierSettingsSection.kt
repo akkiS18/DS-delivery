@@ -126,7 +126,6 @@ internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
                     )
                 }
             }
-            item { CashLimitCard(s, saving) { save(CourierSettingsPatch(defaultCashLimitSom = it), "Standart naqd limiti saqlandi: ${somText(it)}.") } }
             item {
                 AdminCard {
                     Text("Platforma kartasi rejimi", style = MaterialTheme.typography.titleMedium)
@@ -194,20 +193,5 @@ private fun ShareCard(s: CourierSettingsDto, saving: Boolean, onSave: (Int) -> U
             }
         }
         SecondaryButton("Saqlaş", { value?.let(onSave) }, Modifier.fillMaxWidth(), enabled = !saving && error == null && value != s.sharePercent)
-    }
-}
-
-@Composable
-private fun CashLimitCard(s: CourierSettingsDto, saving: Boolean, onSave: (Long) -> Unit) {
-    var text by remember(s.defaultCashLimitSom) { mutableStateOf(s.defaultCashLimitSom.toString()) }
-    val value = parseSom(text)
-    val error = if (value == null || value < 0 || value > CASH_LIMIT_MAX_SOM) "0 dan ${somText(CASH_LIMIT_MAX_SOM)} gaça" else null
-    AdminCard {
-        Text("Standart naqd limiti", style = MaterialTheme.typography.titleMedium)
-        FormField(
-            text, { if (it.length <= 12) text = it }, "Söm", keyboardType = KeyboardType.Number, error = error,
-            hint = "Alohida limit yozilmagan kuryerlarga. Qölidagi naqd pul şundan oşsa, yangi naqd buyurtma olmaydi.",
-        )
-        SecondaryButton("Saqlaş", { value?.let(onSave) }, Modifier.fillMaxWidth(), enabled = !saving && error == null && value != s.defaultCashLimitSom)
     }
 }

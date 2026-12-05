@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -119,9 +117,6 @@ private fun BalanceHeroCard(b: BalanceDto, s: CourierStrings) {
 
 @Composable
 private fun BalanceBreakdownCard(b: BalanceDto, s: CourierStrings) {
-    val limit = b.cashLimitSom.coerceAtLeast(1)
-    val ratio = (b.cashHeldTotalSom.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
-
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -132,26 +127,11 @@ private fun BalanceBreakdownCard(b: BalanceDto, s: CourierStrings) {
             Text(s.balanceSummaryTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
 
             MetricRow(s.metricCardEarning, som(b.cardEarningDueSom, s.somSuffix), MaterialTheme.colorScheme.onSurface)
-            MetricRow(s.metricCashFoodHeld, som(b.cashFoodHeldSom, s.somSuffix), MaterialTheme.colorScheme.onSurface)
+            if (b.cashFoodHeldSom > 0) {
+                MetricRow(s.metricCashFoodHeld, som(b.cashFoodHeldSom, s.somSuffix), MaterialTheme.colorScheme.onSurface)
+            }
             MetricRow(s.metricDsShareDebt, som(b.dsShareDebtSom, s.somSuffix), WarnColor)
             MetricRow(s.metricNetPayout, som(b.netPayoutDueSom, s.somSuffix), MaterialTheme.colorScheme.primary)
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                Row {
-                    Text(s.cashLimitLabel, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Text("${som(b.cashHeldTotalSom, s.somSuffix)} / ${som(b.cashLimitSom, s.somSuffix)}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                }
-                LinearProgressIndicator(
-                    progress = ratio,
-                    color = if (b.cashBlocked) UrgentColor else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
-                )
-                if (b.cashBlocked) {
-                    Box(Modifier.fillMaxWidth().background(UrgentColor.copy(alpha = 0.12f), RoundedCornerShape(10.dp)).padding(10.dp)) {
-                        Text(s.cashBlockedWarn, color = UrgentColor, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
         }
     }
 }

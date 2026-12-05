@@ -31,6 +31,7 @@ data class PaymentInfo(
     @SerializedName("method") val method: String,
     @SerializedName("foodTotalSom") val foodTotalSom: Int,
     @SerializedName("collectFromCustomerSom") val collectFromCustomerSom: Int,
+    @SerializedName("payToRestaurantSom") val payToRestaurantSom: Int = 0,
 )
 
 data class RestaurantInfo(

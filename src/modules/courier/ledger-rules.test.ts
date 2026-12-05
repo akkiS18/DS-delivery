@@ -14,7 +14,7 @@ test('deliveryLedgerDeltas splits card, cash, and no-show accurately', () => {
   );
   assert.deepEqual(
     deliveryLedgerDeltas({ status: 'DELIVERED', deliveryFeeSom: 8_000, dsShareSom: 1_000, foodCashSom: 45_000, feeCashSom: 8_000 }),
-    { kind: 'DELIVERY_CASH', cardEarningDeltaSom: 0, cashFoodDeltaSom: 45_000, dsShareDebtDeltaSom: 1_000 },
+    { kind: 'DELIVERY_CASH', cardEarningDeltaSom: 0, cashFoodDeltaSom: 0, dsShareDebtDeltaSom: 1_000 },
   );
   assert.deepEqual(
     deliveryLedgerDeltas({ status: 'NO_SHOW', deliveryFeeSom: 8_000, dsShareSom: 1_000, foodCashSom: 45_000, feeCashSom: 8_000 }),

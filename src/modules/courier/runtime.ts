@@ -75,6 +75,7 @@ function paymentView(d: { deliveryFeeSom: number; foodCashSom: number; feeCashSo
   return {
     method: isCash ? ('CASH' as const) : ('CARD' as const),
     foodTotalSom: d.order.totalSom,
+    payToRestaurantSom: d.foodCashSom,
     collectFromCustomerSom,
   };
 }
@@ -301,7 +302,7 @@ export async function acceptCourierOffer(input: { courierId: string; offerId: st
       throw new Error('TAKLIF_ESKIRGAN');
     }
 
-    const courier = await tx.courier.findUniqueOrThrow({ where: { id: input.courierId }, select: { id: true, isActive: true, cashLimitSom: true } });
+    const courier = await tx.courier.findUniqueOrThrow({ where: { id: input.courierId }, select: { id: true, isActive: true } });
     if (!courier.isActive) throw new Error('KURYER_RUXSAT_YOQ');
     if (CANCELLED_ORDER_STATUSES.includes(delivery.order.status)) throw new Error('BUYURTMA_BEKOR_QILINGAN');
 
@@ -311,12 +312,6 @@ export async function acceptCourierOffer(input: { courierId: string; offerId: st
     });
     if (!canTakeAnotherDelivery(active.map(a => ({ restaurantId: a.order.restaurantId, status: a.status })), delivery.order.restaurantId)) {
       throw new Error('IKKI_BUYURTMA_CHEKLOVI');
-    }
-
-    if (delivery.foodCashSom > 0 || delivery.feeCashSom > 0) {
-      const cashLimitSom = courier.cashLimitSom ?? settings.defaultCashLimitSom;
-      const balance = await loadBalanceForCourier(tx, input.courierId, cashLimitSom, now);
-      if (balance.cashBlocked) throw new Error('NAQD_LIMIT_OSHDI');
     }
 
     await tx.courierOffer.update({ where: { id: freshOffer.id }, data: { status: 'ACCEPTED', respondedAt: now } });

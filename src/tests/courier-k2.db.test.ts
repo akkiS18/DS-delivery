@@ -258,7 +258,7 @@ test('card & cash delivery lifecycle: accept -> picked-up -> delivered, commissi
   assert.ok(cardOrderAfter.courierDeliveredAt);
   assert.equal(await db.commissionEntry.count({ where: { orderId: card.order.id } }), 1);
 
-  // 2) Cash order: courier collects 50 000 food + 12 000 fee (2 000 DS share)
+  // 2) Cash order: courier pays 50 000 to restaurant at pickup, collects 50 000 + 12 000 fee (2 000 DS share)
   const cash = await makeCourierOrder({ restaurantId: rest.id, customerId: cust.id, cash: true, totalSom: 50_000, feeSom: 12_000, shareSom: 2_000 });
   const cashOffer = await makeOffer(cash.delivery.id, c.id);
   await acceptCourierOffer({ courierId: c.id, offerId: cashOffer.id });
@@ -268,9 +268,9 @@ test('card & cash delivery lifecycle: accept -> picked-up -> delivered, commissi
   const state = await getCourierState(c.id);
   assert.deepEqual(state.balance, {
     earnedTodaySom: 20_000,
-    cashFoodHeldSom: 50_000,
+    cashFoodHeldSom: 0,
     dsShareDebtSom: 2_000,
-    cashHeldTotalSom: 52_000,
+    cashHeldTotalSom: 2_000,
     cardEarningDueSom: 10_000,
     netPayoutDueSom: 8_000,
     cashLimitSom: 300_000,
@@ -297,7 +297,7 @@ test('suspicious delivery (> 300 m) completes and alerts admin; ready check & op
   assert.ok(sent.some(m => m.includes('Shubhali yetkazish') && m.includes(notReady.order.code)));
 });
 
-test('2-order batching, decline, and cash limit guard', async () => {
+test('2-order batching and decline (no cash limit block)', async () => {
   const c = await makeCourier(50_000);
   const r1 = await makeRestaurant('b1');
   const r2 = await makeRestaurant('b2');
@@ -325,15 +325,16 @@ test('2-order batching, decline, and cash limit guard', async () => {
   await acceptCourierOffer({ courierId: c.id, offerId: o2.id });
   await assert.rejects(() => acceptCourierOffer({ courierId: c.id, offerId: o3.id }), /IKKI_BUYURTMA_CHEKLOVI/);
 
-  // Complete cash delivery d1 -> courier now holds 51 000 > 50 000 limit; cannot accept another cash offer
+  // Complete cash delivery d1 -> courier paid food out of pocket, so cash limit no longer blocks next cash offer
   await markCourierPickedUp({ courierId: c.id, deliveryId: d1.delivery.id });
   await completeCourierDelivery({ courierId: c.id, deliveryId: d1.delivery.id, lat: CUST_LAT, lng: CUST_LNG });
   await markCourierPickedUp({ courierId: c.id, deliveryId: d2.delivery.id });
   await completeCourierDelivery({ courierId: c.id, deliveryId: d2.delivery.id, lat: CUST_LAT, lng: CUST_LNG });
 
-  const dCashBlocked = await makeCourierOrder({ restaurantId: r1.id, customerId: cust.id, cash: true });
-  const oBlocked = await makeOffer(dCashBlocked.delivery.id, c.id);
-  await assert.rejects(() => acceptCourierOffer({ courierId: c.id, offerId: oBlocked.id }), /NAQD_LIMIT_OSHDI/);
+  const dCashNext = await makeCourierOrder({ restaurantId: r1.id, customerId: cust.id, cash: true });
+  const oNext = await makeOffer(dCashNext.delivery.id, c.id);
+  const nextRes = await acceptCourierOffer({ courierId: c.id, offerId: oNext.id });
+  assert.equal(nextRes.changed, true);
 });
 
 test('no-show: requires arrived, 10-minute wait, <= 300 m; creates COURIER strike and fails order', async () => {

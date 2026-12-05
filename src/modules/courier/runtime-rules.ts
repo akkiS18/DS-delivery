@@ -129,7 +129,6 @@ export function summarizeCourierBalance(input: {
       earnedTodaySom += courierNet;
     }
     if (d.status === 'DELIVERED') {
-      cashFoodHeldSom += d.foodCashSom;
       if (d.feeCashSom > 0) {
         dsShareDebtSom += d.dsShareSom;
       } else {
@@ -151,6 +150,6 @@ export function summarizeCourierBalance(input: {
     cardEarningDueSom,
     netPayoutDueSom,
     cashLimitSom: input.cashLimitSom,
-    cashBlocked: cashHeldTotalSom >= input.cashLimitSom,
+    cashBlocked: false,
   };
 }

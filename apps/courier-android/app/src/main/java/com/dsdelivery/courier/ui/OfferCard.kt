@@ -115,9 +115,17 @@ fun OfferCard(
             }
 
             if (offer.payment.method == "CASH") {
+                val warnText = if (offer.payment.payToRestaurantSom > 0) {
+                    s.cashOfferPayAndCollect(
+                        som(offer.payment.payToRestaurantSom, s.somSuffix),
+                        som(offer.payment.collectFromCustomerSom, s.somSuffix),
+                    )
+                } else {
+                    s.cashOfferCollectFeeOnly(som(offer.payment.collectFromCustomerSom, s.somSuffix))
+                }
                 Box(Modifier.fillMaxWidth().background(WarnColor.copy(alpha = 0.14f), RoundedCornerShape(12.dp)).padding(12.dp)) {
                     Text(
-                        s.cashOfferWarn(som(offer.payment.collectFromCustomerSom, s.somSuffix)),
+                        warnText,
                         color = WarnColor,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,

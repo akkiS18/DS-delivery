@@ -257,30 +257,31 @@ test('K5 ledger, handover, daily payout, append-only guard, and restaurant payou
   const oNoShow = await makeCourierOrder({ restaurantId: rest.id, customerId: cust.id, cash: true, totalSom: 25_000, feeSom: 8_000, shareSom: 1_000 });
   await deliverOne(oNoShow.delivery.id, true);
 
-  // 3) CASH delivery: food 50_000, fee 8_000, share 1_000 -> courier holds 50_000 food + 1_000 share = 51_000 (>= 50_000 limit!)
+  // 3) CASH delivery: food 50_000 (courier paid restaurant at pickup), fee 8_000, share 1_000 -> courier owes only 1_000 DS share (no cash limit block)
   const oCash = await makeCourierOrder({ restaurantId: rest.id, customerId: cust.id, cash: true, totalSom: 50_000, feeSom: 8_000, shareSom: 1_000 });
   await deliverOne(oCash.delivery.id);
 
-  // Blocked from accepting another cash order until handover
-  const oBlocked = await makeCourierOrder({ restaurantId: rest.id, customerId: cust.id, cash: true, totalSom: 20_000, feeSom: 8_000, shareSom: 1_000 });
-  const blockedOffer = await db.courierOffer.create({
-    data: { deliveryId: oBlocked.delivery.id, courierId: c.id, roundNo: 1, attemptNo: 1, status: 'PENDING', expiresAt: new Date(now.getTime() + 40_000) },
+  // Another cash offer can still be accepted even though 50_000 food exceeds 50_000 legacy limit
+  const oCashNext = await makeCourierOrder({ restaurantId: rest.id, customerId: cust.id, cash: true, totalSom: 20_000, feeSom: 8_000, shareSom: 1_000 });
+  const nextCashOffer = await db.courierOffer.create({
+    data: { deliveryId: oCashNext.delivery.id, courierId: c.id, roundNo: 1, attemptNo: 1, status: 'PENDING', expiresAt: new Date(now.getTime() + 40_000) },
   });
-  await db.courierDelivery.update({ where: { id: oBlocked.delivery.id }, data: { status: 'OFFERED' } });
-  await assert.rejects(() => acceptCourierOffer({ courierId: c.id, offerId: blockedOffer.id, now }), /NAQD_LIMIT_OSHDI/);
+  await db.courierDelivery.update({ where: { id: oCashNext.delivery.id }, data: { status: 'OFFERED' } });
+  const nextAccepted = await acceptCourierOffer({ courierId: c.id, offerId: nextCashOffer.id, now });
+  assert.equal(nextAccepted.changed, true);
 
   // Check courier balance from persistent ledger:
-  // earnedToday = 10k + 7k + 7k = 24k; cashFoodHeld = 50k; dsShareDebt = 1k; cashHeldTotal = 51k (BLOCKED >= 50k); cardDue = 17k; netPayoutDue = 16k.
+  // earnedToday = 10k + 7k + 7k = 24k; cashFoodHeld = 0; dsShareDebt = 1k; cashHeldTotal = 1k (NOT blocked); cardDue = 17k; netPayoutDue = 16k.
   const s1 = await getCourierState(c.id, now);
   assert.deepEqual(s1.balance, {
     earnedTodaySom: 24_000,
-    cashFoodHeldSom: 50_000,
+    cashFoodHeldSom: 0,
     dsShareDebtSom: 1_000,
-    cashHeldTotalSom: 51_000,
+    cashHeldTotalSom: 1_000,
     cardEarningDueSom: 17_000,
     netPayoutDueSom: 16_000,
     cashLimitSom: 50_000,
-    cashBlocked: true,
+    cashBlocked: false,
   });
 
   // 4) Append-only DB trigger blocks UPDATE and DELETE on CourierLedgerEntry
@@ -308,16 +309,16 @@ test('K5 ledger, handover, daily payout, append-only guard, and restaurant payou
   const weekly = await commissionStatements(new Date(now.getTime() + 8 * 86_400_000));
   assert.equal(weekly.some(w => w.restaurantId === rest.id), false);
 
-  // 6) Admin GET /courier-money + Cash handover (50_500 -> clears 50k food + 500 share, leaves 500 share -> unlocked!)
+  // 6) Admin GET /courier-money + Cash handover (500 -> clears 500 share, leaves 500 share)
   const overviewRes = await app.inject({ method: 'GET', url: '/api/v1/admin/courier-money', headers: authHeader });
   assert.equal(overviewRes.statusCode, 200);
   const ov = overviewRes.json() as { couriers: Array<{ id: string; balance: typeof s1.balance }>; totals: { cashHeldTotalSom: number; netPayoutDueSom: number } };
-  assert.ok(ov.couriers.some(x => x.id === c.id && x.balance.cashHeldTotalSom === 51_000));
+  assert.ok(ov.couriers.some(x => x.id === c.id && x.balance.cashHeldTotalSom === 1_000));
 
-  const badHo = await app.inject({ method: 'POST', url: `/api/v1/admin/courier-money/${c.id}/handover`, headers: authHeader, payload: { amountSom: 52_000 } });
+  const badHo = await app.inject({ method: 'POST', url: `/api/v1/admin/courier-money/${c.id}/handover`, headers: authHeader, payload: { amountSom: 1_500 } });
   assert.equal(badHo.statusCode, 409);
 
-  const hoRes = await app.inject({ method: 'POST', url: `/api/v1/admin/courier-money/${c.id}/handover`, headers: authHeader, payload: { amountSom: 50_500, note: 'Qo‘lda olindi' } });
+  const hoRes = await app.inject({ method: 'POST', url: `/api/v1/admin/courier-money/${c.id}/handover`, headers: authHeader, payload: { amountSom: 500, note: 'Qo‘lda olindi' } });
   assert.equal(hoRes.statusCode, 200);
   const hoBody = hoRes.json() as { balanceAfter: typeof s1.balance };
   assert.deepEqual(hoBody.balanceAfter, {
@@ -330,10 +331,6 @@ test('K5 ledger, handover, daily payout, append-only guard, and restaurant payou
     cashLimitSom: 50_000,
     cashBlocked: false,
   });
-
-  // 6b) Handover unlocked cash orders again: courier can accept previously blocked cash offer!
-  const unblocked = await acceptCourierOffer({ courierId: c.id, offerId: blockedOffer.id, now });
-  assert.equal(unblocked.changed, true);
 
   // 7) Daily payout: stale expectedSom fails 409 AMOUNT_CHANGED; exact 16_500 clears cardDue & remaining 500 debt!
   const stalePay = await app.inject({ method: 'POST', url: `/api/v1/admin/courier-money/${c.id}/payout`, headers: authHeader, payload: { expectedSom: 16_000 } });

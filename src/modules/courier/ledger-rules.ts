@@ -41,7 +41,7 @@ export function deliveryLedgerDeltas(input: {
     return {
       kind: 'DELIVERY_CASH',
       cardEarningDeltaSom: 0,
-      cashFoodDeltaSom: input.foodCashSom,
+      cashFoodDeltaSom: 0,
       dsShareDebtDeltaSom: input.dsShareSom,
     };
   }
@@ -71,7 +71,7 @@ export function summarizeCourierLedger(input: {
     cardEarningDueSom,
     netPayoutDueSom,
     cashLimitSom: input.cashLimitSom,
-    cashBlocked: cashHeldTotalSom >= input.cashLimitSom,
+    cashBlocked: false,
   };
 }
 

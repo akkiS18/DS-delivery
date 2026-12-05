@@ -127,14 +127,25 @@ fun DeliveryCard(
 
             if (d.payment.method == "CASH") {
                 Box(Modifier.fillMaxWidth().background(UrgentColor.copy(alpha = 0.12f), RoundedCornerShape(12.dp)).padding(12.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (d.payment.payToRestaurantSom > 0) {
+                            Text(
+                                s.cashPayRestTitle(som(d.payment.payToRestaurantSom, s.somSuffix)),
+                                color = WarnColor,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                         Text(
                             s.cashCollectTitle(som(d.payment.collectFromCustomerSom, s.somSuffix)),
                             color = UrgentColor,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
-                        Text(s.cashCollectHint, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (d.payment.payToRestaurantSom > 0) s.cashCollectHintWithPay else s.cashCollectHintFeeOnly,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                 }
             } else {

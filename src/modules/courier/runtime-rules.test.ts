@@ -85,7 +85,7 @@ test('noShowEligibility: requires arrived, 10 minutes waited, and within 300 m',
   assert.equal(ok.ok, true);
 });
 
-test('summarizeCourierBalance: separates card earnings, cash food held, DS share debt, and limit', () => {
+test('summarizeCourierBalance: separates card earnings and DS share debt (food paid at pickup, no cash block)', () => {
   const todayStart = new Date('2026-12-04T00:00:00Z');
   const summary = summarizeCourierBalance({
     todayStart,
@@ -93,7 +93,7 @@ test('summarizeCourierBalance: separates card earnings, cash food held, DS share
     deliveries: [
       // Card delivery today: fee 12 000, DS share 2 000 -> courier +10 000 card due
       { status: 'DELIVERED', deliveryFeeSom: 12_000, dsShareSom: 2_000, foodCashSom: 0, feeCashSom: 0, completedAt: new Date('2026-12-04T05:00:00Z') },
-      // Cash delivery today: fee 10 000, DS share 2 000, food 80 000 -> courier holds 80 000 + 2 000 = 82 000 cash; net payout 10 000 - 2 000 = 8 000
+      // Cash delivery today: fee 10 000, DS share 2 000, food 80 000 (courier paid restaurant at pickup) -> owes only 2 000 DS share; net payout 10 000 - 2 000 = 8 000
       { status: 'DELIVERED', deliveryFeeSom: 10_000, dsShareSom: 2_000, foodCashSom: 80_000, feeCashSom: 10_000, completedAt: new Date('2026-12-04T06:00:00Z') },
       // No-show earlier (before todayStart): DS owes courier 6 000, no food cash held
       { status: 'NO_SHOW', deliveryFeeSom: 7_000, dsShareSom: 1_000, foodCashSom: 50_000, feeCashSom: 7_000, completedAt: new Date('2026-12-03T18:00:00Z') },
@@ -101,21 +101,21 @@ test('summarizeCourierBalance: separates card earnings, cash food held, DS share
   });
   assert.deepEqual(summary, {
     earnedTodaySom: 18_000,
-    cashFoodHeldSom: 80_000,
+    cashFoodHeldSom: 0,
     dsShareDebtSom: 2_000,
-    cashHeldTotalSom: 82_000,
+    cashHeldTotalSom: 2_000,
     cardEarningDueSom: 16_000,
     netPayoutDueSom: 14_000,
     cashLimitSom: 300_000,
     cashBlocked: false,
   });
 
-  const blocked = summarizeCourierBalance({
+  const uncapped = summarizeCourierBalance({
     todayStart,
-    cashLimitSom: 80_000,
+    cashLimitSom: 1_000,
     deliveries: [
       { status: 'DELIVERED', deliveryFeeSom: 10_000, dsShareSom: 2_000, foodCashSom: 80_000, feeCashSom: 10_000, completedAt: new Date('2026-12-04T06:00:00Z') },
     ],
   });
-  assert.equal(blocked.cashBlocked, true);
+  assert.equal(uncapped.cashBlocked, false);
 });

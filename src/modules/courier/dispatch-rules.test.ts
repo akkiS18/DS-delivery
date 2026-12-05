@@ -51,7 +51,7 @@ test('pickNearestCandidate: picks nearest eligible online courier and skips trie
     restaurantPoint: REST,
     restaurantId: 'rest-1',
     isCashOrder: true,
-    candidates: [far, stale, pending, cashBlocked, otherRest, pickedUp, batchOk, near],
+    candidates: [far, stale, pending, otherRest, pickedUp, batchOk, near],
     triedInRound: new Set(),
     now: NOW,
   });
@@ -69,16 +69,16 @@ test('pickNearestCandidate: picks nearest eligible online courier and skips trie
   });
   assert.equal(second?.courierId, 'c-batch');
 
-  // On a card order, cashBlocked courier IS eligible
-  const cardPick = pickNearestCandidate({
+  // Cash limit is removed: even a courier flagged cashBlocked is eligible for a cash order
+  const cashFlagPick = pickNearestCandidate({
     restaurantPoint: REST,
     restaurantId: 'rest-1',
-    isCashOrder: false,
+    isCashOrder: true,
     candidates: [far, cashBlocked],
     triedInRound: new Set(),
     now: NOW,
   });
-  assert.equal(cardPick?.courierId, 'c-cash');
+  assert.equal(cashFlagPick?.courierId, 'c-cash');
 });
 
 test('shouldEscalateSearch: triggers once after 10 minutes', () => {

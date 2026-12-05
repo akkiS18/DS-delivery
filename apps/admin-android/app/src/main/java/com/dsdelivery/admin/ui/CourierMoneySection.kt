@@ -84,9 +84,11 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
             item {
                 AdminCard {
                     Text("Umumiy hisob", style = MaterialTheme.typography.titleMedium)
-                    MoneyLine("Kuryerlar qölidagi naqd", data.totals.cashHeldTotalSom)
-                    MoneyLine("Şundan ovqat puli", data.totals.cashFoodHeldSom)
-                    MoneyLine("Şundan DS uluşi qarzi", data.totals.dsShareDebtSom)
+                    MoneyLine("Kuryerlar qarzi (naqd)", data.totals.cashHeldTotalSom)
+                    if (data.totals.cashFoodHeldSom > 0L) {
+                        MoneyLine("Şundan eski ovqat puli", data.totals.cashFoodHeldSom)
+                    }
+                    MoneyLine("DS uluşi qarzi", data.totals.dsShareDebtSom)
                     MoneyLine("Kun oxirida kuryerlarga tölanadi", data.totals.netPayoutDueSom)
                     if (data.totals.taxiFallbackUnsettledCount > 0) {
                         Text(
@@ -106,21 +108,16 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
                 items(data.couriers, key = { it.id }) { row ->
                     val b = row.balance
                     AdminCard {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(row.name, style = MaterialTheme.typography.titleMedium)
-                            if (b.cashBlocked) StatusChip("Naqd limiti töldi", Tone.URGENT)
-                        }
+                        Text(row.name, style = MaterialTheme.typography.titleMedium)
                         MoneyLine("Bugun topgani", b.earnedTodaySom)
-                        MoneyLine("Qölidagi jami naqd", b.cashHeldTotalSom)
-                        Text(
-                            "Ovqat puli: ${somText(b.cashFoodHeldSom)} • DS uluşi: ${somText(b.dsShareDebtSom)} • Limit: ${somText(b.cashLimitSom)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        MoneyLine("DS uluşi qarzi", b.dsShareDebtSom)
+                        if (b.cashFoodHeldSom > 0L) {
+                            MoneyLine("Eski ovqat puli", b.cashFoodHeldSom)
+                        }
                         MoneyLine("Kuryerga ötkażiş kerak", b.netPayoutDueSom)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (b.cashHeldTotalSom > 0) {
-                                PrimaryButton("Naqd qabul qildim", onClick = { handoverFor = row }, enabled = !saving)
+                                PrimaryButton("Qarzni qabul qildim", onClick = { handoverFor = row }, enabled = !saving)
                             }
                             if (b.netPayoutDueSom > 0) {
                                 SecondaryButton("Tölandi", onClick = { payoutFor = row }, enabled = !saving)
@@ -236,10 +233,10 @@ private fun HandoverDialog(
     val error = if (amount == null || amount <= 0 || amount > maxSom) "1 dan ${somText(maxSom)} gaça" else null
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("${row.name}: naqd qabul qiliş") },
+        title = { Text("${row.name}: DS uluşini qabul qiliş") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Qölidagi jami naqd: ${somText(maxSom)}", style = MaterialTheme.typography.bodyMedium)
+                Text("Topşirilişi kerak qarz: ${somText(maxSom)}", style = MaterialTheme.typography.bodyMedium)
                 FormField(amountText, { if (it.length <= 12) amountText = it }, "Söm", keyboardType = KeyboardType.Number, error = error)
                 FormField(noteText, { if (it.length <= 200) noteText = it }, "Izoh (ixtiyoriy)")
             }
