@@ -162,6 +162,24 @@ export interface ReservationView {
   payment: { status: string; amountSom: number; mode: 'MOCK' | 'REAL'; queued: boolean; checking: boolean; instructions: PaymentInstructions | null };
 }
 
+export interface CourierLiveInfo {
+  status: string;
+  name: string | null;
+  phone: string | null;
+  transport?: string | null;
+  vehicleModel?: string | null;
+  vehicleColor?: string | null;
+  vehiclePlate?: string | null;
+  driverPhotoUrl?: string | null;
+  vehiclePhotoUrl?: string | null;
+  arrivedAt?: string | null;
+  live?: { lat: number; lng: number; heading: number | null; updatedAt: string } | null;
+  mapPoints?: {
+    restaurant: { lat: number; lng: number } | null;
+    customer: { lat: number; lng: number } | null;
+  } | null;
+}
+
 export interface OrderView {
   serverNow: string;
   id: string;
@@ -196,7 +214,7 @@ export interface OrderView {
   readyAt: string | null;
   taxi: { stage: string | null; companyName: string } | null;
   /** DS Kuryer assignment details (absent on non-courier orders and older backends; name/phone appear once ASSIGNED). */
-  courier?: { status: string; name: string | null; phone: string | null } | null;
+  courier?: CourierLiveInfo | null;
   /** The taxi service chosen at checkout; known before any dispatch exists. */
   taxiCompanyName?: string | null;
   deliveredAt: string | null;

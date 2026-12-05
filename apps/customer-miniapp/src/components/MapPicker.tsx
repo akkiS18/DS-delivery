@@ -3,20 +3,14 @@ import {
 } from 'lucide-react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-// maplibre 6 starts its tile decoder from a separate file. Bundled, that file would not sit next to the library, so it is shipped as an asset
-// of our own (same origin: allowed by the Content-Security-Policy, and packed into the APK).
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-import { layers, namedFlavor } from '@protomaps/basemaps';
-import { PMTiles, Protocol } from 'pmtiles';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { t } from '../i18n';
 import { api } from '../lib/api';
 import { filterLandmarks, landmarkMeta } from '../lib/landmarkKinds';
 import { addressHint, CHIP_COUNT, CHIP_RADIUS_METERS, NOTE_RADIUS_METERS, nearbyLandmarks, roundedMeters, type Landmark } from '../lib/landmarks';
-import { insideBounds, MAP_BOUNDS, MAP_FILE, roundPoint, TOWN_CENTER, type LatLng, type MapState } from '../lib/mapConfig';
+import { insideBounds, MAP_BOUNDS, roundPoint, TOWN_CENTER, type LatLng, type MapState } from '../lib/mapConfig';
 import { computeLabelLayout, type LabelLayout } from '../lib/mapLabels';
-import { BufferSource, loadWholeFile } from '../lib/mapSource';
-import { isAndroidApp } from '../lib/platform';
+import { buildVectorStyle, isDarkTheme, loadPaxtachiArchive } from '../lib/pmtilesMap';
 import { Icon } from './ui';
 
 interface Props {
@@ -29,42 +23,6 @@ interface Props {
 
 const LOAD_TIMEOUT_MS = 15_000;
 const SVG_NS = 'http://www.w3.org/2000/svg';
-let protocol: Protocol | null = null;
-
-function pmtilesProtocol(): Protocol {
-  if (!protocol) {
-    maplibregl.setWorkerUrl(new URL(workerUrl, document.baseURI).href);
-    protocol = new Protocol();
-    maplibregl.addProtocol('pmtiles', protocol.tile);
-  }
-  return protocol;
-}
-
-const isDarkTheme = (): boolean =>
-  typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
-
-/** Offline Protomaps vector street map + optional Esri satellite layer (hidden by default, loaded only when user taps Layers). */
-function buildStyle(key: string, dark: boolean): maplibregl.StyleSpecification {
-  const vectorLayers = layers('protomaps', namedFlavor(dark ? 'dark' : 'light'))
-    .filter(l => l.type !== 'symbol') as unknown as maplibregl.StyleSpecification['layers'];
-  return {
-    version: 8,
-    sources: {
-      protomaps: { type: 'vector', url: `pmtiles://${key}`, attribution: '© OpenStreetMap contributors' },
-      esri: {
-        type: 'raster',
-        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-        tileSize: 256,
-        maxzoom: 17,
-        attribution: '© Esri, Maxar',
-      },
-    },
-    layers: [
-      ...vectorLayers,
-      { id: 'esri-sat', type: 'raster', source: 'esri', layout: { visibility: 'none' } },
-    ],
-  };
-}
 
 function createCategorySvg(pathD: string, size = 14): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -176,16 +134,13 @@ export default function MapPicker({ value, onPick, onState }: Props) {
 
     void (async () => {
       try {
-        const url = new URL(MAP_FILE, document.baseURI).href;
+        const url = await loadPaxtachiArchive();
         styleUrlRef.current = url;
-        const archive = isAndroidApp ? new PMTiles(new BufferSource(url, await loadWholeFile(url))) : new PMTiles(url);
-        await archive.getHeader();
         if (cancelled || !box.current) return;
-        pmtilesProtocol().add(archive);
         const start = value ?? TOWN_CENTER;
         map = new maplibregl.Map({
           container: box.current,
-          style: buildStyle(url, isDarkTheme()),
+          style: buildVectorStyle(url, isDarkTheme(), true),
           center: [start.lng, start.lat],
           zoom: value ? 17 : 15.5,
           minZoom: 11,
@@ -261,7 +216,7 @@ export default function MapPicker({ value, onPick, onState }: Props) {
       const nextDark = isDarkTheme();
       if (nextDark === lastDark || !mapRef.current || !styleUrlRef.current) return;
       lastDark = nextDark;
-      mapRef.current.setStyle(buildStyle(styleUrlRef.current, nextDark));
+      mapRef.current.setStyle(buildVectorStyle(styleUrlRef.current, nextDark, true));
     });
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     return () => obs.disconnect();

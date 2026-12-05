@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, MapPin, Phone, ShoppingBag } from 'lucide-react';
+import { ChevronLeft, MapPin, ShoppingBag } from 'lucide-react';
 import { Button, ErrorBox, Icon, Skeletons, Sheet } from '../components/ui';
+import { CourierLiveCard } from '../components/CourierLiveCard';
 import { PayCard } from '../components/PayCard';
 import { PaidDialog } from '../components/PaidDialog';
 import { ManualPayNote, PayWarning } from '../components/PayWarning';
@@ -159,19 +160,13 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
         )}
         {o.stage === 'SELF_DELIVERY' && <div className="banner notice">{t('Restoran buyurtmani o‘zi olib boradi. Taksi chaqirilmaydi, yetkazish uchun alohida haq to‘lamaysiz.')}</div>}
         {!isTerminal(o.stage) && (o.courier || (courierDelivery && ['COURIER_SEARCHING', 'COURIER_ASSIGNED', 'COURIER_ON_WAY'].includes(o.stage))) && (
-          <div className="banner notice stack" role="status">
-            {o.courier?.name
-              ? <>
-                  <strong>{t('Kuryer: {name}', { name: o.courier.name })}</strong>
-                  {o.courier.phone && (
-                    <a className="btn secondary" href={`tel:${o.courier.phone}`}>
-                      <Icon as={Phone} size={18} />
-                      <span>{t('Kuryerga qo‘ng‘iroq qilish')} ({o.courier.phone})</span>
-                    </a>
-                  )}
-                </>
-              : <span>{t('Kuryer qidirilmoqda. Kuryer biriktirilgach uning ismi va telefoni shu yerda ko‘rinadi.')}</span>}
-          </div>
+          o.courier?.name
+            ? <CourierLiveCard courier={o.courier} />
+            : (
+              <div className="banner notice stack" role="status">
+                <span>{t('Kuryer qidirilmoqda. Kuryer biriktirilgach uning ismi va telefoni shu yerda ko‘rinadi.')}</span>
+              </div>
+            )
         )}
         {o.deliveryPreference === 'WALK_OK' && ['PAYMENT_PENDING', 'PAYMENT_CHECKING', 'PREPARING'].includes(o.stage) && (
           <div className="banner notice">{t('Siz “uyim yaqin, piyoda olib borsa bo‘ladi” deb belgilagansiz. Yakuniy qarorni restoran qiladi: rozi bo‘lmasa, yetkazib berish chaqiriladi.')}</div>

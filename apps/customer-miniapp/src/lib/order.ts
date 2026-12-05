@@ -65,8 +65,9 @@ export function shouldAnnouncePaid(prev: CustomerStage | null, next: CustomerSta
   return Number.isFinite(age) && age >= 0 && age <= JUST_NOW_MS;
 }
 
-/** Polling cadence: quicker while the payment is awaited, slower while cooking, none when finished. (Polling, not push.) */
-export const pollIntervalMs = (s: CustomerStage): number | null => (isTerminal(s) ? null : s === 'PAYMENT_PENDING' ? 4000 : 8000);
+/** Polling cadence: quicker while payment is awaited or a DS courier is actively moving, slower otherwise, none when finished. */
+export const pollIntervalMs = (s: CustomerStage): number | null =>
+  isTerminal(s) ? null : s === 'PAYMENT_PENDING' || s === 'COURIER_ASSIGNED' || s === 'COURIER_ON_WAY' ? 4000 : 8000;
 
 export type StepState = 'done' | 'current' | 'todo' | 'bad';
 export interface Step { key: string; label: string; state: StepState; note?: string }
