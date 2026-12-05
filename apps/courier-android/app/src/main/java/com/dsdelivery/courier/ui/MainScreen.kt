@@ -2,6 +2,8 @@ package com.dsdelivery.courier.ui
 
 import android.content.Context
 import android.os.PowerManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,10 +29,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -44,10 +49,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.courier.CourierApp
+import com.dsdelivery.courier.R
 import com.dsdelivery.courier.core.CourierUiState
 import com.dsdelivery.courier.data.DeliveryAction
 import com.dsdelivery.courier.service.DutyService
@@ -79,10 +87,17 @@ data class Readiness(
     }
 }
 
-private enum class Tab(val label: String) {
-    ORDERS("Buyurtmalar"),
-    BALANCE("Balans"),
-    SETTINGS("Sozlamalar"),
+private enum class Tab {
+    ORDERS,
+    BALANCE,
+    SETTINGS,
+    ;
+
+    fun label(s: CourierStrings): String = when (this) {
+        ORDERS -> s.tabOrders
+        BALANCE -> s.tabBalance
+        SETTINGS -> s.tabSettings
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,6 +109,7 @@ fun MainScreen(
     onSignedOut: () -> Unit,
 ) {
     val app = CourierApp.instance
+    val s = LocalStrings.current
     val context = LocalContext.current
     val state by app.engine.state.collectAsState()
     val account by app.session.account.collectAsState()
@@ -118,26 +134,51 @@ fun MainScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(account?.name ?: "DS Kuryer", maxLines = 1) },
-                actions = {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 10.dp)) {
-                        Text(
-                            if (duty) "Işdaman" else "Damda",
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(end = 8.dp),
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_ds_mark_white),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(30.dp),
                         )
-                        Switch(checked = duty, onCheckedChange = ::toggleDuty)
+                        Text(account?.name ?: s.appTitle, maxLines = 1)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = CourierGreen, titleContentColor = Color.White),
+                actions = {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (duty) DsEmerald.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier.padding(end = 10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp)) {
+                            Text(
+                                if (duty) s.dutyOnShort else s.dutyOffShort,
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                            Switch(
+                                checked = duty,
+                                onCheckedChange = ::toggleDuty,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = DsEmeraldDark,
+                                    checkedTrackColor = DsMint,
+                                    uncheckedThumbColor = Color.White,
+                                    uncheckedTrackColor = Color.White.copy(alpha = 0.25f),
+                                ),
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = DsEmeraldDark, titleContentColor = Color.White),
             )
         },
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                Tab.values().forEach { t ->
+                Tab.entries.forEach { t ->
                     NavigationBarItem(
                         selected = tab == t,
                         onClick = { tab = t },
@@ -151,7 +192,12 @@ fun MainScreen(
                                 contentDescription = null,
                             )
                         },
-                        label = { Text(t.label) },
+                        label = { Text(t.label(s), style = MaterialTheme.typography.labelMedium) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        ),
                     )
                 }
             }
@@ -231,14 +277,15 @@ private fun OrdersTab(
     onDeclineOffer: (String) -> Unit,
     onDeliveryAction: (String, String) -> Unit,
 ) {
+    val s = LocalStrings.current
     PullRefresh(onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            item { StatusStrip(state.offline, duty, state.effectiveOnline) }
-            if (!readiness.allGood) item { ReadinessBanner(readiness, onFix) }
+            item { StatusStrip(state.offline, duty, state.effectiveOnline, s) }
+            if (!readiness.allGood) item { ReadinessBanner(readiness, s, onFix) }
 
             state.offer?.let { offer ->
                 item(key = "offer_${offer.id}") {
@@ -256,17 +303,33 @@ private fun OrdersTab(
 
             if (state.offer == null && state.activeDeliveries.isEmpty()) {
                 item {
-                    Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (!state.loaded) {
-                            Text("Yuklanmoqda…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        } else {
-                            Text("Hozir buyurtma yöq", style = MaterialTheme.typography.titleMedium)
-                            Spacer(Modifier.size(6.dp))
-                            Text(
-                                if (duty) "Yangi taklif kelsa, telefon baland ovozda çaladi." else "«Işdaman»ni yoqing — şunda buyurtma takliflari keladi.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            if (!state.loaded) {
+                                Text(s.loading, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                Image(
+                                    painter = painterResource(R.drawable.ic_courier_bag_logo),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(64.dp),
+                                )
+                                Spacer(Modifier.size(12.dp))
+                                Text(s.noOrdersTitle, style = MaterialTheme.typography.titleMedium)
+                                Spacer(Modifier.size(6.dp))
+                                Text(
+                                    if (duty) s.noOrdersOnDutyHint else s.noOrdersOffDutyHint,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -285,15 +348,15 @@ private fun OrdersTab(
 }
 
 @Composable
-private fun StatusStrip(offline: Boolean, duty: Boolean, effectiveOnline: Boolean) {
+private fun StatusStrip(offline: Boolean, duty: Boolean, effectiveOnline: Boolean, s: CourierStrings) {
     val (text, color) = when {
-        offline -> "Ulaniş yöq — yangi takliflar kelmayapti" to UrgentColor
-        !duty -> "Işda emasman — takliflar öçirilgan" to NeutralColor
-        !effectiveOnline -> "GPS kutilmoqda — joylaşuv aniqlanmoqda" to WarnColor
-        else -> "Işdaman • GPS faol" to OkColor
+        offline -> s.statusOffline to UrgentColor
+        !duty -> s.statusOffDuty to NeutralColor
+        !effectiveOnline -> s.statusGpsWaiting to WarnColor
+        else -> s.statusOnlineGps to OkColor
     }
     Row(
-        Modifier.fillMaxWidth().background(color.copy(alpha = 0.12f), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().background(color.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(10.dp).background(color, RoundedCornerShape(50)))
@@ -303,21 +366,23 @@ private fun StatusStrip(offline: Boolean, duty: Boolean, effectiveOnline: Boolea
 }
 
 @Composable
-private fun ReadinessBanner(r: Readiness, onFix: () -> Unit) {
+private fun ReadinessBanner(r: Readiness, s: CourierStrings, onFix: () -> Unit) {
     val problems = listOfNotNull(
-        if (!r.locationPermission) "GPS ruxsati berilmagan" else null,
-        if (!r.locationEnabled) "telefonda GPS öçiq" else null,
-        if (!r.notifications) "bildirişnomalar öçirilgan" else null,
-        if (!r.volume) "signal ovozi past" else null,
-        if (!r.battery) "batareya tejaş yoqilgan" else null,
-        if (!r.fullScreen) "töliq ekran ruxsati yöq" else null,
+        if (!r.locationPermission) s.probLocPerm else null,
+        if (!r.locationEnabled) s.probLocOff else null,
+        if (!r.notifications) s.probNotifOff else null,
+        if (!r.volume) s.probVolumeLow else null,
+        if (!r.battery) s.probBattery else null,
+        if (!r.fullScreen) s.probFullScreen else null,
     )
     Column(
-        Modifier.fillMaxWidth().background(WarnColor.copy(alpha = 0.12f), RoundedCornerShape(12.dp)).padding(14.dp),
+        Modifier.fillMaxWidth().background(WarnColor.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Ilova tizimda öçib qolişi mumkin", color = WarnColor, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
+        Text(s.readinessTitle, color = WarnColor, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyLarge)
         Text(problems.joinToString(", ").replaceFirstChar { it.uppercase() } + ".", style = MaterialTheme.typography.bodyMedium)
-        Button(onClick = onFix, colors = ButtonDefaults.buttonColors(containerColor = WarnColor)) { Text("Tuzatiş") }
+        Button(onClick = onFix, shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = WarnColor)) {
+            Text(s.readinessFix)
+        }
     }
 }

@@ -35,7 +35,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val app = application as CourierApp
         setContent {
-            DSCourierTheme {
+            val lang by app.session.lang.collectAsState()
+            DSCourierTheme(lang = lang) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val account by app.session.account.collectAsState()
                     if (account == null) {

@@ -50,7 +50,7 @@ import com.dsdelivery.courier.data.DeliveryDto
 import com.dsdelivery.courier.data.MapLinksDto
 import kotlinx.coroutines.delay
 
-/** Active delivery card: 3-step flow ("Taomni oldim" -> "Manzilga yetdim" -> "Yetkazildi (GPS)" / "Mijoz olmadi (GPS)"). */
+/** Active delivery card: 3-step flow (Picked up -> Arrived -> Delivered / No-show). */
 @Composable
 fun DeliveryCard(
     d: DeliveryDto,
@@ -58,7 +58,8 @@ fun DeliveryCard(
     busy: Boolean,
     onAction: (String) -> Unit,
 ) {
-    val look = statusLook(d.status)
+    val s = LocalStrings.current
+    val look = statusLook(d.status, s)
     val tone = toneColor(look.tone)
     val context = LocalContext.current
     var confirm by remember { mutableStateOf<String?>(null) }
@@ -78,67 +79,67 @@ fun DeliveryCard(
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("#${d.orderCode}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 if (d.isTest) {
-                    Chip("SINOV", NeutralColor)
+                    Chip(s.chipTest, NeutralColor)
                     Spacer(Modifier.size(6.dp))
                 }
                 Chip(look.label, tone)
             }
 
             PlaceBlock(
-                title = "Olib ketiş",
+                title = s.pickupLabel,
                 name = d.restaurant.name,
                 address = d.restaurant.address,
                 phone = d.restaurant.phone,
                 map = d.restaurant.map,
                 lat = d.restaurant.lat,
                 lng = d.restaurant.lng,
+                s = s,
                 context = context,
             )
 
             PlaceBlock(
-                title = "Yetkaziş",
+                title = s.dropoffLabel,
                 name = null,
                 address = d.delivery.address,
                 phone = d.delivery.customerPhone,
                 map = d.delivery.map,
                 lat = d.delivery.lat,
                 lng = d.delivery.lng,
+                s = s,
                 context = context,
             )
 
             val foodText = when {
-                d.food.ready -> "Taom: TAYYOR" + (clockOf(d.food.readyAt)?.let { " ($it)" } ?: "")
-                else -> "Taom: tayyorlanmoqda"
+                d.food.ready -> s.foodReady + (clockOf(d.food.readyAt)?.let { " ($it)" } ?: "")
+                else -> s.foodCooking
             }
             Text(foodText, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = if (d.food.ready) OkColor else MaterialTheme.colorScheme.onSurface)
 
             if (d.payment.method == "CASH") {
-                Box(Modifier.fillMaxWidth().background(UrgentColor.copy(alpha = 0.12f), RoundedCornerShape(10.dp)).padding(10.dp)) {
+                Box(Modifier.fillMaxWidth().background(UrgentColor.copy(alpha = 0.12f), RoundedCornerShape(12.dp)).padding(12.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            "NAQD: mijozdan ${som(d.payment.collectFromCustomerSom)} oling",
+                            s.cashCollectTitle(som(d.payment.collectFromCustomerSom, s.somSuffix)),
                             color = UrgentColor,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
-                        Text(
-                            "Restoranga pul bermaysiz: naqd pulni keyin adminga topşirasiz.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                        Text(s.cashCollectHint, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             } else {
                 Text(
-                    "Karta bilan tölangan — mijozdan pul olinmaydi. Sizga: ${som(d.courierSom)}",
+                    s.cardPaidActiveNote(som(d.courierSom, s.somSuffix)),
                     color = OkColor,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -149,8 +150,7 @@ fun DeliveryCard(
 
             if (d.arrivedAt != null) {
                 Text(
-                    if (noShowLeftSec > 0) "Manzilda kutilyapti • «Mijoz olmadi» ${mmss(noShowLeftSec)} dan keyin oçiladi"
-                    else "10 daqiqa ötdi: mijoz çiqmasa «Mijoz olmadi»ni bosing.",
+                    if (noShowLeftSec > 0) s.waitingAtDoor(mmss(noShowLeftSec)) else s.tenMinPassed,
                     color = if (noShowLeftSec > 0) WarnColor else UrgentColor,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -164,19 +164,22 @@ fun DeliveryCard(
                             Button(
                                 onClick = { onAction(action) },
                                 enabled = !busy,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                                 modifier = Modifier.fillMaxWidth().height(56.dp),
                             ) {
                                 if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
-                                else Text(actionLabel(action))
+                                else Text(actionLabel(action, s), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                         DeliveryAction.ARRIVED -> {
                             OutlinedButton(
                                 onClick = { onAction(action) },
                                 enabled = !busy,
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth().height(50.dp),
                             ) {
-                                Text(actionLabel(action))
+                                Text(actionLabel(action, s), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                         DeliveryAction.DELIVERED -> {
@@ -184,11 +187,12 @@ fun DeliveryCard(
                             Button(
                                 onClick = { confirm = action },
                                 enabled = enabled,
-                                colors = ButtonDefaults.buttonColors(containerColor = OkColor, contentColor = Color.White),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
                                 modifier = Modifier.fillMaxWidth().height(58.dp),
                             ) {
                                 if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
-                                else Text(actionLabel(action))
+                                else Text(actionLabel(action, s), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                         DeliveryAction.NO_SHOW -> {
@@ -196,11 +200,15 @@ fun DeliveryCard(
                             OutlinedButton(
                                 onClick = { confirm = action },
                                 enabled = enabled,
+                                shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = UrgentColor),
                                 border = BorderStroke(1.5.dp, if (enabled) UrgentColor else NeutralColor.copy(alpha = 0.4f)),
                                 modifier = Modifier.fillMaxWidth().height(50.dp),
                             ) {
-                                Text(if (noShowLeftSec > 0) "Mijoz olmadi (${mmss(noShowLeftSec)})" else actionLabel(action))
+                                Text(
+                                    if (noShowLeftSec > 0) s.noShowLockedBtn(mmss(noShowLeftSec)) else actionLabel(action, s),
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
                     }
@@ -211,13 +219,12 @@ fun DeliveryCard(
 
     confirm?.let { action ->
         val (title, body, okText) = if (action == DeliveryAction.DELIVERED) {
-            Triple("Yetkazildimi?", "Taom mijozga topşirildimi? GPS joylaşuvingiz yoziladi.", "Ha, yetkazildi")
+            Triple(s.confirmDeliveredTitle, s.confirmDeliveredBody, s.confirmDeliveredOk)
         } else {
             Triple(
-                "Mijoz olmadimi?",
-                if (d.payment.method == "CASH") "Buyurtma bekor qilinadi, mijozga ogohlantiriş yoziladi. Taomni restoranga qaytaring."
-                else "Buyurtma bekor qilinadi va mijozga ogohlantiriş yoziladi.",
-                "Ha, mijoz olmadi",
+                s.confirmNoShowTitle,
+                if (d.payment.method == "CASH") s.confirmNoShowCashBody else s.confirmNoShowCardBody,
+                s.confirmNoShowOk,
             )
         }
         AlertDialog(
@@ -225,7 +232,7 @@ fun DeliveryCard(
             title = { Text(title) },
             text = { Text(body) },
             confirmButton = { TextButton(onClick = { confirm = null; onAction(action) }) { Text(okText) } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Ortga") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text(s.cancelBack) } },
         )
     }
 }
@@ -247,36 +254,37 @@ private fun PlaceBlock(
     map: MapLinksDto?,
     lat: Double?,
     lng: Double?,
+    s: CourierStrings,
     context: Context,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         if (name != null) Text(name, style = MaterialTheme.typography.titleMedium)
-        Text(address ?: "Manzil kiritilmagan", style = MaterialTheme.typography.bodyLarge)
+        Text(address ?: s.addressMissing, style = MaterialTheme.typography.bodyLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
             if (!phone.isNullOrBlank()) {
-                OutlinedButton(onClick = { dial(context, phone) }) {
+                OutlinedButton(onClick = { dial(context, phone) }, shape = RoundedCornerShape(10.dp)) {
                     Icon(Icons.Filled.Call, null, Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
                     Text(phone, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (map != null) {
-                OutlinedButton(onClick = { openUrl(context, map.yandex) }) {
+                OutlinedButton(onClick = { openUrl(context, map.yandex, s) }, shape = RoundedCornerShape(10.dp)) {
                     Icon(Icons.Filled.Map, null, Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Yandex xarita", style = MaterialTheme.typography.bodyMedium)
+                    Text(s.yandexMap, style = MaterialTheme.typography.bodyMedium)
                 }
-                OutlinedButton(onClick = { openUrl(context, map.google) }) {
+                OutlinedButton(onClick = { openUrl(context, map.google, s) }, shape = RoundedCornerShape(10.dp)) {
                     Icon(Icons.Filled.Map, null, Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Google xarita", style = MaterialTheme.typography.bodyMedium)
+                    Text(s.googleMap, style = MaterialTheme.typography.bodyMedium)
                 }
             } else if (lat != null && lng != null) {
-                OutlinedButton(onClick = { openUrl(context, "geo:$lat,$lng?q=$lat,$lng") }) {
+                OutlinedButton(onClick = { openUrl(context, "geo:$lat,$lng?q=$lat,$lng", s) }, shape = RoundedCornerShape(10.dp)) {
                     Icon(Icons.Filled.Map, null, Modifier.size(18.dp))
                     Spacer(Modifier.size(6.dp))
-                    Text("Xarita", style = MaterialTheme.typography.bodyMedium)
+                    Text(s.genericMap, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -289,10 +297,10 @@ private fun dial(context: Context, phone: String) {
     }
 }
 
-private fun openUrl(context: Context, url: String) {
+private fun openUrl(context: Context, url: String, s: CourierStrings) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "Xarita ilovasi topilmadi", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, s.noMapApp, Toast.LENGTH_SHORT).show()
     }
 }

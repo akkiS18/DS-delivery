@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.dsdelivery.courier.ui.AppLang
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +22,9 @@ class SessionStore(private val context: Context) {
 
     private val _duty = MutableStateFlow(prefs.getBoolean(KEY_DUTY, true))
     val duty: StateFlow<Boolean> = _duty.asStateFlow()
+
+    private val _lang = MutableStateFlow(AppLang.fromCode(prefs.getString(KEY_LANG, null)))
+    val lang: StateFlow<AppLang> = _lang.asStateFlow()
 
     val token: String? get() = prefs.getString(KEY_TOKEN, null)
     val isLoggedIn: Boolean get() = _account.value != null && !token.isNullOrBlank()
@@ -77,6 +81,11 @@ class SessionStore(private val context: Context) {
         _duty.value = on
     }
 
+    fun setLang(lang: AppLang) {
+        prefs.edit().putString(KEY_LANG, lang.code).apply()
+        _lang.value = lang
+    }
+
     private companion object {
         const val TAG = "CourierSession"
         const val KEY_TOKEN = "token"
@@ -85,5 +94,6 @@ class SessionStore(private val context: Context) {
         const val KEY_PHONE = "courier_phone"
         const val KEY_TRANSPORT = "courier_transport"
         const val KEY_DUTY = "duty"
+        const val KEY_LANG = "app_lang"
     }
 }

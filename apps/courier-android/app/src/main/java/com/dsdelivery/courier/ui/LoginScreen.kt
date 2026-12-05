@@ -1,5 +1,7 @@
 package com.dsdelivery.courier.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -9,15 +11,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,18 +31,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.courier.CourierApp
+import com.dsdelivery.courier.R
 import com.dsdelivery.courier.data.ApiResult
 import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(onSignedIn: () -> Unit) {
     val app = CourierApp.instance
+    val s = LocalStrings.current
+    val lang by app.session.lang.collectAsState()
     val scope = rememberCoroutineScope()
     var phone by remember { mutableStateOf("+998") }
     var password by remember { mutableStateOf("") }
@@ -54,62 +66,89 @@ fun LoginScreen(onSignedIn: () -> Unit) {
                     password = ""
                     onSignedIn()
                 }
-                is ApiResult.Locked -> error = "Juda köp notöğri uriniş. ${(r.retryAfterSeconds + 59) / 60} daqiqadan keyin qayta urinib köring."
-                is ApiResult.Offline -> error = "Internet yöq. Ulanişni tekşiring."
+                is ApiResult.Locked -> error = "${s.errLockedPrefix} ${(r.retryAfterSeconds + 59) / 60} ${s.errLockedSuffix}"
+                is ApiResult.Offline -> error = s.errOffline
                 is ApiResult.Failed -> error = when (r.code) {
-                    401 -> "Telefon raqami yoki parol notöğri."
-                    403 -> "Hisobingiz öçirilgan. Administrator bilan boğlaning."
-                    404 -> "Kuryer xizmati hozirça öçirilgan."
-                    else -> "Kirib bölmadi. Birozdan keyin qayta urinib köring."
+                    401 -> s.err401
+                    403 -> s.err403
+                    404 -> s.err404
+                    else -> s.errOther
                 }
-                is ApiResult.Unauthorized -> error = "Telefon raqami yoki parol notöğri."
+                is ApiResult.Unauthorized -> error = s.err401
             }
             busy = false
         }
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 48.dp),
-        verticalArrangement = Arrangement.Center,
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text("DS Kuryer", style = MaterialTheme.typography.titleLarge)
-        Text("DS Delivery kuryerlari uçun", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-        Spacer(Modifier.height(32.dp))
-        OutlinedTextField(
-            value = phone,
-            onValueChange = { phone = it.take(20) },
-            label = { Text("Telefon raqami (+998...)") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text("Parol") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        error?.let {
-            Spacer(Modifier.height(12.dp))
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        }
-        Spacer(Modifier.height(24.dp))
-        Button(
-            onClick = { submit() },
-            enabled = !busy && phone.isNotBlank() && password.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+        LanguageSelectorRow(current = lang, onSelect = { app.session.setLang(it) })
+
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
-            else Text("Kiriş")
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shadowElevation = 2.dp,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_courier_bag_logo),
+                    contentDescription = s.appTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(96.dp).clip(RoundedCornerShape(24.dp)),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(s.appTitle, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(4.dp))
+            Text(s.loginSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+            Spacer(Modifier.height(28.dp))
+
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { phone = it.take(20) },
+                label = { Text(s.phoneLabel) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = { Text(s.passwordLabel) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            error?.let {
+                Spacer(Modifier.height(12.dp))
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = { submit() },
+                enabled = !busy && phone.isNotBlank() && password.isNotEmpty(),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
+                else Text(s.loginBtn, style = MaterialTheme.typography.labelLarge)
+            }
         }
-        Spacer(Modifier.height(16.dp))
+
         Text(
-            "Telefon raqami va parolni administrator beradi.",
+            s.loginAdminHint,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.align(Alignment.CenterHorizontally),
