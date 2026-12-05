@@ -25,7 +25,7 @@ for c in "$PROJECT-backend-1" "$PROJECT-db-1" ds-edge-caddy-1; do
     c="$PROJECT-caddy-1"
   fi
   st="$(docker inspect -f '{{.State.Status}}/{{if .State.Health}}{{.State.Health.Status}}{{else}}-{{end}}' "$c" 2>/dev/null || echo missing)"
-  containers_tsv="${containers_tsv}${c}|${st}\n"
+  containers_tsv="${containers_tsv}${c}|${st}"$'\n'
 done
 
 JSON_PAYLOAD="$(
