@@ -111,6 +111,7 @@ interface AdminApi {
     @POST("api/v1/admin/couriers") suspend fun createCourier(@Body body: CreateCourierRequest): Response<CourierCredentialResponse>
     @PATCH("api/v1/admin/couriers/{id}") suspend fun updateCourier(@Path("id") id: String, @Body body: RequestBody): Response<CourierResponse>
     @POST("api/v1/admin/couriers/{id}/password") suspend fun resetCourierPassword(@Path("id") id: String): Response<CourierCredentialResponse>
+    @PUT("api/v1/admin/couriers/{id}/photo/{kind}") suspend fun setCourierPhoto(@Path("id") id: String, @Path("kind") kind: String, @Body body: RequestBody): Response<CourierPhotoResponse>
     @GET("api/v1/admin/courier-zones") suspend fun zoneBoard(): Response<ZoneBoardResponse>
     @POST("api/v1/admin/courier-zones") suspend fun createZone(@Body body: RequestBody): Response<ZoneResponse>
     @PATCH("api/v1/admin/courier-zones/{id}") suspend fun updateZone(@Path("id") id: String, @Body body: RequestBody): Response<ZoneResponse>
@@ -313,19 +314,39 @@ class Repository(private val session: SessionStore) {
 
     // ---- DS Kuryer K1 ----
     suspend fun couriers(): ApiResult<CouriersResponse> = call { api.couriers() }
-    suspend fun createCourier(name: String, phone: String, transport: String, cashLimitSom: Long?): ApiResult<CourierCredentialResponse> =
-        call { api.createCourier(CreateCourierRequest(name.trim(), phone.trim(), transport, cashLimitSom)) }
+    suspend fun createCourier(
+        name: String, phone: String, transport: String, cashLimitSom: Long?,
+        vehicleModel: String? = null, vehicleColor: String? = null, vehiclePlate: String? = null,
+    ): ApiResult<CourierCredentialResponse> =
+        call {
+            api.createCourier(
+                CreateCourierRequest(
+                    name.trim(), phone.trim(), transport, cashLimitSom,
+                    vehicleModel?.trim()?.ifBlank { null },
+                    vehicleColor?.trim()?.ifBlank { null },
+                    vehiclePlate?.trim()?.ifBlank { null }?.uppercase(),
+                ),
+            )
+        }
     /** Only the given fields change. [clearCashLimit] = back to the default limit from the settings. */
     suspend fun updateCourier(
         id: String, name: String? = null, transport: String? = null, cashLimitSom: Long? = null, clearCashLimit: Boolean = false, isActive: Boolean? = null,
+        vehicleModel: String? = null, clearVehicleModel: Boolean = false,
+        vehicleColor: String? = null, clearVehicleColor: Boolean = false,
+        vehiclePlate: String? = null, clearVehiclePlate: Boolean = false,
     ): ApiResult<CourierResponse> {
         val body = linkedMapOf<String, Any?>()
         name?.let { body["name"] = it.trim() }
         transport?.let { body["transport"] = it }
         if (clearCashLimit) body["cashLimitSom"] = null else cashLimitSom?.let { body["cashLimitSom"] = it }
+        if (clearVehicleModel) body["vehicleModel"] = null else vehicleModel?.let { body["vehicleModel"] = it.trim() }
+        if (clearVehicleColor) body["vehicleColor"] = null else vehicleColor?.let { body["vehicleColor"] = it.trim() }
+        if (clearVehiclePlate) body["vehiclePlate"] = null else vehiclePlate?.let { body["vehiclePlate"] = it.trim().uppercase() }
         isActive?.let { body["isActive"] = it }
         return call { api.updateCourier(id, json(body)) }
     }
+    suspend fun setCourierPhoto(id: String, kind: String, jpeg: ByteArray): ApiResult<CourierPhotoResponse> =
+        call { api.setCourierPhoto(id, kind, jpeg.toRequestBody("image/jpeg".toMediaType())) }
     suspend fun resetCourierPassword(id: String): ApiResult<CourierCredentialResponse> = call { api.resetCourierPassword(id) }
 
     suspend fun zoneBoard(): ApiResult<ZoneBoardResponse> = call { api.zoneBoard() }

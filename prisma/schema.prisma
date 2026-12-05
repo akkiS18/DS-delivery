@@ -1270,6 +1270,9 @@ model Courier {
   phone             String           @unique
   /// FOOT | BIKE | MOTO | CAR (DB check).
   transport         String
+  vehicleModel      String?
+  vehicleColor      String?
+  vehiclePlate      String?
   /// Largest cash (food money + DS share) the courier may hold before handing it to an admin. NULL = the platform default setting.
   cashLimitSom      Int?
   isActive          Boolean           @default(true)
@@ -1288,9 +1291,25 @@ model Courier {
   deliveries        CourierDelivery[]
   offers            CourierOffer[]
   ledgerEntries     CourierLedgerEntry[]
+  photos            CourierPhoto[]
 
   @@index([isActive])
   @@index([isOnline, lastLocationAt])
+}
+
+/// Compressed WebP photos of a courier: kind = 'DRIVER' (avatar) or 'VEHICLE' (car/scooter/bike).
+model CourierPhoto {
+  courierId String
+  courier   Courier  @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  /// DRIVER | VEHICLE (DB check).
+  kind      String
+  mime      String
+  data      Bytes
+  sha256    String
+  version   Int      @default(1)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@id([courierId, kind])
 }
 
 /// Opaque bearer token of the courier app; only its SHA-256 is stored.

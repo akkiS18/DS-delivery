@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-data class GeoFix(val lat: Double, val lng: Double, val accuracyM: Float, val atMs: Long)
+data class GeoFix(val lat: Double, val lng: Double, val accuracyM: Float, val atMs: Long, val bearing: Float? = null)
 
 enum class LocationProblem { NO_PERMISSION, NO_PROVIDER, TIMEOUT }
 
@@ -33,6 +33,7 @@ class LocationTracker(private val context: Context) {
     val latest: StateFlow<GeoFix?> = _latest.asStateFlow()
 
     private var listening = false
+    private var highFrequency = false
     private val listener = LocationListener { loc -> record(loc) }
 
     fun hasPermission(): Boolean =
@@ -42,15 +43,31 @@ class LocationTracker(private val context: Context) {
         runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }
             .getOrDefault(false)
 
+    /** Switches between 4s/8m active-delivery tracking and 10s/15m idle tracking cleanly. */
+    fun setHighFrequency(active: Boolean) {
+        if (highFrequency == active) return
+        highFrequency = active
+        if (listening) {
+            mainHandler.post {
+                if (!listening) return@post
+                runCatching { lm.removeUpdates(listener) }
+                listening = false
+                startUpdates()
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun startUpdates() {
         if (listening || !hasPermission()) return
         mainHandler.post {
             if (listening || !hasPermission()) return@post
             var attached = false
+            val gpsMs = if (highFrequency) 4_000L else 10_000L
+            val gpsMinM = if (highFrequency) 8f else 15f
             if (runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
                 runCatching {
-                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 10_000L, 15f, listener, Looper.getMainLooper())
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, gpsMs, gpsMinM, listener, Looper.getMainLooper())
                     attached = true
                 }
             }
@@ -92,6 +109,7 @@ class LocationTracker(private val context: Context) {
             lng = loc.longitude,
             accuracyM = if (loc.hasAccuracy()) loc.accuracy else Float.MAX_VALUE,
             atMs = System.currentTimeMillis(),
+            bearing = if (loc.hasBearing()) loc.bearing else null,
         )
         _latest.value = fix
     }

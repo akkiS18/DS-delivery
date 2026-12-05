@@ -17,6 +17,7 @@ import { addAppCustomerMessage } from '../support/conversation.js';
 import { createAppTicket } from '../support/service.js';
 import { RATING_REASONS, NOTE_MAX, rateOrder } from '../ratings/service.js';
 import { readRestaurantImage } from '../restaurant/image.js';
+import { courierPhotoUrl, parsePhotoKind, readCourierPhoto } from '../courier/photos.js';
 import { parseWidth } from '../images/variants.js';
 import { sendImage } from '../images/serve.js';
 import { publicBanners, readBannerImage } from '../promotions/service.js';
@@ -272,6 +273,14 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
   app.get('/banners', async () => ({ banners: await publicBanners() }));
   app.get<{ Params: { id: string } }>('/banners/:id/image', { config: { public: true } }, async (request, reply) => {
     const img = await readBannerImage(idParam.parse(request.params.id));
+    if (!img) throw httpError(404, 'NOT_FOUND');
+    return sendImage(request, reply, img);
+  });
+  // Courier profile & vehicle photo (compressed WebP, immutable per ?v=<version>).
+  app.get<{ Params: { id: string; kind: string } }>('/couriers/:id/photo/:kind', { config: { public: true } }, async (request, reply) => {
+    const kind = parsePhotoKind(request.params.kind);
+    if (!kind) throw httpError(404, 'NOT_FOUND');
+    const img = await readCourierPhoto(idParam.parse(request.params.id), kind);
     if (!img) throw httpError(404, 'NOT_FOUND');
     return sendImage(request, reply, img);
   });

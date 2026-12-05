@@ -19,7 +19,7 @@ import { loadCourierSettings } from './settings.js';
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const idParams = z.object({ id }).strict();
 const loginSchema = z.object({ phone: z.string().min(1).max(40), password: z.string().min(1).max(200) }).strict();
-const locationSchema = z.object({ lat: z.number(), lng: z.number() }).strict();
+const locationSchema = z.object({ lat: z.number(), lng: z.number(), heading: z.number().min(0).max(360).nullable().optional() }).strict();
 const optionalLocationSchema = z.object({ lat: z.number().optional(), lng: z.number().optional() }).strict();
 const dutySchema = z.object({ online: z.boolean(), lat: z.number().optional(), lng: z.number().optional() }).strict();
 
@@ -121,7 +121,7 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
   app.post('/location', async (request, reply) => {
     const s = await requireCourierSession(request);
     const body = locationSchema.parse(request.body);
-    return guarded(reply, () => updateCourierLocation({ courierId: s.courier.id, lat: body.lat, lng: body.lng }));
+    return guarded(reply, () => updateCourierLocation({ courierId: s.courier.id, lat: body.lat, lng: body.lng, heading: body.heading ?? null }));
   });
 
   app.post('/offers/:id/accept', async (request, reply) => {

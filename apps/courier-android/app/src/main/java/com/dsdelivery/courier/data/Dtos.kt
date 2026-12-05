@@ -138,6 +138,7 @@ data class DutyResponse(
 data class LocationRequest(
     @SerializedName("lat") val lat: Double,
     @SerializedName("lng") val lng: Double,
+    @SerializedName("heading") val heading: Float? = null,
 )
 
 data class OptionalLocationRequest(

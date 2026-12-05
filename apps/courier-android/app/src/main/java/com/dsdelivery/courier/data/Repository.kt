@@ -97,7 +97,8 @@ class Repository(private val session: SessionStore) {
     suspend fun logout(): ApiResult<Unit> = call { api.logout() }
     suspend fun state(): ApiResult<CourierStateResponse> = call { api.state() }
     suspend fun duty(online: Boolean, lat: Double? = null, lng: Double? = null): ApiResult<DutyResponse> = call { api.duty(DutyRequest(online, lat, lng)) }
-    suspend fun location(lat: Double, lng: Double): ApiResult<DutyResponse> = call { api.location(LocationRequest(lat, lng)) }
+    suspend fun location(lat: Double, lng: Double, heading: Float? = null): ApiResult<DutyResponse> =
+        call { api.location(LocationRequest(lat, lng, heading)) }
     suspend fun acceptOffer(id: String, lat: Double?, lng: Double?): ApiResult<Unit> = call { api.acceptOffer(id, OptionalLocationRequest(lat, lng)) }
     suspend fun declineOffer(id: String): ApiResult<Unit> = call { api.declineOffer(id) }
     suspend fun pickedUp(id: String, lat: Double?, lng: Double?): ApiResult<Unit> = call { api.pickedUp(id, OptionalLocationRequest(lat, lng)) }

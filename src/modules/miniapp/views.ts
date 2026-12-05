@@ -12,6 +12,8 @@ import { prepClock } from '../restaurant-orders/service.js';
 import { eligibleCompanyWhere } from '../taxi/assignment.js';
 import { taxiStage, type TaxiStage } from '../taxi/workflow.js';
 import { publicRatings, ratingWindow, rankingEnabled, rankingScores } from '../ratings/service.js';
+import { getLiveLocation, LIVE_STALE_MS } from '../courier/live-location.js';
+import { courierPhotoUrl } from '../courier/photos.js';
 
 /** What the Mini App is allowed to see. Built from real backend rows only; nothing here is demo data. */
 
@@ -173,13 +175,27 @@ export function customerStage(
 }
 
 const orderInclude = {
-  restaurant: { select: { id: true, name: true, defaultPrepMinutes: true, pickupPhone: true, pickupAddress: true, image: { select: { version: true } }, logo: { select: { version: true } } } },
+  restaurant: { select: { id: true, name: true, defaultPrepMinutes: true, pickupPhone: true, pickupAddress: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } } } },
   taxiCompany: { select: { name: true } },
   items: { where: { supersededAt: null }, select: { productId: true, name: true, unitSom: true, quantity: true, subtotalSom: true } },
   // number: the approved payee number the customer is shown (payeeNumber() needs it; without it the screen says "not configured").
   payment: { include: { card: { select: { last4: true, isTest: true, number: true, holderName: true } } } },
   taxiDispatches: { orderBy: { attemptNo: 'desc' as const }, take: 1, select: { status: true, deliveredAt: true, taxiCompany: { select: { name: true } } } },
-  courierDeliveries: { orderBy: { createdAt: 'desc' as const }, take: 1, select: { status: true, feeCashSom: true, deliveredAt: true, courier: { select: { name: true, phone: true } } } },
+  courierDeliveries: {
+    orderBy: { createdAt: 'desc' as const },
+    take: 1,
+    select: {
+      status: true, feeCashSom: true, arrivedAt: true, deliveredAt: true,
+      courier: {
+        select: {
+          id: true, name: true, phone: true, transport: true,
+          vehicleModel: true, vehicleColor: true, vehiclePlate: true,
+          lastLat: true, lastLng: true, lastLocationAt: true,
+          photos: { select: { kind: true, version: true } },
+        },
+      },
+    },
+  },
   refundRequests: { orderBy: { number: 'desc' as const }, take: 1, select: { status: true, receiptKey: true } },
   rating: { select: { stars: true, reasons: true, note: true } },
 } as const;
@@ -296,11 +312,35 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
     prep: customerPrep(o, now),
     readyAt: o.readyAt?.toISOString() ?? null,
     taxi: taxi ? { stage: taxiSt, companyName: taxi.taxiCompany.name } : null,
-    courier: courierActive ? {
-      status: courierActive.status,
-      name: courierAssigned ? (courierActive.courier?.name ?? null) : null,
-      phone: courierAssigned ? (courierActive.courier?.phone ?? null) : null,
-    } : null,
+    courier: (() => {
+      if (!courierActive) return null;
+      const c = courierAssigned ? courierActive.courier : null;
+      const inTransit = ['ASSIGNED', 'PICKED_UP'].includes(courierActive.status);
+      const ramLive = inTransit && c ? getLiveLocation(c.id, now.getTime()) : null;
+      const dbFresh = !ramLive && inTransit && c && c.lastLat != null && c.lastLng != null && c.lastLocationAt && (now.getTime() - c.lastLocationAt.getTime() <= LIVE_STALE_MS)
+        ? { lat: c.lastLat, lng: c.lastLng, heading: null as number | null, updatedAt: c.lastLocationAt.toISOString() }
+        : null;
+      const live = ramLive ?? dbFresh;
+      const driverVer = c?.photos.find(p => p.kind === 'DRIVER')?.version;
+      const vehicleVer = c?.photos.find(p => p.kind === 'VEHICLE')?.version;
+      return {
+        status: courierActive.status,
+        name: c?.name ?? null,
+        phone: c?.phone ?? null,
+        transport: c?.transport ?? null,
+        vehicleModel: c?.vehicleModel ?? null,
+        vehicleColor: c?.vehicleColor ?? null,
+        vehiclePlate: c?.vehiclePlate ?? null,
+        driverPhotoUrl: c ? courierPhotoUrl(c.id, 'driver', driverVer) : null,
+        vehiclePhotoUrl: c ? courierPhotoUrl(c.id, 'vehicle', vehicleVer) : null,
+        arrivedAt: courierAssigned ? (courierActive.arrivedAt?.toISOString() ?? null) : null,
+        live,
+        mapPoints: inTransit ? {
+          restaurant: o.restaurant.pickupLat != null && o.restaurant.pickupLng != null ? { lat: o.restaurant.pickupLat, lng: o.restaurant.pickupLng } : null,
+          customer: o.deliveryLat != null && o.deliveryLng != null ? { lat: o.deliveryLat, lng: o.deliveryLng } : null,
+        } : null,
+      };
+    })(),
     // The taxi service the customer picked (or the one assigned automatically); shown on the order before any dispatch exists.
     taxiCompanyName: o.taxiCompany?.name ?? null,
     deliveredAt: deliveredAt?.toISOString() ?? null, // the operator-confirmed (taxi), courier-reported, or restaurant-reported (self delivery) time; nothing earlier counts as delivered

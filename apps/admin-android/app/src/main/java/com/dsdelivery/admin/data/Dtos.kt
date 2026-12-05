@@ -708,6 +708,11 @@ data class CourierRowDto(
     @SerializedName("id") val id: String, @SerializedName("name") val name: String, @SerializedName("phone") val phone: String,
     /** FOOT / BIKE / MOTO / CAR */
     @SerializedName("transport") val transport: String, @SerializedName("isActive") val isActive: Boolean,
+    @SerializedName("vehicleModel") val vehicleModel: String? = null,
+    @SerializedName("vehicleColor") val vehicleColor: String? = null,
+    @SerializedName("vehiclePlate") val vehiclePlate: String? = null,
+    @SerializedName("driverPhotoUrl") val driverPhotoUrl: String? = null,
+    @SerializedName("vehiclePhotoUrl") val vehiclePhotoUrl: String? = null,
     /** null = the default limit from the courier settings. */
     @SerializedName("cashLimitSom") val cashLimitSom: Long?,
     @SerializedName("effectiveCashLimitSom") val effectiveCashLimitSom: Long,
@@ -719,7 +724,11 @@ data class CouriersResponse(@SerializedName("couriers") val couriers: List<Couri
 data class CreateCourierRequest(
     @SerializedName("name") val name: String, @SerializedName("phone") val phone: String, @SerializedName("transport") val transport: String,
     @SerializedName("cashLimitSom") val cashLimitSom: Long? = null,
+    @SerializedName("vehicleModel") val vehicleModel: String? = null,
+    @SerializedName("vehicleColor") val vehicleColor: String? = null,
+    @SerializedName("vehiclePlate") val vehiclePlate: String? = null,
 )
+data class CourierPhotoResponse(@SerializedName("ok") val ok: Boolean, @SerializedName("version") val version: Int, @SerializedName("photoUrl") val photoUrl: String? = null)
 /** The one-time password of a new courier or a reset. It is never shown again. */
 data class CourierCredentialResponse(
     @SerializedName("ok") val ok: Boolean, @SerializedName("name") val name: String, @SerializedName("phone") val phone: String,

@@ -1,5 +1,7 @@
 package com.dsdelivery.admin.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -59,8 +62,10 @@ import com.dsdelivery.admin.ui.kit.PrimaryButton
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.StatusChip
 import com.google.gson.Gson
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The parts of Yana > Kuryerlar, as a row of chips (like the Pul tab). */
 private enum class CourierSection(val label: String) {
@@ -196,6 +201,7 @@ private fun editorPayload(t: EditorTarget, board: ZoneBoardResponse, points: Lis
 @Composable
 private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (String) -> Unit) {
     val app = AdminApp.instance
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var couriers by remember { mutableStateOf<List<CourierRowDto>?>(null) }
     var testEnabled by remember { mutableStateOf(false) }
@@ -209,6 +215,7 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
     var resetFor by remember { mutableStateOf<CourierRowDto?>(null) }
     var toggleFor by remember { mutableStateOf<CourierRowDto?>(null) }
     var secret by remember { mutableStateOf<CourierCredentialResponse?>(null) }
+    var photoTarget by remember { mutableStateOf<Pair<CourierRowDto, String>?>(null) }
 
     suspend fun load() {
         if (loading) return
@@ -224,6 +231,27 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
         while (true) {
             load()
             delay(30_000) // "Hozir ilovada" follows the courier app's calls
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val target = photoTarget
+        photoTarget = null
+        if (uri == null || target == null || saving) return@rememberLauncherForActivityResult
+        saving = true
+        scope.launch {
+            val jpeg = withContext(Dispatchers.IO) { ImagePrep.prepare(context, uri) }
+            if (jpeg == null) {
+                onMessage("Rasmni öqib bölmadi. Boşqa rasm tanlang.")
+            } else {
+                val res = unwrapCourier(app.repository.setCourierPhoto(target.first.id, target.second, jpeg), onMessage)
+                if (res != null) {
+                    val label = if (target.second == "driver") "Haydovçi rasmi" else "Transport rasmi"
+                    onMessage("${target.first.name}: $label saqlandi.")
+                    load()
+                }
+            }
+            saving = false
         }
     }
 
@@ -248,14 +276,34 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                         StatusChip(if (c.isActive) "Faol" else "Öçirilgan", if (c.isActive) Tone.OK else Tone.NEUTRAL)
                         val seen = lastSeenText(c.lastSeenAt)
                         StatusChip(seen?.first ?: "Ilovaga hali kirmagan", if (seen?.second == true) Tone.OK else Tone.NEUTRAL)
+                        if (c.driverPhotoUrl != null) StatusChip("Haydovçi rasmi ✓", Tone.OK)
+                        if (c.vehiclePhotoUrl != null && c.transport != "FOOT") StatusChip("Transport rasmi ✓", Tone.OK)
                     }
                     Text("${phoneText(c.phone)} • ${transportLabel(c.transport)}", style = MaterialTheme.typography.bodyMedium)
+                    val vehicleSummary = listOfNotNull(
+                        c.vehicleColor?.takeIf { it.isNotBlank() },
+                        c.vehicleModel?.takeIf { it.isNotBlank() },
+                        c.vehiclePlate?.takeIf { it.isNotBlank() },
+                    ).joinToString(" • ")
+                    if (vehicleSummary.isNotBlank() && c.transport != "FOOT") {
+                        Text(vehicleSummary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    }
                     Text(
                         "Naqd limiti: ${somText(c.effectiveCashLimitSom)}" + if (c.cashLimitSom == null) " (standart)" else "",
                         style = MaterialTheme.typography.bodyMedium.merge(AmountStyle), color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SecondaryButton("Tahrirlaş", { editing = c }, Modifier, enabled = !saving)
+                        SecondaryButton(if (c.driverPhotoUrl != null) "Haydovçi rasmi ✓" else "Haydovçi rasmi", {
+                            photoTarget = c to "driver"
+                            photoPicker.launch("image/*")
+                        }, Modifier, enabled = !saving)
+                        if (c.transport != "FOOT") {
+                            SecondaryButton(if (c.vehiclePhotoUrl != null) "Transport rasmi ✓" else "Transport rasmi", {
+                                photoTarget = c to "vehicle"
+                                photoPicker.launch("image/*")
+                            }, Modifier, enabled = !saving)
+                        }
                         SecondaryButton("Yangi parol", { resetFor = c }, Modifier, enabled = !saving)
                         SecondaryButton(if (c.isActive) "Öçiriş" else "Yoqiş", { toggleFor = c }, Modifier, enabled = !saving)
                     }
@@ -266,10 +314,10 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
 
     if (adding) CourierDialog(
         initial = null, defaultLimit = defaultLimit, busy = saving, onDismiss = { adding = false },
-        onSave = { name, phone, transport, limit ->
+        onSave = { name, phone, transport, limit, model, color, plate ->
             saving = true
             scope.launch {
-                val res = unwrapCourier(app.repository.createCourier(name, phone, transport, limit), onMessage)
+                val res = unwrapCourier(app.repository.createCourier(name, phone, transport, limit, model, color, plate), onMessage)
                 saving = false
                 if (res != null) { adding = false; secret = res }
                 load()
@@ -303,17 +351,28 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
     editing?.let { c ->
         CourierDialog(
             initial = c, defaultLimit = defaultLimit, busy = saving, onDismiss = { editing = null },
-            onSave = { name, _, transport, limit ->
+            onSave = { name, _, transport, limit, model, color, plate ->
                 val newName = name.takeIf { it != c.name }
                 val newTransport = transport.takeIf { it != c.transport }
                 val limitChanged = limit != c.cashLimitSom
-                if (newName == null && newTransport == null && !limitChanged) { editing = null; onMessage("Özgariş yöq."); return@CourierDialog }
+                val cleanM = model?.takeIf { it.isNotBlank() }
+                val cleanC = color?.takeIf { it.isNotBlank() }
+                val cleanP = plate?.takeIf { it.isNotBlank() }?.uppercase()
+                val modelChanged = cleanM != c.vehicleModel
+                val colorChanged = cleanC != c.vehicleColor
+                val plateChanged = cleanP != c.vehiclePlate
+                if (newName == null && newTransport == null && !limitChanged && !modelChanged && !colorChanged && !plateChanged) {
+                    editing = null; onMessage("Özgariş yöq."); return@CourierDialog
+                }
                 saving = true
                 scope.launch {
                     val res = unwrapCourier(
                         app.repository.updateCourier(
                             c.id, name = newName, transport = newTransport,
                             cashLimitSom = if (limitChanged) limit else null, clearCashLimit = limitChanged && limit == null,
+                            vehicleModel = if (modelChanged) cleanM else null, clearVehicleModel = modelChanged && cleanM == null,
+                            vehicleColor = if (colorChanged) cleanC else null, clearVehicleColor = colorChanged && cleanC == null,
+                            vehiclePlate = if (plateChanged) cleanP else null, clearVehiclePlate = plateChanged && cleanP == null,
                         ),
                         onMessage,
                     )
@@ -371,12 +430,15 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
 @Composable
 private fun CourierDialog(
     initial: CourierRowDto?, defaultLimit: Long?, busy: Boolean, onDismiss: () -> Unit,
-    onSave: (name: String, phone: String, transport: String, limit: Long?) -> Unit,
+    onSave: (name: String, phone: String, transport: String, limit: Long?, model: String?, color: String?, plate: String?) -> Unit,
 ) {
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var phone by remember { mutableStateOf(initial?.phone?.let { phoneText(it) } ?: "+998 ") }
     var transport by remember { mutableStateOf(initial?.transport) }
     var limitText by remember { mutableStateOf(initial?.cashLimitSom?.toString() ?: "") }
+    var vehicleModel by remember { mutableStateOf(initial?.vehicleModel ?: "") }
+    var vehicleColor by remember { mutableStateOf(initial?.vehicleColor ?: "") }
+    var vehiclePlate by remember { mutableStateOf(initial?.vehiclePlate ?: "") }
     val cleanName = name.trim().replace(Regex("\\s+"), " ")
     val nameError = if (name.isNotBlank() && cleanName.length !in 2..80) "Ism 2–80 belgi bölsin." else null
     val normalized = normalizeUzPhone(phone)
@@ -402,20 +464,42 @@ private fun CourierDialog(
                         FilterChip(selected = transport == code, onClick = { transport = code }, label = { Text(label) })
                     }
                 }
+                if (transport != null && transport != "FOOT") {
+                    val modelHint = when (transport) {
+                        "CAR" -> "Modeli (masalan: Chevrolet Cobalt)"
+                        "MOTO" -> "Modeli (masalan: Yadea, Honda Dio)"
+                        else -> "Modeli (masalan: Stels, Trek)"
+                    }
+                    FormField(vehicleModel, { if (it.length <= 60) vehicleModel = it }, modelHint)
+                    FormField(vehicleColor, { if (it.length <= 40) vehicleColor = it }, "Rangi (masalan: Oq, Qora)")
+                    if (transport == "CAR" || transport == "MOTO") {
+                        FormField(
+                            vehiclePlate,
+                            { if (it.length <= 24) vehiclePlate = it },
+                            if (transport == "CAR") "Davlat raqami (masalan: 30 A 777 AA)" else "Raqami (ixtiyoriy)",
+                        )
+                    }
+                }
                 FormField(
                     limitText, { if (it.length <= 12) limitText = it }, "Naqd limiti, söm", keyboardType = KeyboardType.Number, error = limitError,
                     hint = "Bös qoldirilsa: standart" + (defaultLimit?.let { " (${somText(it)})" } ?: "") + ". Kuryer qölidagi naqd pul şundan oşmaydi.",
                 )
                 if (initial == null) {
                     Text(
-                        "DS Kuryer ilovasiga kiriş uçun parol keyingi oynada BIR MARTA körsatiladi.",
+                        "DS Kuryer ilovasiga kiriş uçun parol keyingi oynada BIR MARTA körsatiladi. Haydovçi va transport rasmini saqlagandan keyin kartadan yuklaysiz.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && ready, onClick = { onSave(cleanName, normalized ?: initial?.phone ?: "", transport!!, limit) }) {
+            TextButton(enabled = !busy && ready, onClick = {
+                val t = transport!!
+                val m = if (t == "FOOT") null else vehicleModel.trim().ifBlank { null }
+                val c = if (t == "FOOT") null else vehicleColor.trim().ifBlank { null }
+                val p = if (t == "CAR" || t == "MOTO") vehiclePlate.trim().ifBlank { null }?.uppercase() else null
+                onSave(cleanName, normalized ?: initial?.phone ?: "", t, limit, m, c, p)
+            }) {
                 Text(if (initial == null) "Qöşiş" else "Saqlaş")
             }
         },

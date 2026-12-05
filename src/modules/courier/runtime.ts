@@ -10,6 +10,7 @@ import { isPaymentCleared } from '../payment/status.js';
 import { mapLinks } from '../taxi/map-links.js';
 import { isValidPoint, type LatLng } from './geo.js';
 import { loadCourierBalanceFromLedger, recordDeliveryLedgerTx } from './ledger.js';
+import { clearLiveLocation, recordLiveLocation } from './live-location.js';
 import { loadCourierSettings } from './settings.js';
 import {
   canTakeAnotherDelivery,
@@ -200,6 +201,8 @@ export async function setCourierDuty(input: { courierId: string; online: boolean
     },
     select: { id: true, isActive: true, isOnline: true, lastLocationAt: true },
   });
+  if (!input.online) clearLiveLocation(input.courierId);
+  else if (pt) recordLiveLocation(input.courierId, { lat: pt[0], lng: pt[1] }, now.getTime(), true);
   return {
     online: updated.isOnline,
     effectiveOnline: isCourierOnline(updated, now),
@@ -207,14 +210,20 @@ export async function setCourierDuty(input: { courierId: string; online: boolean
   };
 }
 
-export async function updateCourierLocation(input: { courierId: string; lat: number; lng: number; now?: Date }) {
+export async function updateCourierLocation(input: { courierId: string; lat: number; lng: number; heading?: number | null; now?: Date }) {
   const now = input.now ?? new Date();
   const pt = pointOrThrow(input.lat, input.lng);
-  const updated = await db.courier.update({
-    where: { id: input.courierId },
-    data: { lastLat: pt[0], lastLng: pt[1], lastLocationAt: now },
-    select: { isActive: true, isOnline: true, lastLocationAt: true },
-  });
+  const { shouldFlushDb } = recordLiveLocation(input.courierId, { lat: pt[0], lng: pt[1], heading: input.heading ?? null }, now.getTime(), false);
+  const updated = shouldFlushDb
+    ? await db.courier.update({
+        where: { id: input.courierId },
+        data: { lastLat: pt[0], lastLng: pt[1], lastLocationAt: now },
+        select: { isActive: true, isOnline: true, lastLocationAt: true },
+      })
+    : await db.courier.findUniqueOrThrow({
+        where: { id: input.courierId },
+        select: { isActive: true, isOnline: true },
+      }).then(c => ({ ...c, lastLocationAt: now }));
   return {
     online: updated.isOnline,
     effectiveOnline: isCourierOnline(updated, now),
@@ -573,6 +582,7 @@ export async function completeCourierDelivery(input: {
     };
   });
 
+  if (txResult.changed) recordLiveLocation(input.courierId, { lat: pt[0], lng: pt[1] }, now.getTime(), true);
   if (txResult.changed && txResult.suspicious) {
     await notifyAdmins(
       `⚠️ Shubhali yetkazish #${txResult.orderCode}: kuryer ${txResult.courierName} mijoz nuqtasidan ${txResult.distanceM} m uzoqda „Yetkazildi“ni bosdi.`,
@@ -675,6 +685,7 @@ export async function reportCourierNoShow(input: { courierId: string; deliveryId
   });
 
   if (txResult.changed) {
+    recordLiveLocation(input.courierId, { lat: pt[0], lng: pt[1] }, now.getTime(), true);
     const returnNote = txResult.cashOrder ? ' Naqd buyurtma: taom restoranga qaytariladi.' : '';
     const strikeNote = txResult.strikes !== null ? ` Mijoz ogohlantirishlari: ${txResult.strikes}.` : '';
     await notifyAdmins(

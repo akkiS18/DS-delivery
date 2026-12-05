@@ -5,6 +5,7 @@ import { hashPassword } from '../restaurant-auth/password.js';
 import { generatePassword } from '../restaurant/provision.js';
 import { isSupportAdmin } from '../support/service.js';
 import { checkPolygon, isValidPoint, overlappingZones, type LatLng, type ZoneShape } from './geo.js';
+import { courierPhotoUrl } from './photos.js';
 import { quoteCourier, type CourierQuote, type PriceRow } from './pricing.js';
 import { isCourierOnline } from './runtime-rules.js';
 import { CASH_LIMIT_MAX_SOM, loadCourierSettings } from './settings.js';
@@ -27,12 +28,22 @@ const cleanName = (name: string, min: number, max: number): string => {
   if (n.length < min || n.length > max) throw new Error('NOM_NOTOGRI');
   return n;
 };
+const cleanOptionalText = (v: string | null | undefined, max: number, upper = false): string | null => {
+  if (v === undefined || v === null) return null;
+  const s = v.trim().replace(/\s+/g, ' ');
+  if (!s) return null;
+  if (s.length > max) throw new Error('VEHICLE_INFO_INVALID');
+  return upper ? s.toUpperCase() : s;
+};
 const isUniqueViolation = (e: unknown): boolean => e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 // ---------------------------------------------------------------- couriers
 
 export interface CourierRow {
-  id: string; name: string; phone: string; transport: string; isActive: boolean; isOnline: boolean;
+  id: string; name: string; phone: string; transport: string;
+  vehicleModel: string | null; vehicleColor: string | null; vehiclePlate: string | null;
+  driverPhotoUrl: string | null; vehiclePhotoUrl: string | null;
+  isActive: boolean; isOnline: boolean;
   cashLimitSom: number | null; effectiveCashLimitSom: number; lastSeenAt: string | null; lastLocationAt: string | null; createdAt: string;
 }
 
@@ -43,20 +54,34 @@ export async function listCouriers(adminId: string): Promise<CourierRow[]> {
     loadCourierSettings(),
     db.courier.findMany({
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
-      include: { sessions: { where: { revokedAt: null }, orderBy: { lastSeenAt: 'desc' }, take: 1, select: { lastSeenAt: true } } },
+      include: {
+        sessions: { where: { revokedAt: null }, orderBy: { lastSeenAt: 'desc' }, take: 1, select: { lastSeenAt: true } },
+        photos: { select: { kind: true, version: true } },
+      },
     }),
   ]);
-  return couriers.map(c => ({
-    id: c.id, name: c.name, phone: c.phone, transport: c.transport, isActive: c.isActive,
-    isOnline: isCourierOnline({ isActive: c.isActive, isOnline: c.isOnline, lastLocationAt: c.lastLocationAt }, now),
-    cashLimitSom: c.cashLimitSom, effectiveCashLimitSom: c.cashLimitSom ?? settings.defaultCashLimitSom,
-    lastSeenAt: c.sessions[0]?.lastSeenAt.toISOString() ?? null,
-    lastLocationAt: c.lastLocationAt?.toISOString() ?? null,
-    createdAt: c.createdAt.toISOString(),
-  }));
+  return couriers.map(c => {
+    const driverVer = c.photos.find(p => p.kind === 'DRIVER')?.version;
+    const vehicleVer = c.photos.find(p => p.kind === 'VEHICLE')?.version;
+    return {
+      id: c.id, name: c.name, phone: c.phone, transport: c.transport,
+      vehicleModel: c.vehicleModel, vehicleColor: c.vehicleColor, vehiclePlate: c.vehiclePlate,
+      driverPhotoUrl: courierPhotoUrl(c.id, 'driver', driverVer),
+      vehiclePhotoUrl: courierPhotoUrl(c.id, 'vehicle', vehicleVer),
+      isActive: c.isActive,
+      isOnline: isCourierOnline({ isActive: c.isActive, isOnline: c.isOnline, lastLocationAt: c.lastLocationAt }, now),
+      cashLimitSom: c.cashLimitSom, effectiveCashLimitSom: c.cashLimitSom ?? settings.defaultCashLimitSom,
+      lastSeenAt: c.sessions[0]?.lastSeenAt.toISOString() ?? null,
+      lastLocationAt: c.lastLocationAt?.toISOString() ?? null,
+      createdAt: c.createdAt.toISOString(),
+    };
+  });
 }
 
-export async function createCourier(input: { adminId: string; name: string; phone: string; transport: string; cashLimitSom?: number | null }): Promise<{ id: string; name: string; phone: string; password: string }> {
+export async function createCourier(input: {
+  adminId: string; name: string; phone: string; transport: string; cashLimitSom?: number | null;
+  vehicleModel?: string | null; vehicleColor?: string | null; vehiclePlate?: string | null;
+}): Promise<{ id: string; name: string; phone: string; password: string }> {
   requireAdmin(input.adminId);
   const name = cleanName(input.name, 2, 80);
   const phone = normalizeUzPhone(input.phone);
@@ -64,12 +89,19 @@ export async function createCourier(input: { adminId: string; name: string; phon
   if (!isTransport(input.transport)) throw new Error('TRANSPORT_NOTOGRI');
   const cashLimitSom = input.cashLimitSom ?? null;
   if (!validLimit(cashLimitSom)) throw new Error('NAQD_LIMIT_NOTOGRI');
+  const vehicleModel = input.transport === 'FOOT' ? null : cleanOptionalText(input.vehicleModel, 60);
+  const vehicleColor = input.transport === 'FOOT' ? null : cleanOptionalText(input.vehicleColor, 40);
+  const vehiclePlate = input.transport === 'FOOT' ? null : cleanOptionalText(input.vehiclePlate, 24, true);
   const password = generatePassword(phone.slice(4));
   const passwordHash = await hashPassword(password);
   try {
     const c = await db.$transaction(async tx => {
-      const created = await tx.courier.create({ data: { name, phone, transport: input.transport, cashLimitSom, passwordHash, createdBy: input.adminId } });
-      await tx.adminAuditEvent.create({ data: { actorId: input.adminId, action: 'COURIER_CREATED', targetType: 'Courier', targetId: created.id, details: { name, phone, transport: input.transport, cashLimitSom } } });
+      const created = await tx.courier.create({
+        data: { name, phone, transport: input.transport, cashLimitSom, vehicleModel, vehicleColor, vehiclePlate, passwordHash, createdBy: input.adminId },
+      });
+      await tx.adminAuditEvent.create({
+        data: { actorId: input.adminId, action: 'COURIER_CREATED', targetType: 'Courier', targetId: created.id, details: { name, phone, transport: input.transport, cashLimitSom, vehicleModel, vehicleColor, vehiclePlate } },
+      });
       return created;
     });
     return { id: c.id, name: c.name, phone: c.phone, password };
@@ -80,7 +112,13 @@ export async function createCourier(input: { adminId: string; name: string; phon
 }
 
 /** Changes what was sent. Deactivating signs every device out at once (the courier can no longer receive orders or see customer data). */
-export async function updateCourier(input: { adminId: string; courierId: string; patch: { name?: string; transport?: string; cashLimitSom?: number | null; isActive?: boolean } }): Promise<CourierRow | null> {
+export async function updateCourier(input: {
+  adminId: string; courierId: string;
+  patch: {
+    name?: string; transport?: string; cashLimitSom?: number | null; isActive?: boolean;
+    vehicleModel?: string | null; vehicleColor?: string | null; vehiclePlate?: string | null;
+  };
+}): Promise<CourierRow | null> {
   requireAdmin(input.adminId);
   const p = input.patch;
   const data: Prisma.CourierUpdateInput = {};
@@ -88,12 +126,15 @@ export async function updateCourier(input: { adminId: string; courierId: string;
   if (p.transport !== undefined) { if (!isTransport(p.transport)) throw new Error('TRANSPORT_NOTOGRI'); data.transport = p.transport; }
   if (p.cashLimitSom !== undefined) { if (!validLimit(p.cashLimitSom)) throw new Error('NAQD_LIMIT_NOTOGRI'); data.cashLimitSom = p.cashLimitSom; }
   if (p.isActive !== undefined) { if (typeof p.isActive !== 'boolean') throw new Error('SOZLAMA_NOTOGRI'); data.isActive = p.isActive; }
+  if (p.vehicleModel !== undefined) data.vehicleModel = cleanOptionalText(p.vehicleModel, 60);
+  if (p.vehicleColor !== undefined) data.vehicleColor = cleanOptionalText(p.vehicleColor, 40);
+  if (p.vehiclePlate !== undefined) data.vehiclePlate = cleanOptionalText(p.vehiclePlate, 24, true);
   const found = await db.$transaction(async tx => {
     await tx.$queryRaw`SELECT 1::integer AS locked FROM pg_advisory_xact_lock(7052, hashtext(${input.courierId}))`;
     const before = await tx.courier.findUnique({ where: { id: input.courierId } });
     if (!before) return false;
     const changes: Record<string, { previous: unknown; next: unknown }> = {};
-    for (const k of ['name', 'transport', 'cashLimitSom', 'isActive'] as const) {
+    for (const k of ['name', 'transport', 'cashLimitSom', 'isActive', 'vehicleModel', 'vehicleColor', 'vehiclePlate'] as const) {
       if (k in data && (data as Record<string, unknown>)[k] !== before[k]) changes[k] = { previous: before[k], next: (data as Record<string, unknown>)[k] };
     }
     if (Object.keys(changes).length === 0) return true;

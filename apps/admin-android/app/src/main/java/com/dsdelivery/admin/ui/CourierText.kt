@@ -105,6 +105,8 @@ fun courierFailText(f: ApiResult.Failed): String = when (f.error) {
     "COURIER_NOT_FOUND" -> "Kuryer topilmadi."
     "COURIER_INACTIVE" -> "Bu kuryer öçirilgan."
     "CANNOT_REASSIGN" -> "Bu buyurtmada kuryerni almaştirib bölmaydi."
+    "VEHICLE_INFO_INVALID" -> "Transport modeli, rangi yoki raqami juda uzun."
+    "IMAGE_INVALID" -> "Rasm formati notöğri yoki juda katta."
     else -> failText(f)
 }
 

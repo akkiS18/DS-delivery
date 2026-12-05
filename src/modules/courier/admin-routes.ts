@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import { notifyAdmins } from '../admin-platform/service.js';
+import { RECEIPT_TYPES } from '../refunds/receipts.js';
 import {
   adminAssignCourier, createCourier, createZone, listAdminCourierDeliveries, listCouriers, listRestaurantPoints, previewQuote,
   resetCourierPassword, setRestaurantPoint, setZonePrices, TRANSPORTS, updateCourier, updateZone, zoneBoard,
 } from './admin.js';
+import { COURIER_PHOTO_MAX_BYTES, courierPhotoUrl, deleteCourierPhoto, parsePhotoKind, setCourierPhoto } from './photos.js';
 import {
   courierMoneyOverview,
   recordCashHandover,
@@ -19,11 +21,28 @@ import { courierTestOrdersEnabled, createCourierTestOrder } from './test-order.j
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const idParams = z.object({ id }).strict();
+const photoParams = z.object({ id, kind: z.enum(['driver', 'vehicle']) }).strict();
 const point = z.tuple([z.number(), z.number()]);
 const limit = z.number().int().nullable();
 
-const createCourierSchema = z.object({ name: z.string().max(200), phone: z.string().max(40), transport: z.enum(TRANSPORTS), cashLimitSom: limit.optional() }).strict();
-const updateCourierSchema = z.object({ name: z.string().max(200).optional(), transport: z.enum(TRANSPORTS).optional(), cashLimitSom: limit.optional(), isActive: z.boolean().optional() }).strict();
+const createCourierSchema = z.object({
+  name: z.string().max(200),
+  phone: z.string().max(40),
+  transport: z.enum(TRANSPORTS),
+  cashLimitSom: limit.optional(),
+  vehicleModel: z.string().max(80).nullable().optional(),
+  vehicleColor: z.string().max(60).nullable().optional(),
+  vehiclePlate: z.string().max(32).nullable().optional(),
+}).strict();
+const updateCourierSchema = z.object({
+  name: z.string().max(200).optional(),
+  transport: z.enum(TRANSPORTS).optional(),
+  cashLimitSom: limit.optional(),
+  isActive: z.boolean().optional(),
+  vehicleModel: z.string().max(80).nullable().optional(),
+  vehicleColor: z.string().max(60).nullable().optional(),
+  vehiclePlate: z.string().max(32).nullable().optional(),
+}).strict();
 const createZoneSchema = z.object({ name: z.string().max(200), points: z.array(point).max(301) }).strict();
 const updateZoneSchema = z.object({ name: z.string().max(200).optional(), points: z.array(point).max(301).optional(), isActive: z.boolean().optional() }).strict();
 const pricesSchema = z.object({ prices: z.array(z.object({ fromZoneId: id, toZoneId: id, priceSom: z.number().int().nullable() }).strict()).max(400) }).strict();
@@ -61,6 +80,7 @@ const KNOWN: Record<string, [number, string]> = {
   ADMIN_IZOH_NOTOGRI: [400, 'NOTE_INVALID'], PLATFORMA_KARTASI_YOQ: [409, 'NO_POOL_CARD'],
   TAKSI_XARAJAT_TOPILMADI: [404, 'FALLBACK_NOT_FOUND'],
   PRODDA_MUMKIN_EMAS: [403, 'PRODUCTION_FORBIDDEN'], RESTORAN_TOPILMADI: [404, 'RESTAURANT_NOT_FOUND'],
+  VEHICLE_INFO_INVALID: [400, 'VEHICLE_INFO_INVALID'], RASM_NOTOGRI: [400, 'IMAGE_INVALID'],
 };
 function known(reply: FastifyReply, e: unknown): FastifyReply | null {
   const m = e instanceof Error ? e.message : '';
@@ -121,6 +141,33 @@ export async function adminCourierRoutes(app: FastifyInstance): Promise<void> {
     if (!r) return reply.code(404).send({ error: 'NOT_FOUND' });
     await notifyAdmins(`🔑 Kuryer ${r.name}: paroli yangilandi, barcha qurilmalar chiqarildi — DS Admin ilovasi.`);
     return { ok: true, name: r.name, phone: r.phone, password: r.password };
+  });
+
+  // Courier photos (driver portrait + vehicle photo): compressed to <= 65 KB WebP before DB storage.
+  app.addContentTypeParser([...RECEIPT_TYPES], { parseAs: 'buffer', bodyLimit: COURIER_PHOTO_MAX_BYTES }, (_request, body, done) => done(null, body));
+  app.put('/couriers/:id/photo/:kind', {
+    bodyLimit: COURIER_PHOTO_MAX_BYTES,
+    onRequest: async request => { await requireAdminSession(request); },
+  }, async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: courierId, kind: rawKind } = photoParams.parse(request.params);
+    const kind = parsePhotoKind(rawKind)!;
+    return guarded(reply, async () => {
+      const r = await setCourierPhoto({ adminId: s.telegramUserId, courierId, kind, bytes: request.body as Buffer });
+      if (!r) return reply.code(404).send({ error: 'NOT_FOUND' });
+      return { ok: true, version: r.version, photoUrl: courierPhotoUrl(courierId, rawKind, r.version) };
+    });
+  });
+
+  app.delete('/couriers/:id/photo/:kind', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: courierId, kind: rawKind } = photoParams.parse(request.params);
+    const kind = parsePhotoKind(rawKind)!;
+    return guarded(reply, async () => {
+      const ok = await deleteCourierPhoto({ adminId: s.telegramUserId, courierId, kind });
+      if (!ok) return reply.code(404).send({ error: 'NOT_FOUND' });
+      return { ok: true };
+    });
   });
 
   app.get('/courier-zones', async request => {

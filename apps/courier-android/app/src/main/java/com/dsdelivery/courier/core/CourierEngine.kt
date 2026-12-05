@@ -197,6 +197,7 @@ class CourierEngine(
                 val server = runCatching { java.time.Instant.parse(r.data.serverNow).toEpochMilli() }.getOrDefault(now)
                 latestOffer = r.data.offer
                 activeCount = r.data.activeDeliveries.size
+                location.setHighFrequency(activeCount > 0)
                 _state.update {
                     it.copy(
                         loaded = true,
@@ -223,9 +224,10 @@ class CourierEngine(
     private suspend fun maybePushLocation(force: Boolean = false) {
         if (!session.isLoggedIn || !session.duty.value) return
         val nowElapsed = SystemClock.elapsedRealtime()
-        if (!force && nowElapsed - lastLocationPushAtMs < LOCATION_PUSH_MS) return
+        val intervalMs = if (activeCount > 0) ACTIVE_LOCATION_PUSH_MS else LOCATION_PUSH_MS
+        if (!force && nowElapsed - lastLocationPushAtMs < intervalMs) return
         val fix = location.latest.value ?: location.freshFix(5_000L).first ?: return
-        when (repo.location(fix.lat, fix.lng)) {
+        when (repo.location(fix.lat, fix.lng, fix.bearing)) {
             is ApiResult.Ok -> lastLocationPushAtMs = SystemClock.elapsedRealtime()
             is ApiResult.Unauthorized -> signedOut()
             else -> {}
@@ -259,6 +261,7 @@ class CourierEngine(
     private companion object {
         const val POLL_MS = 3_000L
         const val FAST_MS = 2_000L
+        const val ACTIVE_LOCATION_PUSH_MS = 5_000L
         const val LOCATION_PUSH_MS = 25_000L
         const val OFFLINE_AFTER = 3
     }
