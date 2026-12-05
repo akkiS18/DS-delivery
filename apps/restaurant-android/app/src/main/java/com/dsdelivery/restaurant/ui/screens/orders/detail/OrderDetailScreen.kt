@@ -693,7 +693,7 @@ private fun SummaryCard(order: Order, nowElapsed: State<Long>) {
                 Text(
                     if (order.pickup) "Naqd to‘lov: mijoz olib ketayotganda kassaga ${som(order.cashDueSom ?: order.totalSom)} to‘laydi."
                     else if (order.selfDelivery) "Naqd to‘lov: yetkazganingizda mijozdan ${som(order.cashDueSom ?: order.totalSom)} oling."
-                    else if (order.isCourier) "Naqd to‘lov: DS kuryer mijozdan pul oladi, ${som(order.cashDueSom ?: order.totalSom)} ovqat pulini DS kun oxirida restoranga o‘tkazadi."
+                    else if (order.isCourier) "Naqd to‘lov: DS kuryer olib ketayotganda restoranga ${som(order.cashDueSom ?: order.totalSom)} to‘laydi."
                     else if (order.paymentStatus == PaymentStatus.CASH_PENDING) "Naqd to‘lov: buyurtmani qabul qilsangiz, taksi haydovchisi restoranga ${som(order.cashDueSom ?: order.totalSom)} to‘laydi va mijozdan oladi."
                     else "Naqd to‘lov: taksi haydovchisi olib ketayotganda restoranga ${som(order.cashDueSom ?: order.totalSom)} to‘laydi.",
                     style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = BrandDark, modifier = Modifier.padding(top = 6.dp)

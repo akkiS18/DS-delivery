@@ -213,7 +213,7 @@ fun CashDueLine(order: Order, modifier: Modifier = Modifier) {
         text = when {
             order.pickup -> "Mijoz kassada $amount so‘m to‘laydi"
             order.selfDelivery -> "Mijozdan $amount so‘m naqd oling"
-            order.isCourier -> "DS kuryer olib ketadi • $amount so‘m DS kun oxirida o‘tkazadi"
+            order.isCourier -> "DS kuryer olib ketayotganda restoranga $amount so‘m to‘laydi"
             else -> "Haydovchi restoranga $amount so‘m to‘laydi"
         },
         modifier = modifier.padding(top = 6.dp),

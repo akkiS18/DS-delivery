@@ -8,10 +8,7 @@ import { isSupportAdmin } from '../support/service.js';
  * (the restaurant holds the money) stay in the weekly statement exactly as before.
  */
 export const PLATFORM_COLLECTED: Prisma.CommissionEntryWhereInput = {
-  OR: [
-    { payment: { is: { method: 'CARD', card: { is: { restaurantId: null } } } } },
-    { order: { is: { deliveryMode: 'COURIER' } }, payment: { is: { method: 'CASH' } } },
-  ],
+  payment: { is: { method: 'CARD', card: { is: { restaurantId: null } } } },
 };
 export const NOT_PLATFORM_COLLECTED: Prisma.CommissionEntryWhereInput = { NOT: PLATFORM_COLLECTED };
 

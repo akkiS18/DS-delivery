@@ -292,22 +292,25 @@ test('K5 ledger, handover, daily payout, append-only guard, and restaurant payou
   );
   await assert.rejects(() => db.courierLedgerEntry.delete({ where: { id: ledgerRow.id } }), /LEDGER_APPEND_ONLY/);
 
-  // 5) Restaurant daily payout: CARD 40k (NOT 52k!) + CASH 50k = 90k collected, 2 * flat commission; weekly statement skips cash courier order!
+  // 5) Restaurant daily payout: CARD 40k only (NOT 52k; CASH courier order paid out of pocket at pickup settles weekly commission!)
   const flat = commissionFlatSom();
   const po = await payoutReport(1, now, rest.id);
   const todayRow = po.days[0]?.restaurants.find(r => r.restaurantId === rest.id);
   assert.ok(todayRow);
-  assert.equal(todayRow.orders, 2);
-  assert.equal(todayRow.collectedSom, 90_000);
-  assert.equal(todayRow.commissionSom, flat * 2);
-  assert.equal(todayRow.payableSom, 90_000 - flat * 2);
+  assert.equal(todayRow.orders, 1);
+  assert.equal(todayRow.collectedSom, 40_000);
+  assert.equal(todayRow.commissionSom, flat);
+  assert.equal(todayRow.payableSom, 40_000 - flat);
 
   const detail = await payoutDayDetail(dateKey(now), rest.id);
   assert.ok(detail);
-  assert.deepEqual(detail.orders.map(o => o.collectedSom).sort((a, b) => a - b), [40_000, 50_000]);
+  assert.deepEqual(detail.orders.map(o => o.collectedSom), [40_000]);
 
   const weekly = await commissionStatements(new Date(now.getTime() + 8 * 86_400_000));
-  assert.equal(weekly.some(w => w.restaurantId === rest.id), false);
+  const restStmt = weekly.find(w => w.restaurantId === rest.id);
+  assert.ok(restStmt);
+  assert.equal(restStmt.due.count, 1);
+  assert.equal(restStmt.due.amountSom, flat);
 
   // 6) Admin GET /courier-money + Cash handover (500 -> clears 500 share, leaves 500 share)
   const overviewRes = await app.inject({ method: 'GET', url: '/api/v1/admin/courier-money', headers: authHeader });

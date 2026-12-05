@@ -23,22 +23,16 @@ export const MAX_DAYS = 31;
 export const PLATFORM_COLLECTED: Prisma.PaymentWhereInput = { method: 'CARD', isTest: false, card: { is: { restaurantId: null, isTest: false } } };
 
 /**
- * DS Kuryer K5 (Decisions 2 & 4): restaurants receive food payouts for platform-card orders AND cash orders delivered by DS couriers
- * (where the courier collects the cash and hands it to DS). Delivery fees (`courierFeeSom`) are excluded from restaurant food payouts.
+ * Restaurants receive daily payouts for platform-card orders only (`courierFeeSom` excluded via `collectedFoodSom`).
+ * On CASH courier orders, the courier pays the restaurant out of pocket at pickup, so those orders settle flat commission weekly.
  */
 const DS_COLLECTED_ORDER: Prisma.OrderWhereInput = {
   paymentIsTest: false,
-  OR: [
-    { payment: { is: PLATFORM_COLLECTED } },
-    { deliveryMode: 'COURIER', payment: { is: { method: 'CASH', isTest: false } } },
-  ],
+  payment: { is: PLATFORM_COLLECTED },
 };
 const DS_COLLECTED_CLEARED: Prisma.OrderWhereInput = {
   paymentIsTest: false,
-  OR: [
-    { payment: { is: { ...PLATFORM_COLLECTED, status: 'CONFIRMED_MANUAL' } } },
-    { deliveryMode: 'COURIER', payment: { is: { method: 'CASH', isTest: false, status: 'CASH_ACCEPTED' } } },
-  ],
+  payment: { is: { ...PLATFORM_COLLECTED, status: 'CONFIRMED_MANUAL' } },
 };
 
 /** In progress: paid and verified, but not delivered yet (so not payable yet). */
