@@ -334,6 +334,8 @@ private fun AttentionHome(
     val scope = rememberCoroutineScope()
     var today by remember { mutableStateOf<TodayDto?>(null) }
     var todayFailed by remember { mutableStateOf(false) }
+    var openOrders by remember { mutableStateOf(setOf<String>()) }
+    var showAllOrders by remember { mutableStateOf(false) }
 
     suspend fun loadToday() {
         when (val r = app.repository.today()) {
@@ -362,6 +364,25 @@ private fun AttentionHome(
 
             item { SectionHeader("Bugun") }
             item { TodayGrid(today, todayFailed, onGo) }
+
+            // Today's orders: who ordered, from where, who delivered (newest first; the first five unless "Hammasi" is pressed).
+            val orders = today?.list.orEmpty()
+            if (today != null && today?.list != null) {
+                item { SectionHeader("Bugungi buyurtmalar") }
+                if (orders.isEmpty()) item { EmptyState(title = "Bugun hali buyurtma yöq", hint = "Yangi buyurtma tuşsa, şu yerda körinadi.") }
+                val shown = if (showAllOrders) orders else orders.take(5)
+                items(shown, key = { "order-${it.code}" }) { o ->
+                    TodayOrderCard(o, expanded = o.code in openOrders, onToggle = {
+                        openOrders = if (o.code in openOrders) openOrders - o.code else openOrders + o.code
+                    })
+                }
+                if (orders.size > 5) item {
+                    SecondaryButton(
+                        if (showAllOrders) "Kamroq körsatiş" else "Hammasini körsatiş (${orders.size} ta)",
+                        onClick = { showAllOrders = !showAllOrders },
+                    )
+                }
+            }
 
             item { SectionHeader("Şoşilinç işlar") }
             if (state.items.isEmpty()) {

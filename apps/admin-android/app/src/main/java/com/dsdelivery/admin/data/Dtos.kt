@@ -79,7 +79,61 @@ data class TodayDto(
     @SerializedName("commissionDue") val commissionDue: TodayCommission,
     @SerializedName("openTickets") val openTickets: Int,
     @SerializedName("moneyReviews") val moneyReviews: Int,
+    /** Today's orders with their details; null from a server older than this field. */
+    @SerializedName("list") val list: List<TodayOrderDto>? = null,
     @SerializedName("generatedAt") val generatedAt: String,
+)
+
+/** One of today's orders (GET /today "list"). Fields a server might leave out are nullable (Gson ignores Kotlin defaults). */
+data class TodayOrderDto(
+    @SerializedName("code") val code: String,
+    @SerializedName("createdAt") val createdAt: String,
+    @SerializedName("status") val status: String,
+    /** DELIVERED | CANCELLED | IN_PROGRESS */
+    @SerializedName("stage") val stage: String,
+    @SerializedName("restaurantName") val restaurantName: String,
+    @SerializedName("totalSom") val totalSom: Long,
+    /** CARD | CASH | CARD_MANUAL | null */
+    @SerializedName("paymentMethod") val paymentMethod: String?,
+    @SerializedName("items") val items: List<TodayOrderItem>?,
+    @SerializedName("customer") val customer: TodayOrderCustomer,
+    @SerializedName("delivery") val delivery: TodayOrderDelivery,
+    @SerializedName("rating") val rating: Int?,
+    @SerializedName("tickets") val tickets: Int,
+    @SerializedName("steps") val steps: List<TodayOrderStep>?,
+)
+
+data class TodayOrderItem(
+    @SerializedName("name") val name: String,
+    @SerializedName("quantity") val quantity: Int,
+    @SerializedName("subtotalSom") val subtotalSom: Long,
+)
+
+data class TodayOrderCustomer(
+    @SerializedName("name") val name: String?,
+    @SerializedName("phone") val phone: String?,
+    @SerializedName("telegramUserId") val telegramUserId: String?,
+    /** TELEGRAM | APP | APP_OR_TELEGRAM */
+    @SerializedName("channel") val channel: String,
+    @SerializedName("earlierOrders") val earlierOrders: Int,
+)
+
+data class TodayOrderDelivery(
+    /** TAXI | SELF | PICKUP | COURIER */
+    @SerializedName("mode") val mode: String,
+    @SerializedName("address") val address: String,
+    @SerializedName("lat") val lat: Double?,
+    @SerializedName("lng") val lng: Double?,
+    @SerializedName("taxiCompany") val taxiCompany: String?,
+    /** TAXI | RESTAURANT | null */
+    @SerializedName("confirmedBy") val confirmedBy: String?,
+    @SerializedName("deliveredAt") val deliveredAt: String?,
+    @SerializedName("customerReceivedAt") val customerReceivedAt: String?,
+)
+
+data class TodayOrderStep(
+    @SerializedName("at") val at: String,
+    @SerializedName("text") val text: String,
 )
 
 data class TodayOrders(

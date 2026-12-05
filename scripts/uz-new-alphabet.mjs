@@ -17,7 +17,7 @@ const TS = args.includes('--ts'); // also TypeScript files: '...', "..." and `..
 if (!root) { console.error('usage: node scripts/uz-new-alphabet.mjs <dir> [--write] [--words]'); process.exit(2); }
 
 // Single-token literals that are code, not Uzbek text.
-const CODE_WORDS = new Set(['cash', 'reachable', 'dishes']);
+const CODE_WORDS = new Set(['cash', 'reachable', 'dishes', 'channel']);
 
 const OLD_O = /([oO])[‘ʻ]/g;
 const OLD_G = /([gG])[‘ʻ]/g;
