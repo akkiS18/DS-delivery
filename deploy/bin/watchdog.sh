@@ -14,6 +14,12 @@ mkdir -p "$STATE_DIR"
 get() { grep -m1 "^$1=" "$CONF" | cut -d= -f2-; }
 DOMAIN="$(get "$DOMAIN_VAR")"; TOKEN="$(get BOT_TOKEN)"; CHAT="$(get WATCHDOG_CHAT_ID)"
 
+log_incident() { # $1 = message. Best-effort append, capped at 500 lines.
+  local log="$STATE_DIR/incidents.log"
+  printf '%s %s\n' "$(date -u +%s)" "$1" >> "$log" 2>/dev/null || return 0
+  tail -n 500 "$log" > "$log.tmp" 2>/dev/null && mv "$log.tmp" "$log" 2>/dev/null || true
+}
+
 send() { # $1 = text. Token goes to curl through stdin config, never argv.
   if [ "$DRY" = 1 ]; then echo "[dry-run] would send: $1"; return 0; fi
   [ -n "$CHAT" ] && [ -n "$TOKEN" ] || { echo "WATCHDOG_CHAT_ID or BOT_TOKEN missing: cannot alert" >&2; return 1; }
@@ -57,7 +63,10 @@ fi
 now=$(date +%s); status="ok"; [ ${#problems[@]} -gt 0 ] && status="$(printf '%s; ' "${problems[@]}")"
 fails=$(cat "$STATE_DIR/fails" 2>/dev/null || echo 0); last="$(cat "$STATE_DIR/last_status" 2>/dev/null || echo ok)"; last_alert=$(cat "$STATE_DIR/last_alert" 2>/dev/null || echo 0)
 if [ "$status" = ok ]; then
-  if [ "$last" != ok ]; then send "✅ DS $LABEL_TEXT recovered ($(date -u +%H:%M) UTC)"; fi
+  if [ "$last" != ok ]; then
+    log_incident "RECOVERED"
+    send "✅ DS $LABEL_TEXT recovered ($(date -u +%H:%M) UTC)"
+  fi
   [ "$DRY" = 1 ] && { echo "status: ok"; exit 0; }
   echo 0 > "$STATE_DIR/fails"; echo ok > "$STATE_DIR/last_status"; exit 0
 fi
@@ -65,6 +74,7 @@ fails=$((fails + 1))
 if [ "$DRY" = 1 ]; then echo "status: PROBLEM ($status)"; [ "$fails" -ge 2 ] || echo "(first failing run: a real run would wait for a second one)"; exit 1; fi
 echo "$fails" > "$STATE_DIR/fails"
 if [ "$fails" -ge 2 ] && { [ "$status" != "$last" ] || [ $((now - last_alert)) -ge 21600 ]; }; then
+  [ "$status" != "$last" ] && log_incident "DOWN $status"
   send "🚨 DS $LABEL_TEXT: $status ($(date -u +%H:%M) UTC)" && { echo "$now" > "$STATE_DIR/last_alert"; echo "$status" > "$STATE_DIR/last_status"; }
 fi
 exit 1

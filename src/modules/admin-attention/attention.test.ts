@@ -4,6 +4,7 @@ import {
   DEFAULT_QUIET, attentionConfig, evaluateOrders, evaluateTurnover, finalize, formatQuiet, inQuietHours, parseQuiet, tashkentMinutes,
   type OrderRow, type RawItem,
 } from './service.js';
+import { buildServerHealthAttentionItem, parseServerHealthReport } from './server-health.js';
 
 const NOW = new Date('2026-10-30T10:00:00.000Z');
 const ago = (sec: number): Date => new Date(NOW.getTime() - sec * 1000);
@@ -160,4 +161,58 @@ test('only what must be solved on the spot rings; suspicious money, disputes, ti
   // quiet hours: only CRITICAL ringing kinds still ring; the two HIGH ones (restaurant offline, ready without taxi) go quiet
   const night = finalize(raw, new Map(), true, NOW);
   assert.deepEqual(night.filter(i => i.alarm).map(i => i.kind).sort(), ['CASH_UNACCEPTED', 'GMAIL_DOWN', 'ORDER_UNSEEN', 'PAYMENT_UNVERIFIED', 'TAXI_NEEDS_HELP']);
+});
+
+test('server health daily report: parses valid JSON, ignores corrupt/stale reports, notifies once without ringing', () => {
+  assert.equal(parseServerHealthReport(null), null);
+  assert.equal(parseServerHealthReport('not-json'), null);
+  assert.equal(parseServerHealthReport(JSON.stringify({ day: 'bad' })), null);
+
+  const sample = {
+    day: '2026-10-30',
+    reportedAt: '2026-10-30T03:00:00Z',
+    status: 'OK',
+    ram: { totalMb: 7987, usedMb: 1433, availMb: 6554, usedPct: 18 },
+    disk: { totalGb: 96, usedGb: 18.2, availGb: 77.8, usedPct: 19 },
+    uptimeHours: 288,
+    hadOutage: false,
+    outageCount: 0,
+    outageMinutes: 0,
+    outageSummary: 'Oxirgi 24 soatda uzilish bölmadi',
+    containers: [{ name: 'ds-staging-backend-1', state: 'running/healthy' }],
+  };
+  const parsed = parseServerHealthReport(JSON.stringify(sample));
+  assert.ok(parsed);
+
+  const item = buildServerHealthAttentionItem(parsed, NOW);
+  assert.ok(item);
+  assert.equal(item.key, 'SERVER_DAILY_REPORT:2026-10-30');
+  assert.equal(item.kind, 'SERVER_DAILY_REPORT');
+  assert.match(item.detail, /RAM 18%/);
+  assert.match(item.detail, /Xotira 19%/);
+  assert.match(item.detail, /Uzilish bölmadi/);
+
+  const warnItem = buildServerHealthAttentionItem({
+    ...parsed, status: 'WARN', hadOutage: true, outageCount: 2, outageMinutes: 6,
+  }, NOW);
+  assert.ok(warnItem);
+  assert.match(warnItem.title, /diqqat/);
+  assert.match(warnItem.detail, /Uzilish: 2 marta \(~6 daq\)/);
+
+  const critItem = buildServerHealthAttentionItem({ ...parsed, status: 'CRITICAL' }, NOW);
+  assert.ok(critItem);
+  assert.match(critItem.title, /xavfli/);
+
+  // >24h old report is not surfaced as today's attention notice
+  assert.equal(buildServerHealthAttentionItem({ ...parsed, reportedAt: '2026-10-29T02:00:00Z' }, NOW), null);
+
+  // finalize marks SERVER_DAILY_REPORT as one-time notify (never alarm), cleared when acked
+  const [unacked] = finalize([item], new Map(), false, NOW);
+  assert.equal(unacked!.alarm, false);
+  assert.equal(unacked!.notify, true);
+  assert.equal(unacked!.severity, 'MEDIUM');
+
+  const [acked] = finalize([item], new Map([[item.key, new Date(NOW.getTime() + 3_600_000)]]), false, NOW);
+  assert.equal(acked!.notify, false);
+  assert.equal(acked!.acked, true);
 });

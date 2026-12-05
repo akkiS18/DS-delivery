@@ -6,6 +6,7 @@ import { explainReason } from '../payment/review-reasons.js';
 import { listUnhandledReviews } from '../payment/review.js';
 import { CARD_MANUAL, CASH_PENDING, RESTAURANT_CHECK } from '../payment/status.js';
 import { taxiStage } from '../taxi/workflow.js';
+import { SERVER_HEALTH_KEY, buildServerHealthAttentionItem, parseServerHealthReport } from './server-health.js';
 
 /**
  * "Diqqat": what the administrator has to look at right now. Everything is DERIVED from the current database state on every
@@ -15,7 +16,7 @@ import { taxiStage } from '../taxi/workflow.js';
 export type AttentionKind =
   | 'ORDER_UNSEEN' | 'CASH_UNACCEPTED' | 'PAYMENT_UNVERIFIED' | 'TAXI_NEEDS_HELP' | 'MONEY_REVIEW' | 'GMAIL_DOWN'
   | 'RESTAURANT_OFFLINE' | 'READY_NO_TAXI' | 'NOT_DELIVERED' | 'CARD_PENDING' | 'SUPPORT_TICKET' | 'CARD_TURN_MID' | 'CARD_TURN_HIGH' | 'REFUND_DISPUTED' | 'REFUND_POOL_DUE'
-  | 'PICKUP_WAITING';
+  | 'PICKUP_WAITING' | 'SERVER_DAILY_REPORT';
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM';
 
 const SEVERITY: Record<AttentionKind, Severity> = {
@@ -25,6 +26,7 @@ const SEVERITY: Record<AttentionKind, Severity> = {
   CARD_TURN_MID: 'MEDIUM', CARD_TURN_HIGH: 'HIGH', REFUND_DISPUTED: 'HIGH', REFUND_POOL_DUE: 'HIGH',
   // A pickup order ready long ago and not handed over: the customer did not come, or the restaurant forgot "Mijozga berildi". Nobody is in danger: no ring.
   PICKUP_WAITING: 'MEDIUM',
+  SERVER_DAILY_REPORT: 'MEDIUM',
 };
 /** Listed but never rung and never announced: a heads-up, not something to wake anybody for. */
 const SILENT_KINDS: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['CARD_TURN_MID']);
@@ -278,7 +280,7 @@ export async function getQuietHours(): Promise<QuietHours> {
 
 export async function computeAttention(now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<AttentionSnapshot> {
   const cfg = attentionConfig(env);
-  const [orders, reviews, cards, tickets, quiet, acks, poolCards, disputes, poolDue] = await Promise.all([
+  const [orders, reviews, cards, tickets, quiet, acks, poolCards, disputes, poolDue, serverHealthRow] = await Promise.all([
     db.order.findMany({ where: activeOrdersWhere(now, cfg), select: orderSelect, orderBy: { createdAt: 'asc' }, take: 300 }),
     listUnhandledReviews(5),
     db.card.findMany({ where: { approvalStatus: 'PENDING', isTest: false }, orderBy: { createdAt: 'asc' }, take: 10,
@@ -294,6 +296,7 @@ export async function computeAttention(now = new Date(), env: NodeJS.ProcessEnv 
     // The restaurant approved the cancellation: the administrator sends the money back (owner decision 2026-11-22: every refund, whoever holds the money).
     db.refundRequest.findMany({ where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, take: 10,
       select: { id: true, number: true, approvedAmountTiyin: true, paidAmountTiyin: true, decidedAt: true, requestedAt: true, order: { select: { code: true, restaurant: { select: { id: true, name: true, pickupPhone: true } } } } } }),
+    db.platformSetting.findUnique({ where: { key: SERVER_HEALTH_KEY }, select: { value: true } }),
   ]);
 
   const restaurantIds = [...new Set(orders.map(o => o.restaurant.id))];
@@ -336,6 +339,8 @@ export async function computeAttention(now = new Date(), env: NodeJS.ProcessEnv 
   if (gmailHealth.status() === 'down') {
     raw.push({ key: 'GMAIL_DOWN:gmail', kind: 'GMAIL_DOWN', title: 'Gmail öqilmayapti: tölovlar tanilmaydi', detail: 'Bank xabarlari kelmayapti. Mijozlar tölagan bölişi mumkin.', restaurant: null, orderCode: null, since: null });
   }
+  const healthItem = buildServerHealthAttentionItem(parseServerHealthReport(serverHealthRow?.value), now);
+  if (healthItem) raw.push(healthItem);
 
   const quietActive = inQuietHours(quiet, now);
   const items = finalize(raw, new Map(acks.map(a => [a.key, a.snoozeUntil])), quietActive, now);

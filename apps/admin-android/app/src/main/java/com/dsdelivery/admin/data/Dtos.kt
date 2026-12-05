@@ -79,9 +79,45 @@ data class TodayDto(
     @SerializedName("commissionDue") val commissionDue: TodayCommission,
     @SerializedName("openTickets") val openTickets: Int,
     @SerializedName("moneyReviews") val moneyReviews: Int,
+    /** Daily morning VPS health snapshot; null before the first cron run or on an older server. */
+    @SerializedName("serverHealth") val serverHealth: ServerHealthDto? = null,
     /** Today's orders with their details; null from a server older than this field. */
     @SerializedName("list") val list: List<TodayOrderDto>? = null,
     @SerializedName("generatedAt") val generatedAt: String,
+)
+
+data class ServerHealthDto(
+    @SerializedName("day") val day: String,
+    @SerializedName("reportedAt") val reportedAt: String,
+    /** OK | WARN | CRITICAL */
+    @SerializedName("status") val status: String,
+    @SerializedName("ram") val ram: ServerRamDto,
+    @SerializedName("disk") val disk: ServerDiskDto,
+    @SerializedName("uptimeHours") val uptimeHours: Double,
+    @SerializedName("hadOutage") val hadOutage: Boolean,
+    @SerializedName("outageCount") val outageCount: Int,
+    @SerializedName("outageMinutes") val outageMinutes: Int,
+    @SerializedName("outageSummary") val outageSummary: String,
+    @SerializedName("containers") val containers: List<ServerContainerDto> = emptyList(),
+)
+
+data class ServerRamDto(
+    @SerializedName("totalMb") val totalMb: Double,
+    @SerializedName("usedMb") val usedMb: Double,
+    @SerializedName("availMb") val availMb: Double,
+    @SerializedName("usedPct") val usedPct: Int,
+)
+
+data class ServerDiskDto(
+    @SerializedName("totalGb") val totalGb: Double,
+    @SerializedName("usedGb") val usedGb: Double,
+    @SerializedName("availGb") val availGb: Double,
+    @SerializedName("usedPct") val usedPct: Int,
+)
+
+data class ServerContainerDto(
+    @SerializedName("name") val name: String,
+    @SerializedName("state") val state: String,
 )
 
 /** One of today's orders (GET /today "list"). Fields a server might leave out are nullable (Gson ignores Kotlin defaults). */

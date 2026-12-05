@@ -6,7 +6,7 @@ import { ATTENTION_KEY_RE, ackAttention, computeAttention, isHHMM, setQuietHours
 
 const ackSchema = z.object({
   key: z.string().regex(ATTENTION_KEY_RE),
-  minutes: z.number().int().min(1).max(720).optional(),
+  minutes: z.number().int().min(1).max(1440).optional(),
 }).strict();
 
 const quietSchema = z.union([

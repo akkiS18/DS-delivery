@@ -71,7 +71,9 @@ import com.dsdelivery.admin.R
 import com.dsdelivery.admin.core.WatchState
 import com.dsdelivery.admin.data.ApiResult
 import com.dsdelivery.admin.data.AttentionItem
+import com.dsdelivery.admin.data.ServerHealthDto
 import com.dsdelivery.admin.data.TodayDto
+import com.dsdelivery.admin.ui.kit.AdminCard
 import com.dsdelivery.admin.ui.kit.EmptyState
 import com.dsdelivery.admin.ui.kit.ListRow
 import com.dsdelivery.admin.ui.kit.LoadingSkeleton
@@ -364,6 +366,10 @@ private fun AttentionHome(
 
             item { SectionHeader("Bugun") }
             item { TodayGrid(today, todayFailed, onGo) }
+            today?.serverHealth?.let { health ->
+                item { SectionHeader("Server holati") }
+                item { ServerHealthCard(health) }
+            }
 
             // Today's orders: who ordered, from where, who delivered (newest first; the first five unless "Hammasi" is pressed).
             val orders = today?.list.orEmpty()
@@ -470,5 +476,60 @@ private fun ReadinessNotice(r: Readiness, onFix: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Notice("Signal işonçli işlamasligi mumkin: " + problems.joinToString(", ") + ".", Tone.WARN)
         SecondaryButton("Tuzatiş", onFix)
+    }
+}
+
+@Composable
+private fun ServerHealthCard(h: ServerHealthDto) {
+    val (label, tone) = when (h.status) {
+        "CRITICAL" -> "Xavfli" to Tone.URGENT
+        "WARN" -> "Diqqat" to Tone.WARN
+        else -> "Yaxşi" to Tone.OK
+    }
+    val ramTone = when {
+        h.ram.usedPct >= 90 -> Tone.URGENT
+        h.ram.usedPct >= 80 -> Tone.WARN
+        else -> Tone.NEUTRAL
+    }
+    val diskTone = when {
+        h.disk.usedPct >= 85 -> Tone.URGENT
+        h.disk.usedPct >= 75 -> Tone.WARN
+        else -> Tone.NEUTRAL
+    }
+    val outageText = if (h.hadOutage) "${h.outageCount} marta (~${h.outageMinutes} daq)" else "Yöq"
+    val outageTone = if (h.hadOutage) Tone.WARN else Tone.OK
+    val uptimeText = if (h.uptimeHours >= 48.0) {
+        "Işlaş vaqti: ${(h.uptimeHours / 24.0).toInt()} kun"
+    } else {
+        "Işlaş vaqti: ${String.format(java.util.Locale.US, "%.1f", h.uptimeHours)} soat"
+    }
+    val ramGbUsed = String.format(java.util.Locale.US, "%.1f", h.ram.usedMb / 1024.0)
+    val ramGbTotal = String.format(java.util.Locale.US, "%.1f", h.ram.totalMb / 1024.0)
+    val diskGbUsed = String.format(java.util.Locale.US, "%.1f", h.disk.usedGb)
+    val diskGbTotal = String.format(java.util.Locale.US, "%.0f", h.disk.totalGb)
+
+    AdminCard(highlight = if (h.status == "CRITICAL") Tone.URGENT else null) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            StatusChip(label, tone)
+            val stamp = stampOf(h.reportedAt)
+            if (stamp.isNotBlank()) {
+                Text(stamp, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetricTile("RAM", "${h.ram.usedPct}%", Modifier.weight(1f), tone = ramTone, hint = "$ramGbUsed/$ramGbTotal GB")
+            MetricTile("Xotira", "${h.disk.usedPct}%", Modifier.weight(1f), tone = diskTone, hint = "$diskGbUsed/$diskGbTotal GB")
+        }
+        MetricTile(
+            "Uzilish (24 soat)",
+            outageText,
+            Modifier.fillMaxWidth(),
+            tone = outageTone,
+            hint = "${h.outageSummary} · $uptimeText",
+        )
     }
 }

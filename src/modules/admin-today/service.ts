@@ -1,4 +1,5 @@
 import { db } from '../../lib/db.js';
+import { SERVER_HEALTH_KEY, parseServerHealthReport, type ServerHealthReport } from '../admin-attention/server-health.js';
 import { commissionStatements } from '../commission/settlement.js';
 import { listUnhandledReviews } from '../payment/review.js';
 import { todayOrders, type TodayOrderView } from './orders.js';
@@ -28,6 +29,8 @@ export interface TodaySummary {
   commissionDue: { restaurants: number; amountSom: number };
   openTickets: number;
   moneyReviews: number;
+  /** Daily morning VPS health report stored in PlatformSetting (null before the first cron run). */
+  serverHealth: ServerHealthReport | null;
   /** Today's real orders, newest first (at most ORDER_LIST_LIMIT): customer, channel, items, delivery and steps. */
   list: TodayOrderView[];
   generatedAt: string;
@@ -35,13 +38,14 @@ export interface TodaySummary {
 
 export async function todaySummary(now = new Date()): Promise<TodaySummary> {
   const real = { createdViaBot: true, paymentIsTest: false, createdAt: { gte: tashkentDayStart(now) } } as const;
-  const [byStatus, revenue, cash, statements, openTickets, reviews, list] = await Promise.all([
+  const [byStatus, revenue, cash, statements, openTickets, reviews, healthRow, list] = await Promise.all([
     db.order.groupBy({ by: ['status'], where: real, _count: { _all: true } }),
     db.order.aggregate({ where: { ...real, status: { in: [...PAID] } }, _sum: { totalSom: true } }),
     db.order.aggregate({ where: { ...real, status: { in: [...PAID] }, payment: { is: { method: 'CASH' } } }, _sum: { totalSom: true } }),
     commissionStatements(now),
     db.supportTicket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
     listUnhandledReviews(1000),
+    db.platformSetting.findUnique({ where: { key: SERVER_HEALTH_KEY }, select: { value: true } }),
     todayOrders(tashkentDayStart(now)),
   ]);
   const count = (set: readonly string[]) => byStatus.filter(r => set.includes(r.status)).reduce((n, r) => n + r._count._all, 0);
@@ -57,6 +61,7 @@ export async function todaySummary(now = new Date()): Promise<TodaySummary> {
     commissionDue: { restaurants: owing.length, amountSom: owing.reduce((n, s) => n + s.due.amountSom, 0) },
     openTickets,
     moneyReviews: reviews.length,
+    serverHealth: parseServerHealthReport(healthRow?.value),
     list,
     generatedAt: now.toISOString(),
   };
