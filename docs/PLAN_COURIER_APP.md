@@ -144,9 +144,45 @@ Matnni ishga tushirishdan oldin yurist ko'rib chiqishi kerak. Tashkiliy tomondan
 5. **Ishonch bosqichi:** yangi kuryerga birinchi haftada pastroq naqd limit (masalan 100 000) beriladi. Pul vaqtida topshirilsa, 300 000 ga ko'tariladi. Dasturda bu admin limiti bilan qilinadi, alohida kod kerak emas.
 6. Xohlasangiz, kuryer garovi (zalog) shartnomaga qo'shiladi. Bu ixtiyoriy va kuryer topishni qiyinlashtiradi.
 
+## K8: kuryer qoidabuzarliklari va yo'l statistikasi (egasi 2026-12-05 da so'radi)
+
+Egasining so'zi: "qolgan holat va tavsiyalaringni qo'sh kodga", "qayerdan qayergacha, qaysi yo'ldan, qanaqa tezlikda, qanaqa ulovda olib borgani" yig'ilsin. Naqd limit kerak emas: kuryer naqd buyurtmada restoranga o'z cho'ntagidan to'laydi (commit 8786c39).
+
+**Aniqlash va avtomatik javob** (server, kuryer ishchi sikli ichida):
+- Faol buyurtmasi bor kuryerdan **3 daqiqa** GPS kelmasa, adminga xabar boradi: buyurtma, holat, oxirgi joy (xarita havolasi), kuryer telefoni. Ilova ishlab turib GPS kelmayaptimi yoki ilova bilan umuman aloqa yo'qmi, xabarda ajratiladi. Kuryer qaytsa, "qaytdi" xabari boradi.
+- "Olaman"dan keyin (taom hali olinmagan) **5 daqiqa** jim qolsa, admin ikkinchi marta, qattiqroq ogohlantiriladi. Egasi 2026-12-05: avtomatik strike ham, avtomatik qayta biriktirish ham **yo'q**, qarorni admin qiladi: "Kuryerni almashtirish" (ogohlantirishsiz) yoki "Kuryer yo'qoldi" (buyurtma qayta qidiruvga, kuryerga 1 ta ogohlantirish, boshqa faol buyurtmasi bo'lmasa "ishda emas").
+- "Taomni oldim"dan keyin **15 daqiqa** jim qolsa, admin ikkinchi marta, qattiqroq ogohlantiriladi va admin ilovasida "Kuryer yo'qoldi" tugmasi taklif qilinadi.
+- Taom tayyor bo'lib, kuryer **20 daqiqada** olmasa yoki taom olingandan keyin **40 daqiqada** yetkazilmasa, admin bir marta xabar oladi.
+- Kuryer ketma-ket **3 ta** taklifga javob bermasa, u avtomatik "ishda emas" bo'ladi va ilovada sababi ko'rsatiladi (strike yozilmaydi).
+- Telefonda soxta joylashuv (mock) aniqlansa, admin soatiga bir martadan ko'p bo'lmagan xabar oladi, shu paytdagi "Yetkazildi" shubhali deb belgilanadi. Strike'ni admin o'zi beradi.
+
+**"Kuryer yo'qoldi" (admin):** olingan taom bilan yo'qolgan kuryer uchun. Yetkazish `LOST` holatiga o'tadi. Kartali buyurtmada taom narxi kuryer qarziga yoziladi (admin summani o'zgartira oladi), naqd buyurtmada qarz yo'q, chunki kuryer restoranga o'zi to'lagan. Kuryer cheksiz bloklanadi. Keyin admin yo tanlaydi: **"Qayta yetkazish"** (restoran qayta tayyorlaydi, yangi kuryer qidiriladi), yo buyurtmani mavjud bekor qilish va pul qaytarish jarayoni orqali yopadi.
+
+**Kuryer strike'lari:** turlari: jim qolib tashlab ketish (avto), yo'qolish, kechikish, shubhali yetkazish, mijoz shikoyati, soxta GPS, boshqa. Oxirgi 30 kunda 2 ta faol strike bo'lsa 24 soat blok, 3 ta bo'lsa admin ochmaguncha blok. Blokda kuryer "Ishdaman"ni yoqa olmaydi va taklif olmaydi, lekin qo'lidagi buyurtmani tugatadi va balansini ko'radi. Admin strike'ni bekor qila oladi va blokdan chiqara oladi.
+
+**Mijozning "Yo'q, olmadim" tugmasi:** "Buyurtmani oldingizmi?" savolida "Ha, oldim" yonida turadi, yetkazilgandan keyin 3 soat davomida. Bosilsa, admin darhol xabar oladi (kuryer, masofa, shubhali belgisi) va admin ilovada belgi chiqadi. Kuryer haqini ushlab turish avtomatik emas, admin hal qiladi.
+
+**Yo'l statistikasi:**
+- Kuryer ilovasi faol buyurtma paytida har bir GPS nuqtasini (joy, aniqlik, tezlik, yo'nalish, vaqt, mock belgisi) telefonda yig'adi va 15 soniyada bir to'plam qilib yuboradi. Internet yo'q bo'lsa, nuqtalar telefonda qoladi va aloqa qaytganda yuboriladi. Shu tufayli halol kuryerning yo'li ko'rinadi.
+- Server nuqtani faqat kuryerning faol buyurtmasi vaqt oralig'iga tushsa qabul qiladi. Bo'sh vaqtdagi yo'l saqlanmaydi (avvalgi "to'liq yo'l tarixi yo'q" qaroridan faqat shu farq).
+- Buyurtma yopilgandan 2 daqiqa o'tib xulosa hisoblanadi: restorangacha va mijozgacha bo'lgan masofa va vaqt, o'rtacha va eng yuqori tezlik, eng uzun aloqa uzilishi, nuqtalar soni, soxta nuqtalar soni, transport turi va ikki bo'lak yo'l chizig'i (siqilgan polyline). Xulosa abadiy saqlanadi, xom nuqtalar **30 kundan** keyin o'chiriladi.
+- Admin ilovasida "Statistika": zona → zona va transport bo'yicha soni, mediana vaqt va masofa. Keyinchalik yetkazish vaqtini shu jadvaldan hisoblash mumkin. Mijozga hozircha vaqt ko'rsatilmaydi (2026-10-27 qarori).
+
 ## Davom ettirish uchun (yangi agent shu yerdan boshlaydi)
 
 Holat 2026-12-04. Yuqoridagi jadval qaysi bosqich qay holatda ekanini aytadi. Bu bo'lim esa ishni qayerdan va qanday davom ettirishni aytadi.
+
+**0. K8 (2026-12-05): commit qilinmagan, deploy qilinmagan, telefonda ko'rilmagan.** 2026-12-05: `20261205000100_courier_profile_photos` va `20261205000200_courier_watchdog_track` faqat lokal `ds_delivery_test` ga qo'llandi; DB testlar k0/k2/k3/k4/k5/k8 + admin-payouts o'tdi; admin (48), kuryer (10, `TrackBufferTest` bilan) va restoran ilovalari offline Release unit testlari o'tdi (kompilyatsiya bo'ldi). Qoidalar yuqoridagi "K8" bo'limida. Fayllar:
+- server yangi: `src/modules/courier/{watchdog-rules.ts,watchdog.ts,strikes.ts,track-stats.ts,track.ts}`, testlar `watchdog-rules.test.ts`, `track-stats.test.ts` (package.json `test` ga qo'shilgan), DB test `src/tests/courier-k8.db.test.ts` (hali ishga tushirilmagan);
+- server o'zgargan: `worker.ts` (har siklda watchdog), `dispatch.ts` (bloklangan kuryerga taklif yo'q, 3 ta o'tkazib yuborilgan taklif = ishdan chiqarish), `runtime.ts` (blok, `duty` ma'lumoti, soxta GPS, transport surati), `routes.ts` (`POST /track`, `mock`), `admin.ts` + `admin-routes.ts` ("Kuryer yo'qoldi", strike'lar, blok ochish, `GET /courier-stats`, `GET /courier-deliveries/:id/route`), `ledger-rules.ts` (`LOST_ORDER`), `miniapp/{views.ts,routes.ts}` (`POST /orders/:id/not-received`), `legal/pages.ts` + test;
+- migratsiya: `prisma/migrations/20261205000200_courier_watchdog_track/` + `prisma/schema.prisma` (`CourierStrike`, `CourierTrackPoint`, yangi ustunlar);
+- kuryer ilova: `core/TrackBuffer.kt` (yangi), `core/{CourierEngine.kt,LocationTracker.kt}`, `data/{Dtos.kt,Repository.kt}`, `CourierApp.kt`, `ui/{Strings.kt,MainScreen.kt}`;
+- admin ilova: `ui/CourierStatsSection.kt` (yangi: Statistika + Ogohlantirishlar oynasi), `ui/{CourierDeliveriesSection.kt,CouriersPane.kt,CourierText.kt}`, `data/{Dtos.kt,Repository.kt}`, test `CourierTextTest.kt`;
+- restoran ilova: `LOST` holati (`Order.kt`, `OrderComponents.kt`, `OrderDetailScreen.kt`);
+- Mini App: "Yo'q, olmadim" (`screens/Order.tsx`, `lib/{api.ts,types.ts}`, `i18n/ru.ts`).
+- Kuryerlar xaritasi (egasi 2026-12-05): server `src/modules/courier/{board-rules.ts,board.ts}` + test `board-rules.test.ts`, `GET /api/v1/admin/courier-board`; xarita sahifasi `apps/customer-miniapp/courier-map.html`, `src/courier-map/{main.ts,board.ts,courier-map.css}`, test `tests/courier-map.test.ts`, `vite.config.ts` (web build'ga `courierMap`); admin ilova `ui/CourierBoardSection.kt` (Kuryerlar > Xarita: tepada umumiy xarita, pastda ro'yxat: holati, olib ketayotgan buyurtmalari, GPS yoshi, hisobidagi pul, DS haqi, to'lanadigan summa). Ishda bo'lmagan va buyurtmasiz kuryerning joyi ko'rsatilmaydi (maxfiylik). 5 daqiqada avtomatik strike/qayta biriktirish olib tashlandi: faqat adminga xabar.
+Qo'shimcha buyruqlar: `node --import tsx --test src/modules/courier/watchdog-rules.test.ts src/modules/courier/track-stats.test.ts`; migratsiyani lokal `*_test` bazaga qo'llagandan keyin `node --env-file=.env --import tsx --test src/tests/courier-k8.db.test.ts`.
+Ochiq: kuryer ilovasi o'chib qayta ochilsa va internet yo'q bo'lsa, birinchi muvaffaqiyatli so'rovgacha yo'l yozilmaydi (faol buyurtmalar soni xotirada); qayta yuborilgan buyurtmada restoranga "qayta tayyorlang" xabari avtomatik emas; mijoz "Yo'q, olmadim" desa kuryer puli avtomatik ushlanmaydi (admin hal qiladi); ETA hali mijozga ko'rsatilmaydi (statistika yig'ilyapti).
 
 **1. Hozir nima qayerda.** Branch `feat/stage7c-staging`, 2026-12-04 da commit qilingan: `0f860b7` (shu reja fayli + AGENTS.md ko'rsatkichi), `8cb92ff` (K0), `8e595b2` (K1), `3029c14` (K2), `86dbdb1` (K3), `0a877f0` (K4), `e5d0b8c` (K5) va hozirgi K6 commit. Push qilinmagan, deploy qilinmagan (`docs/ROADMAP.html` ga tegilmagan). Ishchi papkada qolgan o'zgarishlar ("Joylar", reklama, video) boshqa ishlarniki, ularni kuryer commitlariga qo'shmang. Commitlarga kirgan fayllar quyida.
 

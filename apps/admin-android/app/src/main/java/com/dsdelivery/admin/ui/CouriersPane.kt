@@ -69,7 +69,8 @@ import kotlinx.coroutines.withContext
 
 /** The parts of Yana > Kuryerlar, as a row of chips (like the Pul tab). */
 private enum class CourierSection(val label: String) {
-    COURIERS("Kuryerlar"), DELIVERIES("Buyurtmalar"), MONEY("Pul"), ZONES("Zonalar"), PRICES("Narxlar"), POINTS("Nuqtalar"), SETTINGS("Sozlama")
+    MAP("Xarita"), COURIERS("Kuryerlar"), DELIVERIES("Buyurtmalar"), MONEY("Pul"), STATS("Statistika"), ZONES("Zonalar"), PRICES("Narxlar"), POINTS("Nuqtalar"),
+    SETTINGS("Sozlama")
 }
 
 /** What the map editor is open for. */
@@ -88,7 +89,7 @@ internal sealed interface EditorTarget {
 fun CouriersPane(onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
-    var section by rememberSaveable { mutableStateOf(CourierSection.COURIERS) }
+    var section by rememberSaveable { mutableStateOf(CourierSection.MAP) }
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
     var saving by remember { mutableStateOf(false) }
     var board by remember { mutableStateOf<ZoneBoardResponse?>(null) }
@@ -173,8 +174,10 @@ fun CouriersPane(onMessage: (String) -> Unit) {
             val reload: () -> Unit = { scope.launch { loadMap() } }
             when (section) {
                 CourierSection.COURIERS -> CouriersSection(p, onMessage)
+                CourierSection.MAP -> CourierBoardSection()
                 CourierSection.DELIVERIES -> CourierDeliveriesSection(p, onMessage)
                 CourierSection.MONEY -> CourierMoneySection(onMessage)
+                CourierSection.STATS -> CourierStatsSection(onMessage)
                 CourierSection.ZONES -> ZonesSection(b, mapOffline, reload, onOpen = { openEditor(it) }, onMessage = onMessage)
                 CourierSection.PRICES -> PricesSection(b, p, mapOffline, reload, onMessage)
                 CourierSection.POINTS -> PointsSection(p, mapOffline, reload, onOpen = { openEditor(it) }, onMessage = onMessage)
@@ -215,6 +218,7 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
     var toggleFor by remember { mutableStateOf<CourierRowDto?>(null) }
     var secret by remember { mutableStateOf<CourierCredentialResponse?>(null) }
     var photoTarget by remember { mutableStateOf<Pair<CourierRowDto, String>?>(null) }
+    var strikesFor by remember { mutableStateOf<CourierRowDto?>(null) }
 
     suspend fun load() {
         if (loading) return
@@ -275,6 +279,10 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                         StatusChip(seen?.first ?: "Ilovaga hali kirmagan", if (seen?.second == true) Tone.OK else Tone.NEUTRAL)
                         if (c.driverPhotoUrl != null) StatusChip("Haydovçi rasmi ✓", Tone.OK)
                         if (c.vehiclePhotoUrl != null && c.transport != "FOOT") StatusChip("Transport rasmi ✓", Tone.OK)
+                        blockText(c.blockedUntil)?.let { StatusChip(it, Tone.URGENT) }
+                        if (c.activeStrikes > 0) StatusChip("${c.activeStrikes} ta ogohlantiriş", Tone.WARN)
+                        dutyOffText(c.dutyOffReason)?.let { StatusChip(it, Tone.WARN) }
+                        if (c.mockSeenAt != null) StatusChip("Soxta GPS: ${stampOf(c.mockSeenAt)}", Tone.URGENT)
                     }
                     Text("${phoneText(c.phone)} • ${transportLabel(c.transport)}", style = MaterialTheme.typography.bodyMedium)
                     val vehicleSummary = listOfNotNull(
@@ -298,11 +306,16 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                             }, Modifier, enabled = !saving)
                         }
                         SecondaryButton("Yangi parol", { resetFor = c }, Modifier, enabled = !saving)
+                        SecondaryButton("Ogohlantirişlar", { strikesFor = c }, Modifier, enabled = !saving)
                         SecondaryButton(if (c.isActive) "Öçiriş" else "Yoqiş", { toggleFor = c }, Modifier, enabled = !saving)
                     }
                 }
             }
         }
+    }
+
+    strikesFor?.let { c ->
+        CourierStrikesDialog(courier = c, onMessage = onMessage, onDismiss = { strikesFor = null; scope.launch { load() } })
     }
 
     if (adding) CourierDialog(

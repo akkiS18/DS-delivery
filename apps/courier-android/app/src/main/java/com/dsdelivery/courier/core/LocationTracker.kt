@@ -17,7 +17,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-data class GeoFix(val lat: Double, val lng: Double, val accuracyM: Float, val atMs: Long, val bearing: Float? = null)
+data class GeoFix(
+    val lat: Double,
+    val lng: Double,
+    val accuracyM: Float,
+    val atMs: Long,
+    val bearing: Float? = null,
+    /** K8: metres per second as the phone reports it (null when unknown). */
+    val speedMps: Float? = null,
+    /** K8: the OS marks this fix as coming from a mock (fake) location app. */
+    val mock: Boolean = false,
+)
 
 enum class LocationProblem { NO_PERMISSION, NO_PROVIDER, TIMEOUT }
 
@@ -34,7 +44,10 @@ class LocationTracker(private val context: Context) {
 
     private var listening = false
     private var highFrequency = false
-    private val listener = LocationListener { loc -> record(loc) }
+    private val listener = LocationListener { loc -> record(loc, live = true) }
+
+    /** K8: every live fix (not the seeded last-known one) is handed here; the engine keeps the route of an active delivery. */
+    @Volatile var onLiveFix: ((GeoFix) -> Unit)? = null
 
     fun hasPermission(): Boolean =
         PERMISSIONS.any { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
@@ -103,16 +116,23 @@ class LocationTracker(private val context: Context) {
         }
     }
 
-    private fun record(loc: Location) {
+    private fun record(loc: Location, live: Boolean = false) {
         val fix = GeoFix(
             lat = loc.latitude,
             lng = loc.longitude,
             accuracyM = if (loc.hasAccuracy()) loc.accuracy else Float.MAX_VALUE,
             atMs = System.currentTimeMillis(),
             bearing = if (loc.hasBearing()) loc.bearing else null,
+            speedMps = if (loc.hasSpeed()) loc.speed else null,
+            mock = isMock(loc),
         )
         _latest.value = fix
+        if (live) runCatching { onLiveFix?.invoke(fix) }
     }
+
+    private fun isMock(loc: Location): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) loc.isMock
+        else @Suppress("DEPRECATION") loc.isFromMockProvider
 
     /** Uses a very recent fix (<= 20 s) if available, otherwise asks the OS for one current location fix. */
     @SuppressLint("MissingPermission")
@@ -139,7 +159,7 @@ class LocationTracker(private val context: Context) {
                     runCatching {
                         lm.getCurrentLocation(provider, null, context.mainExecutor) { loc ->
                             if (loc != null) {
-                                record(loc)
+                                record(loc, live = true)
                                 finish(_latest.value, null)
                             } else {
                                 finish(_latest.value, if (_latest.value != null) null else LocationProblem.TIMEOUT)
@@ -148,7 +168,7 @@ class LocationTracker(private val context: Context) {
                     }.onFailure { finish(null, LocationProblem.TIMEOUT) }
                 } else {
                     val single = LocationListener { loc ->
-                        record(loc)
+                        record(loc, live = true)
                         finish(_latest.value, null)
                     }
                     runCatching {

@@ -16,17 +16,17 @@ internal class PaletteSet(
 
 internal object Palette {
     val Light = PaletteSet(
-        background = 0xFFF5F6F8, surface = 0xFFFFFFFF, surfaceVariant = 0xFFECEEF2, outline = 0xFFD7DAE1,
-        onSurface = 0xFF1B1D23, onSurfaceVariant = 0xFF555A66,
-        primary = 0xFF4F5BD5, onPrimary = 0xFFFFFFFF, primaryContainer = 0xFFEBEDFD, onPrimaryContainer = 0xFF1E2470,
+        background = 0xFFF8F3F0, surface = 0xFFFFFFFF, surfaceVariant = 0xFFEDE6E1, outline = 0xFFD9CFC8,
+        onSurface = 0xFF0C1B33, onSurfaceVariant = 0xFF535D6C,
+        primary = 0xFF014BAA, onPrimary = 0xFFF8F3F0, primaryContainer = 0xFFE6EEF9, onPrimaryContainer = 0xFF002D6B,
         urgent = 0xFFC62828, urgentContainer = 0xFFFDECEC,
         warn = 0xFF9A5600, warnContainer = 0xFFFFF1DC,
         ok = 0xFF1E7B4A, okContainer = 0xFFE3F4EB,
     )
     val Dark = PaletteSet(
-        background = 0xFF121317, surface = 0xFF1C1E24, surfaceVariant = 0xFF272A31, outline = 0xFF383B44,
-        onSurface = 0xFFE8E9ED, onSurfaceVariant = 0xFFA9ADB8,
-        primary = 0xFFA3AAFF, onPrimary = 0xFF14163A, primaryContainer = 0xFF2C3170, onPrimaryContainer = 0xFFDDE0FF,
+        background = 0xFF081529, surface = 0xFF0F223F, surfaceVariant = 0xFF17315A, outline = 0xFF284675,
+        onSurface = 0xFFF8F3F0, onSurfaceVariant = 0xFFB8CAE4,
+        primary = 0xFFA6CBFF, onPrimary = 0xFF002760, primaryContainer = 0xFF013E8E, onPrimaryContainer = 0xFFF8F3F0,
         urgent = 0xFFFF8A80, urgentContainer = 0xFF3F1D1D,
         warn = 0xFFFFB74D, warnContainer = 0xFF3D2C10,
         ok = 0xFF6FD29B, okContainer = 0xFF163626,

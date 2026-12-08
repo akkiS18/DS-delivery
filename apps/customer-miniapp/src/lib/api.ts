@@ -129,6 +129,8 @@ export const api = {
   /** "Rekvizit band": the queued card order becomes a cash order (the restaurant then accepts it). */
   payCash: (id: string) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/pay-cash`, { method: 'POST', body: {} }),
   confirmReceived: (id: string) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/received`, { method: 'POST', body: {} }),
+  /** K8: "Yo‘q, olmadim": the order is marked delivered but the customer has no food; an operator calls back. */
+  reportNotReceived: (id: string) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/not-received`, { method: 'POST', body: {} }),
   startTelegramLink: () => request<LinkStatus & { deepLink: string }>('/me/telegram-link', { method: 'POST' }),
   telegramLink: (id: string, signal?: AbortSignal) => request<LinkStatus>(`/me/telegram-link/${encodeURIComponent(id)}`, { signal }),
   confirmTelegramLink: (id: string) => request<{ status: 'COMPLETED'; merged: boolean | null; session: { token: string; expiresAt: string } | null }>(`/me/telegram-link/${encodeURIComponent(id)}/confirm`, { method: 'POST' }),

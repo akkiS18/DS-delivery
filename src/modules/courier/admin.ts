@@ -9,6 +9,9 @@ import { courierPhotoUrl } from './photos.js';
 import { quoteCourier, type CourierQuote, type PriceRow } from './pricing.js';
 import { isCourierOnline } from './runtime-rules.js';
 import { CASH_LIMIT_MAX_SOM, loadCourierSettings } from './settings.js';
+import { addCourierStrikeTx, strikeSummaryText } from './strikes.js';
+import { BLOCK_FOREVER, defaultLostDebtSom, isBlocked, STRIKE_WINDOW_MS } from './watchdog-rules.js';
+import { escapeHtml } from '../legal/pages.js';
 
 type Tx = Prisma.TransactionClient | typeof db;
 
@@ -45,6 +48,8 @@ export interface CourierRow {
   driverPhotoUrl: string | null; vehiclePhotoUrl: string | null;
   isActive: boolean; isOnline: boolean;
   cashLimitSom: number | null; effectiveCashLimitSom: number; lastSeenAt: string | null; lastLocationAt: string | null; createdAt: string;
+  /** K8: block (ISO) while in force, active strikes of the last 30 days, why the system switched duty off, last mock-GPS sighting. */
+  blockedUntil: string | null; activeStrikes: number; dutyOffReason: string | null; mockSeenAt: string | null;
 }
 
 export async function listCouriers(adminId: string): Promise<CourierRow[]> {
@@ -57,6 +62,7 @@ export async function listCouriers(adminId: string): Promise<CourierRow[]> {
       include: {
         sessions: { where: { revokedAt: null }, orderBy: { lastSeenAt: 'desc' }, take: 1, select: { lastSeenAt: true } },
         photos: { select: { kind: true, version: true } },
+        _count: { select: { strikes: { where: { revokedAt: null, createdAt: { gte: new Date(now.getTime() - STRIKE_WINDOW_MS) } } } } },
       },
     }),
   ]);
@@ -74,6 +80,10 @@ export async function listCouriers(adminId: string): Promise<CourierRow[]> {
       lastSeenAt: c.sessions[0]?.lastSeenAt.toISOString() ?? null,
       lastLocationAt: c.lastLocationAt?.toISOString() ?? null,
       createdAt: c.createdAt.toISOString(),
+      blockedUntil: isBlocked(c.blockedUntil, now) ? c.blockedUntil!.toISOString() : null,
+      activeStrikes: c._count.strikes,
+      dutyOffReason: c.isOnline ? null : c.dutyOffReason,
+      mockSeenAt: c.mockSeenAt?.toISOString() ?? null,
     };
   });
 }
@@ -355,6 +365,20 @@ export interface AdminCourierDeliveryRow {
   restaurant: { id: string; name: string };
   delivery: { addressText: string; phone: string | null };
   courier: { id: string; name: string; phone: string } | null;
+  /** K8 watchdog and route summary. */
+  courierLastLocationAt: string | null;
+  silentAlertedAt: string | null;
+  silentEscalatedAt: string | null;
+  lateAlertedAt: string | null;
+  lostAt: string | null;
+  lostDebtSom: number | null;
+  mockDetected: boolean;
+  customerDisputeAt: string | null;
+  transport: string | null;
+  stats: {
+    toRestaurantDistanceM: number | null; toCustomerDistanceM: number | null; toRestaurantSec: number | null; toCustomerSec: number | null;
+    avgSpeedKmh: number | null; maxSpeedKmh: number | null; maxGapSec: number | null; trackPoints: number | null;
+  } | null;
 }
 
 export async function listAdminCourierDeliveries(adminId: string, now = new Date()): Promise<AdminCourierDeliveryRow[]> {
@@ -365,12 +389,14 @@ export async function listAdminCourierDeliveries(adminId: string, now = new Date
       OR: [
         { status: { in: ['SEARCHING', 'OFFERED', 'ASSIGNED', 'PICKED_UP'] } },
         { updatedAt: { gte: cutoff } },
+        // K8: a customer's "Yo'q, olmadim" stays on the list for a day.
+        { customerDisputeAt: { gte: new Date(now.getTime() - 24 * 3_600_000) } },
       ],
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 60,
     include: {
-      courier: { select: { id: true, name: true, phone: true } },
+      courier: { select: { id: true, name: true, phone: true, lastLocationAt: true } },
       order: {
         select: {
           code: true,
@@ -405,7 +431,21 @@ export async function listAdminCourierDeliveries(adminId: string, now = new Date
     isTest: d.order.paymentIsTest,
     restaurant: d.order.restaurant,
     delivery: { addressText: d.order.addressText, phone: d.order.phoneSnapshot },
-    courier: d.courier,
+    courier: d.courier ? { id: d.courier.id, name: d.courier.name, phone: d.courier.phone } : null,
+    courierLastLocationAt: d.courier?.lastLocationAt?.toISOString() ?? null,
+    silentAlertedAt: d.silentAlertedAt?.toISOString() ?? null,
+    silentEscalatedAt: d.silentEscalatedAt?.toISOString() ?? null,
+    lateAlertedAt: (d.deliveryLateAlertedAt ?? d.pickupLateAlertedAt)?.toISOString() ?? null,
+    lostAt: d.lostAt?.toISOString() ?? null,
+    lostDebtSom: d.lostDebtSom,
+    mockDetected: d.mockDetected,
+    customerDisputeAt: d.customerDisputeAt?.toISOString() ?? null,
+    transport: d.transport,
+    stats: d.statsComputedAt ? {
+      toRestaurantDistanceM: d.toRestaurantDistanceM, toCustomerDistanceM: d.toCustomerDistanceM,
+      toRestaurantSec: d.toRestaurantSec, toCustomerSec: d.toCustomerSec,
+      avgSpeedKmh: d.avgSpeedKmh, maxSpeedKmh: d.maxSpeedKmh, maxGapSec: d.maxGapSec, trackPoints: d.trackPoints,
+    } : null,
   }));
 }
 
@@ -429,7 +469,7 @@ export async function adminAssignCourier(input: {
     await tx.$queryRaw`SELECT "id" FROM "CourierDelivery" WHERE "id" = ${input.deliveryId} FOR UPDATE`;
 
     const [courier, delivery] = await Promise.all([
-      tx.courier.findUnique({ where: { id: input.courierId }, select: { id: true, name: true, isActive: true } }),
+      tx.courier.findUnique({ where: { id: input.courierId }, select: { id: true, name: true, isActive: true, transport: true, blockedUntil: true } }),
       tx.courierDelivery.findUniqueOrThrow({
         where: { id: input.deliveryId },
         include: { order: { select: { id: true, code: true, status: true } } },
@@ -437,6 +477,7 @@ export async function adminAssignCourier(input: {
     ]);
     if (!courier) throw new Error('KURYER_TOPILMADI');
     if (!courier.isActive) throw new Error('KURYER_FAOL_EMAS');
+    if (isBlocked(courier.blockedUntil, now)) throw new Error('KURYER_BLOKLANGAN');
     if (!['SEARCHING', 'OFFERED', 'ASSIGNED'].includes(delivery.status)) {
       throw new Error('ALMASHTIRIB_BOLMAYDI');
     }
@@ -450,7 +491,11 @@ export async function adminAssignCourier(input: {
     });
     await tx.courierDelivery.update({
       where: { id: delivery.id },
-      data: { status: 'ASSIGNED', courierId: courier.id, assignedAt: now },
+      data: {
+        status: 'ASSIGNED', courierId: courier.id, assignedAt: now, transport: courier.transport,
+        // K8: a new courier starts a new watchdog episode.
+        silentAlertedAt: null, silentEscalatedAt: null, pickupLateAlertedAt: null,
+      },
     });
     await tx.orderEvent.create({
       data: {
@@ -483,4 +528,120 @@ export async function adminAssignCourier(input: {
     });
     return { changed: true, deliveryId: delivery.id, courierId: courier.id, courierName: courier.name, orderCode: delivery.order.code };
   });
+}
+
+// ---------------------------------------------------------------- K8: "Kuryer yo'qoldi"
+
+export interface MarkLostResult {
+  changed: boolean;
+  outcome: 'RESEARCH' | 'LOST';
+  orderCode: string;
+  courierName: string;
+  debtSom: number;
+  redispatched: boolean;
+  strikeText: string;
+}
+
+/**
+ * The courier vanished with an order (docs/PLAN_COURIER_APP.md, K8).
+ *  - Food not taken yet (ASSIGNED): the delivery goes back to the search, the courier gets a strike. Nothing is lost.
+ *  - Food taken (PICKED_UP): the delivery becomes LOST; a card order's food total is written to the courier's debt (the admin may change the
+ *    amount; a cash order owes nothing: the courier paid the restaurant himself), the courier is blocked until an admin lifts it, and either a
+ *    new search starts at once (`redispatch`: the restaurant cooks again) or the order waits for the admin's cancel / refund in the existing flow.
+ * Idempotent: a second call on the same delivery changes nothing.
+ */
+export async function adminMarkCourierLost(input: {
+  adminId: string;
+  deliveryId: string;
+  redispatch: boolean;
+  debtSom?: number | null;
+  note?: string | null;
+  now?: Date;
+}): Promise<MarkLostResult> {
+  requireAdmin(input.adminId);
+  const now = input.now ?? new Date();
+  const note = cleanOptionalText(input.note ?? null, 300);
+  if (input.debtSom !== undefined && input.debtSom !== null && (!Number.isInteger(input.debtSom) || input.debtSom < 0 || input.debtSom > 100_000_000)) {
+    throw new Error('SUMMA_NOTOGRI');
+  }
+  return db.$transaction(async tx => {
+    const candidate = await tx.courierDelivery.findUnique({ where: { id: input.deliveryId }, select: { orderId: true } });
+    if (!candidate) throw new Error('YETKAZISH_TOPILMADI');
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${candidate.orderId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "CourierDelivery" WHERE "id" = ${input.deliveryId} FOR UPDATE`;
+    const d = await tx.courierDelivery.findUniqueOrThrow({
+      where: { id: input.deliveryId },
+      include: {
+        courier: { select: { id: true, name: true } },
+        order: { select: { id: true, code: true, status: true, totalSom: true, payment: { select: { method: true } } } },
+      },
+    });
+    if (d.status === 'LOST') {
+      return { changed: false, outcome: 'LOST', orderCode: d.order.code, courierName: d.courier?.name ?? '', debtSom: d.lostDebtSom ?? 0, redispatched: false, strikeText: '' };
+    }
+    if (!d.courier || (d.status !== 'ASSIGNED' && d.status !== 'PICKED_UP')) throw new Error('YOQOLDI_BOLMAYDI');
+    const courier = d.courier;
+    const event = (action: string, details: Record<string, unknown>) => tx.orderEvent.create({
+      data: { orderId: d.orderId, actorTelegramId: input.adminId, actorType: 'ADMIN', action, fromStatus: d.order.status, toStatus: d.order.status, details: { deliveryId: d.id, courierId: courier.id, ...details } as object },
+    });
+
+    if (d.status === 'ASSIGNED') {
+      await tx.courierDelivery.update({
+        where: { id: d.id },
+        data: { status: 'SEARCHING', courierId: null, roundNo: d.roundNo + 1, transport: null, silentAlertedAt: null, silentEscalatedAt: null, pickupLateAlertedAt: null },
+      });
+      const others = await tx.courierDelivery.count({ where: { courierId: courier.id, status: { in: ['ASSIGNED', 'PICKED_UP'] } } });
+      if (others === 0) await tx.courier.update({ where: { id: courier.id }, data: { isOnline: false, onlineSince: null, dutyOffReason: 'SILENT' } });
+      await event('COURIER_ADMIN_UNASSIGNED_LOST', { note });
+      const strike = await addCourierStrikeTx(tx, { courierId: courier.id, deliveryId: d.id, kind: 'SILENT_ABANDON', note: note ?? 'Admin: kuryer yo‘qoldi (taom olinmagan)', createdBy: input.adminId, now });
+      await tx.adminAuditEvent.create({ data: { actorId: input.adminId, action: 'COURIER_MARKED_LOST', targetType: 'CourierDelivery', targetId: d.id, details: { orderId: d.orderId, courierId: courier.id, outcome: 'RESEARCH', note } } });
+      return { changed: true, outcome: 'RESEARCH', orderCode: d.order.code, courierName: courier.name, debtSom: 0, redispatched: true, strikeText: strikeSummaryText(strike, now) };
+    }
+
+    const isCash = d.foodCashSom > 0 || d.feeCashSom > 0 || d.order.payment?.method === 'CASH';
+    const debtSom = input.debtSom ?? defaultLostDebtSom({ isCash, foodTotalSom: d.order.totalSom });
+    const moved = await tx.courierDelivery.updateMany({
+      where: { id: d.id, status: 'PICKED_UP' },
+      data: { status: 'LOST', lostAt: now, lostBy: input.adminId, lostNote: note, lostDebtSom: debtSom },
+    });
+    if (moved.count !== 1) throw new Error('YETKAZISH_ESKIRGAN');
+    if (debtSom > 0) {
+      await tx.courierLedgerEntry.create({
+        data: { courierId: courier.id, kind: 'LOST_ORDER', deliveryId: d.id, orderId: d.orderId, dsShareDebtDeltaSom: debtSom, actorId: input.adminId, note: note ?? 'Taom bilan yo‘qoldi' },
+      });
+    }
+    const others = await tx.courierDelivery.count({ where: { courierId: courier.id, status: { in: ['ASSIGNED', 'PICKED_UP'] } } });
+    if (others === 0) await tx.courier.update({ where: { id: courier.id }, data: { isOnline: false, onlineSince: null } });
+    const strike = await addCourierStrikeTx(tx, {
+      courierId: courier.id, deliveryId: d.id, kind: 'LOST_WITH_ORDER', note: note ?? 'Taom bilan yo‘qoldi', createdBy: input.adminId, now, forceBlockUntil: BLOCK_FOREVER,
+    });
+    await event('COURIER_LOST', { debtSom, note, redispatch: input.redispatch });
+
+    const terminal = ['CANCELLED', 'CUSTOMER_CANCELLED', 'RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'PAYMENT_EXPIRED', 'FAILED', 'COMPLETED', 'CANCELLATION_REQUESTED'];
+    let redispatched = false;
+    if (input.redispatch && !terminal.includes(d.order.status)) {
+      await tx.courierDelivery.create({
+        data: {
+          orderId: d.orderId, status: 'SEARCHING', deliveryFeeSom: d.deliveryFeeSom, dsShareSom: d.dsShareSom,
+          foodCashSom: d.foodCashSom, feeCashSom: d.feeCashSom, searchStartedAt: now,
+        },
+      });
+      await event('COURIER_SEARCH_STARTED', { trigger: 'COURIER_LOST' });
+      redispatched = true;
+    }
+    await tx.adminAuditEvent.create({
+      data: { actorId: input.adminId, action: 'COURIER_MARKED_LOST', targetType: 'CourierDelivery', targetId: d.id, details: { orderId: d.orderId, courierId: courier.id, outcome: 'LOST', debtSom, redispatched, note } },
+    });
+    return { changed: true, outcome: 'LOST', orderCode: d.order.code, courierName: courier.name, debtSom, redispatched, strikeText: strikeSummaryText(strike, now) };
+  });
+}
+
+export function lostAlertText(r: MarkLostResult): string {
+  const head = `#${escapeHtml(r.orderCode)}: kuryer ${escapeHtml(r.courierName)}`;
+  if (r.outcome === 'RESEARCH') return `🔁 ${head} yo‘qoldi deb belgilandi (taom olinmagan edi). Buyurtma qayta qidiruvga tushdi. ${r.strikeText}.`;
+  const debt = r.debtSom > 0 ? ` Kuryer qarziga ${r.debtSom.toLocaleString('ru-RU')} so‘m yozildi.` : '';
+  const next = r.redispatched
+    ? ' Yangi kuryer qidirilmoqda: restoranga taomni qayta tayyorlashni ayting.'
+    : ' Buyurtmani bekor qilib, pulni mavjud tartibda qaytaring.';
+  return `🚨 ${head} taom bilan yo‘qoldi.${debt} Kuryer bloklandi.${next}`;
 }

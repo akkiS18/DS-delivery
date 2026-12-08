@@ -122,6 +122,15 @@ data class CourierStateResponse(
     @SerializedName("activeDeliveries") val activeDeliveries: List<DeliveryDto>,
     @SerializedName("history") val history: List<DeliveryDto>,
     @SerializedName("balance") val balance: BalanceDto,
+    /** K8: null on an older server. */
+    @SerializedName("duty") val duty: DutyInfo? = null,
+)
+
+/** K8: why the system switched duty off (MISSED_OFFERS | SILENT | BLOCKED), the block end, strikes of the last 30 days. */
+data class DutyInfo(
+    @SerializedName("offReason") val offReason: String?,
+    @SerializedName("blockedUntil") val blockedUntil: String?,
+    @SerializedName("activeStrikes") val activeStrikes: Int = 0,
 )
 
 data class DutyRequest(
@@ -140,11 +149,35 @@ data class LocationRequest(
     @SerializedName("lat") val lat: Double,
     @SerializedName("lng") val lng: Double,
     @SerializedName("heading") val heading: Float? = null,
+    /** K8: sent only when the phone marks the fix as coming from a mock-location app. */
+    @SerializedName("mock") val mock: Boolean? = null,
 )
 
 data class OptionalLocationRequest(
     @SerializedName("lat") val lat: Double? = null,
     @SerializedName("lng") val lng: Double? = null,
+    @SerializedName("mock") val mock: Boolean? = null,
+)
+
+/** K8: one GPS point of the route, recorded on the phone while carrying an order (also without internet). */
+data class TrackPointDto(
+    @SerializedName("lat") val lat: Double,
+    @SerializedName("lng") val lng: Double,
+    @SerializedName("at") val at: Long,
+    @SerializedName("accuracy") val accuracy: Float? = null,
+    @SerializedName("speed") val speed: Float? = null,
+    @SerializedName("heading") val heading: Float? = null,
+    @SerializedName("mock") val mock: Boolean? = null,
+)
+
+data class TrackRequest(
+    @SerializedName("points") val points: List<TrackPointDto>,
+)
+
+data class TrackResponse(
+    @SerializedName("accepted") val accepted: Int,
+    @SerializedName("dropped") val dropped: Int,
+    @SerializedName("mock") val mock: Boolean,
 )
 
 data class ApiErrorBody(
@@ -153,6 +186,7 @@ data class ApiErrorBody(
     @SerializedName("retryAfterSeconds") val retryAfterSeconds: Int?,
     @SerializedName("remainingSeconds") val remainingSeconds: Int?,
     @SerializedName("distanceM") val distanceM: Int?,
+    @SerializedName("blockedUntil") val blockedUntil: String? = null,
 )
 
 object DeliveryAction {

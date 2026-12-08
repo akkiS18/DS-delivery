@@ -34,7 +34,8 @@ export default defineConfig(({ mode }) => {
       target: 'es2020', sourcemap: false, chunkSizeWarningLimit: 600,
       // The web build also carries the DS Admin zone editor (DS Kuryer K1), opened by the admin app at /app/zone-editor.html. The APK does not.
       ...(android ? { outDir: 'dist-android', emptyOutDir: true } : {
-        rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), zoneEditor: fileURLToPath(new URL('./zone-editor.html', import.meta.url)) } },
+        rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), zoneEditor: fileURLToPath(new URL('./zone-editor.html', import.meta.url)),
+          courierMap: fileURLToPath(new URL('./courier-map.html', import.meta.url)) } },
       }),
     },
     test: { environment: 'node', include: ['tests/**/*.test.{ts,tsx}'] },

@@ -235,6 +235,8 @@ export const RU: Record<string, string> = {
   'Yoqimli ishtaha!': 'Приятного аппетита!',
   'Buyurtmani oldingizmi?': 'Вы получили заказ?',
   'Ha, oldim': 'Да, получил',
+  'Yo‘q, olmadim': 'Нет, не получил',
+  'Xabaringiz operatorga yuborildi. Operator siz bilan tez orada bog‘lanadi.': 'Сообщение отправлено оператору. Оператор скоро свяжется с вами.',
   'Qabul qilganingiz uchun rahmat!': 'Спасибо, что приняли заказ!',
   'To‘lov qabul qilindi. Restoran buyurtmani qabul qilishini kutyapmiz. Qabul qilgunicha buyurtmani bekor qilishingiz mumkin.': 'Оплата принята. Ждём, пока ресторан примет заказ. До принятия заказ можно отменить.',
   'Restoran buyurtmani qabul qildi — endi uni ilovadan bekor qilib bo‘lmaydi. Jiddiy sabab bo‘lsa, restoranga qo‘ng‘iroq qiling{phone}.': 'Ресторан принял заказ — отменить его в приложении уже нельзя. Если есть серьёзная причина, позвоните в ресторан{phone}.',

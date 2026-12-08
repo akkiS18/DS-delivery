@@ -15,12 +15,24 @@ import {
   updateCourierLocation,
 } from './runtime.js';
 import { loadCourierSettings } from './settings.js';
+import { noteMockLocation, recordCourierTrack } from './track.js';
+import { TRACK_BATCH_MAX } from './track-stats.js';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const idParams = z.object({ id }).strict();
 const loginSchema = z.object({ phone: z.string().min(1).max(40), password: z.string().min(1).max(200) }).strict();
-const locationSchema = z.object({ lat: z.number(), lng: z.number(), heading: z.number().min(0).max(360).nullable().optional() }).strict();
-const optionalLocationSchema = z.object({ lat: z.number().optional(), lng: z.number().optional() }).strict();
+// K8: `mock` = the phone says the fix comes from a mock (fake) location app.
+const locationSchema = z.object({ lat: z.number(), lng: z.number(), heading: z.number().min(0).max(360).nullable().optional(), mock: z.boolean().optional() }).strict();
+const optionalLocationSchema = z.object({ lat: z.number().optional(), lng: z.number().optional(), mock: z.boolean().optional() }).strict();
+const trackSchema = z.object({
+  points: z.array(z.object({
+    lat: z.number(), lng: z.number(), at: z.number().int(),
+    accuracy: z.number().min(0).max(100_000).nullable().optional(),
+    speed: z.number().min(0).max(200).nullable().optional(),
+    heading: z.number().min(0).max(360).nullable().optional(),
+    mock: z.boolean().optional(),
+  }).strict()).max(TRACK_BATCH_MAX),
+}).strict();
 const dutySchema = z.object({ online: z.boolean(), lat: z.number().optional(), lng: z.number().optional() }).strict();
 
 type Session = { sessionId: string; expiresAt: Date; courier: PublicCourier };
@@ -51,16 +63,18 @@ const KNOWN: Record<string, [number, string, string]> = {
   AVVAL_YETIB_BORING: [409, 'NOT_ARRIVED', 'Avval mijoz manziliga yetib borib „Manzilga yetdim“ni bosing.'],
   KUTISH_VAQTI_TUGAMADI: [409, 'WAIT_NOT_OVER', 'Mijozni kamida 10 daqiqa kutish kerak.'],
   MANZILDAN_UZOQ: [409, 'TOO_FAR', 'Siz mijoz manzilidan 300 metrdan uzoqdasiz. Manzil yonida qayta bosing.'],
+  KURYER_BLOKLANGAN: [409, 'COURIER_BLOCKED', 'Siz vaqtincha bloklangansiz. Admin bilan bog‘laning.'],
 };
 
 function known(reply: FastifyReply, e: unknown): FastifyReply | null {
   const m = e instanceof Error ? e.message : '';
   const hit = KNOWN[m];
   if (!hit) return null;
-  const extra = e as { remainingSeconds?: number; distanceM?: number };
+  const extra = e as { remainingSeconds?: number; distanceM?: number; blockedUntil?: string };
   return reply.code(hit[0]).send({
     error: hit[1],
     message: hit[2],
+    ...(extra.blockedUntil !== undefined ? { blockedUntil: extra.blockedUntil } : {}),
     ...(extra.remainingSeconds !== undefined ? { remainingSeconds: extra.remainingSeconds } : {}),
     ...(extra.distanceM !== undefined ? { distanceM: extra.distanceM } : {}),
   });
@@ -121,7 +135,14 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
   app.post('/location', async (request, reply) => {
     const s = await requireCourierSession(request);
     const body = locationSchema.parse(request.body);
-    return guarded(reply, () => updateCourierLocation({ courierId: s.courier.id, lat: body.lat, lng: body.lng, heading: body.heading ?? null }));
+    return guarded(reply, () => updateCourierLocation({ courierId: s.courier.id, lat: body.lat, lng: body.lng, heading: body.heading ?? null, mock: body.mock }));
+  });
+
+  // K8: GPS points of the active delivery (route statistics). The phone keeps them while offline and sends them when the network is back.
+  app.post('/track', { bodyLimit: 256 * 1024 }, async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const body = trackSchema.parse(request.body);
+    return guarded(reply, () => recordCourierTrack({ courierId: s.courier.id, points: body.points }));
   });
 
   app.post('/offers/:id/accept', async (request, reply) => {
@@ -141,6 +162,7 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     const s = await requireCourierSession(request);
     const { id: deliveryId } = idParams.parse(request.params);
     const body = request.body === undefined || request.body === null ? {} : optionalLocationSchema.parse(request.body);
+    if (body.mock === true) await noteMockLocation({ courierId: s.courier.id, deliveryIds: [deliveryId] }).catch(() => undefined);
     return guarded(reply, () => markCourierPickedUp({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
   });
 
@@ -148,6 +170,7 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     const s = await requireCourierSession(request);
     const { id: deliveryId } = idParams.parse(request.params);
     const body = locationSchema.parse(request.body);
+    if (body.mock === true) await noteMockLocation({ courierId: s.courier.id, deliveryIds: [deliveryId] }).catch(() => undefined);
     return guarded(reply, () => markCourierArrived({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
   });
 
@@ -155,13 +178,14 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     const s = await requireCourierSession(request);
     const { id: deliveryId } = idParams.parse(request.params);
     const body = locationSchema.parse(request.body);
-    return guarded(reply, () => completeCourierDelivery({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
+    return guarded(reply, () => completeCourierDelivery({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng, mock: body.mock }));
   });
 
   app.post('/deliveries/:id/no-show', async (request, reply) => {
     const s = await requireCourierSession(request);
     const { id: deliveryId } = idParams.parse(request.params);
     const body = locationSchema.parse(request.body);
+    if (body.mock === true) await noteMockLocation({ courierId: s.courier.id, deliveryIds: [deliveryId] }).catch(() => undefined);
     return guarded(reply, () => reportCourierNoShow({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
   });
 }

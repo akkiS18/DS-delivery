@@ -20,6 +20,7 @@ interface CourierApi {
     @GET("api/v1/courier/state") suspend fun state(): Response<CourierStateResponse>
     @POST("api/v1/courier/duty") suspend fun duty(@Body body: DutyRequest): Response<DutyResponse>
     @POST("api/v1/courier/location") suspend fun location(@Body body: LocationRequest): Response<DutyResponse>
+    @POST("api/v1/courier/track") suspend fun track(@Body body: TrackRequest): Response<TrackResponse>
     @POST("api/v1/courier/offers/{id}/accept") suspend fun acceptOffer(@Path("id") id: String, @Body body: OptionalLocationRequest): Response<Unit>
     @POST("api/v1/courier/offers/{id}/decline") suspend fun declineOffer(@Path("id") id: String): Response<Unit>
     @POST("api/v1/courier/deliveries/{id}/picked-up") suspend fun pickedUp(@Path("id") id: String, @Body body: OptionalLocationRequest): Response<Unit>
@@ -38,6 +39,7 @@ sealed interface ApiResult<out T> {
         val message: String?,
         val remainingSeconds: Int? = null,
         val distanceM: Int? = null,
+        val blockedUntil: String? = null,
     ) : ApiResult<Nothing>
     data object Offline : ApiResult<Nothing>
 }
@@ -80,7 +82,7 @@ class Repository(private val session: SessionStore) {
             else -> {
                 val body = runCatching { gson.fromJson(r.errorBody()?.string(), ApiErrorBody::class.java) }.getOrNull()
                 if (r.code() == 429) ApiResult.Locked(body?.retryAfterSeconds ?: 900)
-                else ApiResult.Failed(r.code(), body?.error, body?.message, body?.remainingSeconds, body?.distanceM)
+                else ApiResult.Failed(r.code(), body?.error, body?.message, body?.remainingSeconds, body?.distanceM, body?.blockedUntil)
             }
         }
     } catch (_: IOException) {
@@ -97,12 +99,20 @@ class Repository(private val session: SessionStore) {
     suspend fun logout(): ApiResult<Unit> = call { api.logout() }
     suspend fun state(): ApiResult<CourierStateResponse> = call { api.state() }
     suspend fun duty(online: Boolean, lat: Double? = null, lng: Double? = null): ApiResult<DutyResponse> = call { api.duty(DutyRequest(online, lat, lng)) }
-    suspend fun location(lat: Double, lng: Double, heading: Float? = null): ApiResult<DutyResponse> =
-        call { api.location(LocationRequest(lat, lng, heading)) }
+    suspend fun location(lat: Double, lng: Double, heading: Float? = null, mock: Boolean = false): ApiResult<DutyResponse> =
+        call { api.location(LocationRequest(lat, lng, heading, mock.orNull())) }
+    suspend fun track(points: List<TrackPointDto>): ApiResult<TrackResponse> = call { api.track(TrackRequest(points)) }
     suspend fun acceptOffer(id: String, lat: Double?, lng: Double?): ApiResult<Unit> = call { api.acceptOffer(id, OptionalLocationRequest(lat, lng)) }
     suspend fun declineOffer(id: String): ApiResult<Unit> = call { api.declineOffer(id) }
-    suspend fun pickedUp(id: String, lat: Double?, lng: Double?): ApiResult<Unit> = call { api.pickedUp(id, OptionalLocationRequest(lat, lng)) }
-    suspend fun arrived(id: String, lat: Double, lng: Double): ApiResult<Unit> = call { api.arrived(id, LocationRequest(lat, lng)) }
-    suspend fun delivered(id: String, lat: Double, lng: Double): ApiResult<Unit> = call { api.delivered(id, LocationRequest(lat, lng)) }
-    suspend fun noShow(id: String, lat: Double, lng: Double): ApiResult<Unit> = call { api.noShow(id, LocationRequest(lat, lng)) }
+    suspend fun pickedUp(id: String, lat: Double?, lng: Double?, mock: Boolean = false): ApiResult<Unit> =
+        call { api.pickedUp(id, OptionalLocationRequest(lat, lng, mock.orNull())) }
+    suspend fun arrived(id: String, lat: Double, lng: Double, mock: Boolean = false): ApiResult<Unit> =
+        call { api.arrived(id, LocationRequest(lat, lng, mock = mock.orNull())) }
+    suspend fun delivered(id: String, lat: Double, lng: Double, mock: Boolean = false): ApiResult<Unit> =
+        call { api.delivered(id, LocationRequest(lat, lng, mock = mock.orNull())) }
+    suspend fun noShow(id: String, lat: Double, lng: Double, mock: Boolean = false): ApiResult<Unit> =
+        call { api.noShow(id, LocationRequest(lat, lng, mock = mock.orNull())) }
+
+    /** Sends `mock` only when true, so an honest phone's requests look exactly like before K8. */
+    private fun Boolean.orNull(): Boolean? = if (this) true else null
 }

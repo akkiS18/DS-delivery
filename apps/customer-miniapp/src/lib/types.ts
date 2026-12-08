@@ -226,6 +226,9 @@ export interface OrderView {
   /** "Did you receive it?" is asked once the taxi is on its way; a signal only. */
   receivedAt?: string | null;
   canConfirmReceived?: boolean;
+  /** K8: the customer said "Yo‘q, olmadim" (the operator was alerted); absent from an older backend. */
+  notReceivedAt?: string | null;
+  canReportNotReceived?: boolean;
   /** When the payment was accepted (null until then): used to announce the acceptance once. */
   paidAt?: string | null;
   cancel: { allowed: boolean; kind: 'UNPAID' | 'REFUND_REQUEST' | null };

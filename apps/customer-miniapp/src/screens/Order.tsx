@@ -25,7 +25,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
   const [order, setOrder] = useState<OrderView | null>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const [busy, setBusy] = useState<'pay' | 'cancel' | 'received' | null>(null);
+  const [busy, setBusy] = useState<'pay' | 'cancel' | 'received' | 'notReceived' | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [receipt, setReceipt] = useState<{ mime: string; dataBase64: string } | null>(null);
   const [receiptBusy, setReceiptBusy] = useState(false);
@@ -111,6 +111,13 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
     catch { haptic.error(); toast(t('Saqlab bo‘lmadi. Qayta urinib ko‘ring')); }
     finally { setBusy(null); }
   };
+  const notReceived = async () => {
+    if (busy) return;
+    setBusy('notReceived');
+    try { adopt((await api.reportNotReceived(o.id)).order); haptic.success(); }
+    catch { haptic.error(); toast(t('Saqlab bo‘lmadi. Qayta urinib ko‘ring')); }
+    finally { setBusy(null); }
+  };
   const cancel = async () => {
     setConfirmCancel(false);
     if (busy) return;
@@ -144,7 +151,13 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
           <div className="stack">
             <div className="bold center">{t('Buyurtmani oldingizmi?')}</div>
             <Button loading={busy === 'received'} onClick={() => void received()}>{t('Ha, oldim')}</Button>
+            {o.canReportNotReceived && (
+              <Button variant="secondary" loading={busy === 'notReceived'} onClick={() => void notReceived()}>{t('Yo‘q, olmadim')}</Button>
+            )}
           </div>
+        )}
+        {o.notReceivedAt && !o.receivedAt && (
+          <div className="banner notice" role="status">{t('Xabaringiz operatorga yuborildi. Operator siz bilan tez orada bog‘lanadi.')}</div>
         )}
         {o.receivedAt && <p className="sub center">{t('Qabul qilganingiz uchun rahmat!')}</p>}
         {o.awaitingRestaurant && o.cancel.allowed && <div className="banner notice" role="status">{t('To‘lov qabul qilindi. Restoran buyurtmani qabul qilishini kutyapmiz. Qabul qilgunicha buyurtmani bekor qilishingiz mumkin.')}</div>}

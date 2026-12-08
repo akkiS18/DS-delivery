@@ -66,7 +66,7 @@ enum class TaxiStage {
 
 /** Progress of DS Kuryer dispatch. Only DELIVERED means delivery. */
 enum class CourierDeliveryStatus {
-    SEARCHING, OFFERED, ASSIGNED, PICKED_UP, DELIVERED, NO_SHOW, CANCELLED, FALLBACK_TAXI;
+    SEARCHING, OFFERED, ASSIGNED, PICKED_UP, DELIVERED, NO_SHOW, CANCELLED, FALLBACK_TAXI, LOST;
 
     companion object {
         fun fromRaw(raw: String?): CourierDeliveryStatus? = entries.firstOrNull { it.name == raw }

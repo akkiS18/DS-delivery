@@ -37,6 +37,7 @@ import com.dsdelivery.admin.data.CourierDeliveryRowDto
 import com.dsdelivery.admin.data.CourierRowDto
 import com.dsdelivery.admin.data.RestaurantPointDto
 import com.dsdelivery.admin.ui.kit.AdminCard
+import com.dsdelivery.admin.ui.kit.DangerButton
 import com.dsdelivery.admin.ui.kit.EmptyState
 import com.dsdelivery.admin.ui.kit.FormField
 import com.dsdelivery.admin.ui.kit.ListPlaceholder
@@ -65,6 +66,7 @@ internal fun CourierDeliveriesSection(
     var saving by remember { mutableStateOf(false) }
     var creatingTest by remember { mutableStateOf(false) }
     var assignFor by remember { mutableStateOf<CourierDeliveryRowDto?>(null) }
+    var lostFor by remember { mutableStateOf<CourierDeliveryRowDto?>(null) }
 
     LaunchedEffect(initialRestaurants) {
         if (initialRestaurants != null) restaurants = initialRestaurants
@@ -136,6 +138,7 @@ internal fun CourierDeliveriesSection(
                             if (d.isTest) StatusChip("SINOV", Tone.INFO)
                             StatusChip(if (d.paymentMethod == "CASH") "Naqd" else "Karta", if (d.paymentMethod == "CASH") Tone.WARN else Tone.OK)
                             if (d.suspiciousDelivery) StatusChip("Şubhali GPS (${d.deliveredDistanceM ?: 0} m)", Tone.URGENT)
+                            k8Chips(d).forEach { (text, tone) -> StatusChip(text, tone) }
                         }
                         Text(
                             "Taom: ${somText(d.foodTotalSom)} • Yetkaziş: ${somText(d.deliveryFeeSom)} (DS ${somText(d.dsShareSom)})",
@@ -147,6 +150,10 @@ internal fun CourierDeliveriesSection(
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (d.courier != null) OkColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        d.stats?.let { st ->
+                            val line = routeSummaryText(st)
+                            if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall.merge(AmountStyle), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         if (canAssign) {
                             SecondaryButton(
                                 if (d.courier == null) "Kuryer biriktiriş" else "Kuryerni almaştiriş",
@@ -154,6 +161,9 @@ internal fun CourierDeliveriesSection(
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !saving,
                             )
+                        }
+                        if (d.courier != null && (d.status == "ASSIGNED" || d.status == "PICKED_UP")) {
+                            DangerButton("Kuryer yöqoldi", onClick = { lostFor = d }, enabled = !saving)
                         }
                     }
                 }
@@ -181,6 +191,33 @@ internal fun CourierDeliveriesSection(
                         onMessage("Sinov buyurtma #${res.orderCode} yaratildi$target")
                         load()
                     }
+                }
+            },
+        )
+    }
+
+    lostFor?.let { d ->
+        LostCourierDialog(
+            delivery = d,
+            busy = saving,
+            onDismiss = { lostFor = null },
+            onConfirm = { redispatch, debtSom, note ->
+                saving = true
+                scope.launch {
+                    val res = unwrapCourier(app.repository.markCourierLost(d.id, redispatch, debtSom, note), onMessage)
+                    saving = false
+                    if (res != null) {
+                        lostFor = null
+                        onMessage(
+                            when {
+                                !res.changed -> "#${res.orderCode}: allaqaçon belgilangan."
+                                res.outcome == "RESEARCH" -> "#${res.orderCode}: qayta qidiruvga tuşdi. ${res.courierName}ga ogohlantiriş yozildi."
+                                res.redispatched -> "#${res.orderCode}: yöqolgan deb belgilandi, yangi kuryer qidirilmoqda. Restoranga qayta tayyorlaşni ayting."
+                                else -> "#${res.orderCode}: yöqolgan deb belgilandi. ${res.courierName} bloklandi."
+                            },
+                        )
+                    }
+                    load()
                 }
             },
         )
@@ -217,7 +254,19 @@ private fun deliveryStatusLabel(status: String): String = when (status) {
     "NO_SHOW" -> "Mijoz olmadi"
     "FALLBACK_TAXI" -> "Taksiga ötdi"
     "CANCELLED" -> "Bekor qilindi"
+    "LOST" -> "Kuryer yöqoldi"
     else -> status
+}
+
+/** K8: what the watchdog noticed about this delivery (text + tone; the colour is never the only signal). */
+private fun k8Chips(d: CourierDeliveryRowDto): List<Pair<String, Tone>> = buildList {
+    val active = d.status == "ASSIGNED" || d.status == "PICKED_UP"
+    if (active && d.silentEscalatedAt != null) add("Aloqa yöq — qaror kerak" to Tone.URGENT)
+    else if (active && d.silentAlertedAt != null) add("Aloqa yöq" to Tone.WARN)
+    if (active && d.lateAlertedAt != null) add("Keçikmoqda" to Tone.WARN)
+    if (d.customerDisputeAt != null) add("Mijoz: «Yöq, olmadim»" to Tone.URGENT)
+    if (d.mockDetected) add("Soxta GPS" to Tone.URGENT)
+    d.lostDebtSom?.takeIf { it > 0 }?.let { add("Qarz: ${somText(it)}" to Tone.WARN) }
 }
 
 private fun deliveryStatusTone(status: String): Tone = when (status) {
@@ -226,6 +275,7 @@ private fun deliveryStatusTone(status: String): Tone = when (status) {
     "ASSIGNED", "PICKED_UP" -> Tone.INFO
     "DELIVERED" -> Tone.OK
     "NO_SHOW", "FALLBACK_TAXI" -> Tone.WARN
+    "LOST" -> Tone.URGENT
     else -> Tone.NEUTRAL
 }
 
@@ -340,6 +390,66 @@ private fun AssignCourierDialog(
         },
         confirmButton = {
             TextButton(enabled = pickedId != null && !busy, onClick = { pickedId?.let(onAssign) }) { Text("Biriktiriş") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Bekor qiliş") } },
+    )
+}
+
+/**
+ * K8: the courier vanished. Before "Taomni oldim" the order simply goes back to the search (one warning for the courier).
+ * With the food: the delivery is closed as LOST, the courier is blocked until an admin lifts it, the debt goes to his balance,
+ * and the admin chooses whether a new courier is searched (the restaurant has to cook again).
+ */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun LostCourierDialog(
+    delivery: CourierDeliveryRowDto,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (redispatch: Boolean, debtSom: Long?, note: String?) -> Unit,
+) {
+    val withFood = delivery.status == "PICKED_UP"
+    var redispatch by remember { mutableStateOf(true) }
+    var debtText by remember { mutableStateOf(defaultLostDebtSom(delivery.paymentMethod, delivery.foodTotalSom).toString()) }
+    var note by remember { mutableStateOf("") }
+    val debt = parseSom(debtText)
+    val debtError = if (withFood && (debt == null || debt < 0 || debt > 100_000_000)) "0 dan 100 000 000 gaça" else null
+    val noteError = if (note.length > 300) "300 belgidan oşmasin" else null
+    val ready = debtError == null && noteError == null
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("#${delivery.orderCode} • Kuryer yöqoldi") },
+        text = {
+            Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (withFood) {
+                        "Taom ${delivery.courier?.name ?: "kuryer"}da. Yetkaziş yopiladi, kuryer admin oçgunça bloklanadi va qarzi yoziladi."
+                    } else {
+                        "Taom hali olinmagan. Buyurtma qayta qidiruvga tuşadi, ${delivery.courier?.name ?: "kuryer"}ga ogohlantiriş yoziladi."
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                if (withFood) {
+                    Text("Keyin nima bölsin", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = redispatch, onClick = { redispatch = true }, label = { Text("Yangi kuryer qidiriş") })
+                        FilterChip(selected = !redispatch, onClick = { redispatch = false }, label = { Text("Qayta yubormaslik") })
+                    }
+                    if (redispatch) Text("Restoranga qayta tayyorlaşni aytiş kerak.", style = MaterialTheme.typography.bodyMedium, color = WarnColor)
+                    FormField(
+                        debtText, { if (it.length <= 12) debtText = it }, "Kuryer qarzi (söm)",
+                        keyboardType = KeyboardType.Number, error = debtError,
+                        hint = if (delivery.paymentMethod == "CASH") "Naqd: restoranga kuryerning özi tölagan, odatda 0." else "Karta: taom puli mijozdan olingan.",
+                    )
+                }
+                FormField(note, { note = it }, "Izoh (ixtiyoriy)", error = noteError, singleLine = false)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = ready && !busy, onClick = { onConfirm(redispatch, if (withFood) debt else null, note) }) {
+                Text("Ha, yöqoldi", color = MaterialTheme.colorScheme.error)
+            }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Bekor qiliş") } },
     )

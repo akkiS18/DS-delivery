@@ -719,6 +719,14 @@ data class CourierRowDto(
     /** The courier app's last call; null = never signed in. */
     @SerializedName("lastSeenAt") val lastSeenAt: String?,
     @SerializedName("createdAt") val createdAt: String,
+    /** K8: null = not blocked; year 2100 = until an admin lifts it. */
+    @SerializedName("blockedUntil") val blockedUntil: String? = null,
+    /** K8: warnings of the last 30 days that are not revoked. */
+    @SerializedName("activeStrikes") val activeStrikes: Int = 0,
+    /** K8: why the system switched duty off (MISSED_OFFERS | SILENT | BLOCKED); null while on duty. */
+    @SerializedName("dutyOffReason") val dutyOffReason: String? = null,
+    /** K8: the last time the phone reported a mock (fake) location. */
+    @SerializedName("mockSeenAt") val mockSeenAt: String? = null,
 )
 data class CouriersResponse(@SerializedName("couriers") val couriers: List<CourierRowDto>, val testOrdersEnabled: Boolean = false)
 data class CreateCourierRequest(
@@ -880,7 +888,68 @@ data class CourierDeliveryRowDto(
     val restaurant: CourierDeliveryRestaurantDto,
     val delivery: CourierDeliveryTargetDto,
     val courier: CourierDeliveryCourierDto?,
+    // K8 watchdog and route summary.
+    val courierLastLocationAt: String? = null,
+    val silentAlertedAt: String? = null,
+    val silentEscalatedAt: String? = null,
+    val lateAlertedAt: String? = null,
+    val lostAt: String? = null,
+    val lostDebtSom: Long? = null,
+    val mockDetected: Boolean = false,
+    val customerDisputeAt: String? = null,
+    val transport: String? = null,
+    val stats: CourierDeliveryStatsDto? = null,
 )
+/** K8: the delivery's route summary, computed 2 minutes after it closed. */
+data class CourierDeliveryStatsDto(
+    val toRestaurantDistanceM: Int?, val toCustomerDistanceM: Int?, val toRestaurantSec: Int?, val toCustomerSec: Int?,
+    val avgSpeedKmh: Double?, val maxSpeedKmh: Double?, val maxGapSec: Int?, val trackPoints: Int?,
+)
+/** K8: "Kuryer yöqoldi". debtSom null = the server's default (card order: the food total; cash: 0). */
+data class MarkLostRequest(val redispatch: Boolean, val debtSom: Long? = null, val note: String? = null)
+data class MarkLostResponse(
+    val changed: Boolean, val outcome: String, val orderCode: String, val courierName: String,
+    val debtSom: Long, val redispatched: Boolean, val strikeText: String,
+)
+data class CourierStrikeDto(
+    val id: String, val kind: String, val label: String, val note: String?, val deliveryId: String?, val orderCode: String?,
+    val createdBy: String, val createdAt: String, val revokedAt: String?, val active: Boolean,
+)
+data class CourierStrikesResponse(val strikes: List<CourierStrikeDto>, val activeStrikes: Int, val blockedUntil: String?, val blocked: Boolean)
+data class AddStrikeRequest(val kind: String, val deliveryId: String? = null, val note: String? = null)
+data class AddStrikeResponse(val created: Boolean, val activeStrikes: Int, val level: String, val blockedUntil: String?)
+data class ChangedFlagResponse(val changed: Boolean)
+data class CourierStatsGroupDto(
+    val fromZoneId: String, val toZoneId: String, val transport: String, val deliveries: Int,
+    val medianToRestaurantMin: Double?, val medianToCustomerMin: Double?, val medianDistanceM: Double?, val medianSpeedKmh: Double?,
+)
+data class CourierStatsCourierDto(
+    val courierId: String, val name: String, val deliveries: Int, val lost: Int, val noShow: Int, val suspicious: Int, val disputes: Int,
+    val medianToCustomerMin: Double?, val medianSpeedKmh: Double?,
+)
+data class CourierStatsResponse(
+    val days: Int, val deliveries: Int, val zones: Map<String, String>, val groups: List<CourierStatsGroupDto>, val couriers: List<CourierStatsCourierDto>,
+)
+/** K8 (owner 2026-12-05): Kuryerlar > Xarita: where every courier is, what he carries, his account and DS's share he owes. */
+data class CourierBoardResponse(val serverNow: String, val totals: CourierBoardTotalsDto, val couriers: List<BoardCourierDto>, val zones: List<BoardZoneDto>)
+data class CourierBoardTotalsDto(
+    val couriers: Int, val onDuty: Int, val delivering: Int, val activeOrders: Int,
+    val cardEarningDueSom: Long, val dsShareDebtSom: Long, val netPayoutDueSom: Long, val earnedTodaySom: Long,
+)
+data class BoardCourierDto(
+    val id: String, val name: String, val phone: String, val transport: String, val isActive: Boolean,
+    /** DELIVERING | ONLINE | GPS_STALE | OFF | BLOCKED */
+    val state: String,
+    val dutyOffReason: String?, val blockedUntil: String?,
+    /** null = off duty without an order (the place is not shown) or no GPS yet. */
+    val position: BoardPointDto?,
+    val active: List<BoardActiveDto>, val activeCount: Int, val money: BoardMoneyDto,
+)
+data class BoardPointDto(val lat: Double, val lng: Double, val at: String, val ageSec: Long)
+data class BoardActiveDto(val deliveryId: String, val orderCode: String, val status: String, val restaurantName: String)
+/** cardEarningDueSom = on his account (DS owes him), dsShareDebtSom = DS's share he owes, netPayoutDueSom = what DS transfers. */
+data class BoardMoneyDto(val cardEarningDueSom: Long, val dsShareDebtSom: Long, val netPayoutDueSom: Long, val cashFoodHeldSom: Long, val earnedTodaySom: Long)
+data class BoardZoneDto(val id: String, val name: String, val polygon: List<List<Double>>)
 data class CourierDeliveriesResponse(val deliveries: List<CourierDeliveryRowDto>, val testOrdersEnabled: Boolean = false)
 data class CourierAssignRequest(val courierId: String)
 data class CourierAssignResponse(val changed: Boolean, val deliveryId: String, val courierId: String, val courierName: String, val orderCode: String)

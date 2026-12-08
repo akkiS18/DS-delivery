@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>DS kuryerlar xaritasi</title>
+  </head>
+  <body>
+    <!-- DS Kuryer K8: read-only live map of couriers. Opened by the DS Admin app in a WebView; ?demo=1 runs it in a browser. -->
+    <div id="map" aria-label="Kuryerlar xaritasi"></div>
+    <div id="empty" class="empty" hidden>Hozir xaritada kuryer yöq: heç kim işda emas.</div>
+    <div id="fail" class="fail" hidden>Xarita oçilmadi. Internetni tekşirib, ekranni qayta oçing.</div>
+    <script type="module" src="/src/courier-map/main.ts"></script>
+  </body>
+</html>

@@ -39,4 +39,40 @@ class CourierTextTest {
         assertEquals("2 kun oldin körilgan" to false, lastSeenText("2026-11-27T11:00:00Z", now))
         assertNull(lastSeenText(null, now))
     }
+    // K8
+    @Test fun blockTextShowsTheEndOrForever() {
+        val utc = java.time.ZoneOffset.UTC
+        assertNull(blockText(null, utc))
+        assertEquals("Bloklangan: 06.12 14:05 gaça", blockText("2026-12-06T14:05:00Z", utc))
+        assertEquals("Bloklangan (admin oçgunça)", blockText("2100-01-01T00:00:00.000Z", utc))
+    }
+
+    @Test fun lostDebtIsTheFoodOnCardOnlyAndRouteTextIsShort() {
+        assertEquals(85_000L, defaultLostDebtSom("CARD", 85_000))
+        assertEquals(0L, defaultLostDebtSom("CASH", 85_000))
+        assertEquals("13 daq", minutesText(754))
+        assertEquals("1 soat 2 daq", minutesText(3_700))
+        assertEquals("640 m", distanceText(640))
+        assertEquals("2,5 km", distanceText(2_450))
+        assertEquals(
+            "Restoranga: 5 daq, 1,2 km • Mijozga: 12 daq, 3,4 km • ört. 21 km/soat • uziliş 2 daq",
+            routeSummaryText(com.dsdelivery.admin.data.CourierDeliveryStatsDto(1_200, 3_400, 300, 720, 21.4, 40.0, 120, 150)),
+        )
+        assertEquals("Taom bilan yöqoldi", strikeKindLabel("LOST_WITH_ORDER"))
+        assertEquals(5, MANUAL_STRIKE_KINDS.size)
+    }
+    @Test fun courierMapPayloadSendsOnlyPlacedCouriers() {
+        val money = com.dsdelivery.admin.data.BoardMoneyDto(20_000, 3_000, 17_000, 0, 20_000)
+        val placed = com.dsdelivery.admin.data.BoardCourierDto(
+            "a", "Aziz", "+998901234567", "MOTO", true, "DELIVERING", null, null,
+            com.dsdelivery.admin.data.BoardPointDto(40.03, 65.66, "2026-12-05T12:00:00Z", 4), emptyList(), 2, money,
+        )
+        val off = placed.copy(id = "b", name = "Bek", state = "OFF", position = null, activeCount = 0)
+        val totals = com.dsdelivery.admin.data.CourierBoardTotalsDto(2, 1, 1, 2, 20_000, 3_000, 17_000, 20_000)
+        val json = courierMapPayload(com.dsdelivery.admin.data.CourierBoardResponse("2026-12-05T12:00:00Z", totals, listOf(placed, off), emptyList()))
+        assertEquals("""{"couriers":[{"id":"a","name":"Aziz","state":"DELIVERING","lat":40.03,"lng":65.66,"ageSec":4,"orders":2}],"zones":[]}""", json)
+        assertEquals("Yetkazmoqda" to Tone.INFO, boardStateLabel("DELIVERING"))
+        assertEquals("GPS hozir", gpsAgeText(4))
+        assertEquals("GPS 2 daq oldin", gpsAgeText(100))
+    }
 }

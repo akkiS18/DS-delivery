@@ -16,6 +16,7 @@ import { loadBalancesForCouriers, recordTaxiFallbackExpenseTx } from './ledger.j
 import { quoteCourier } from './pricing.js';
 import { COURIER_STALE_MS } from './runtime-rules.js';
 import { loadCourierSettings } from './settings.js';
+import { switchOffIfMissedOffers } from './watchdog.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -29,11 +30,14 @@ const TERMINAL_ORDER_STATUSES = [
   'COMPLETED',
 ];
 
-/** True when at least one active courier has "Ishdaman" on and pinged within 2 minutes. */
+/** K8: a blocked courier (strikes, lost order) is never offered an order. */
+const notBlocked = (now: Date) => ({ OR: [{ blockedUntil: null }, { blockedUntil: { lte: now } }] });
+
+/** True when at least one active, unblocked courier has "Ishdaman" on and pinged within 2 minutes. */
 export async function hasOnlineCourier(tx: Tx | typeof db = db, now = new Date()): Promise<boolean> {
   const cutoff = new Date(now.getTime() - COURIER_STALE_MS);
   const count = await tx.courier.count({
-    where: { isActive: true, isOnline: true, lastLocationAt: { gte: cutoff } },
+    where: { isActive: true, isOnline: true, lastLocationAt: { gte: cutoff }, ...notBlocked(now) },
   });
   return count > 0;
 }
@@ -247,7 +251,11 @@ export async function runCourierDispatchCycle(
       }
       return true;
     });
-    if (didExpire) stats.expiredOffers++;
+    if (didExpire) {
+      stats.expiredOffers++;
+      // K8: 3 offers in a row left unanswered -> the courier is switched off duty (the app shows why).
+      await switchOffIfMissedOffers(off.courierId, now).catch(() => false);
+    }
   }
 
   // 2. Process SEARCHING deliveries.
@@ -299,7 +307,7 @@ export async function runCourierDispatchCycle(
 
       const [onlineCouriers, pastOffersInRound, maxAttemptAgg] = await Promise.all([
         tx.courier.findMany({
-          where: { isActive: true, isOnline: true, lastLocationAt: { gte: cutoff } },
+          where: { isActive: true, isOnline: true, lastLocationAt: { gte: cutoff }, ...notBlocked(now) },
           select: { id: true, isActive: true, isOnline: true, lastLat: true, lastLng: true, lastLocationAt: true, cashLimitSom: true },
         }),
         tx.courierOffer.findMany({

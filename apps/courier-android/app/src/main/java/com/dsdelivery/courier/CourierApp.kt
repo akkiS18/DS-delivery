@@ -5,6 +5,7 @@ import com.dsdelivery.courier.core.AlarmPlayer
 import com.dsdelivery.courier.core.CourierEngine
 import com.dsdelivery.courier.core.LocationTracker
 import com.dsdelivery.courier.core.Notifier
+import com.dsdelivery.courier.core.TrackBuffer
 import com.dsdelivery.courier.data.Repository
 import com.dsdelivery.courier.data.SessionStore
 import com.dsdelivery.courier.service.DutyService
@@ -36,7 +37,9 @@ class CourierApp : Application() {
             location = location,
             alarm = alarm,
             notifier = notifier,
+            track = TrackBuffer(filesDir),
             onSignedOut = { DutyService.stop(this) },
+            onDutyForcedOff = { DutyService.stop(this) },
         )
     }
 

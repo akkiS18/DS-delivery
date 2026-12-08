@@ -13,7 +13,9 @@ export type LedgerEntryKind =
   | 'DELIVERY_CASH'
   | 'DELIVERY_NO_SHOW'
   | 'CASH_HANDOVER'
-  | 'PAYOUT';
+  | 'PAYOUT'
+  /** K8: food cost of an order the courier vanished with (added to dsShareDebtDeltaSom = his debt, netted from payouts). */
+  | 'LOST_ORDER';
 
 export interface LedgerSums {
   cardEarningDeltaSom: number;

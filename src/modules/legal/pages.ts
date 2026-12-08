@@ -69,7 +69,7 @@ ${hours}`);
 <ul>
 <li>Telefon raqamingiz va yetkazish manzili — buyurtmani bajarish uchun.</li>
 <li>Joylashuv (aniq yoki taxminiy): <b>faqat</b> buyurtma paytida “mening joylashuvim” tugmasini bossangiz so‘raladi va ruxsat bergan bo‘lsangiz olinadi. Ilova fonda joylashuvni kuzatmaydi. Ruxsat bermasangiz, manzilni yozib kiritasiz.</li>
-<li>DS Kuryer ilovasidagi kuryerlar uchun joylashuv (GPS): faqat kuryer “Ishdaman” rejimini yoqqanida hamda “Taomni oldim”, “Yetkazildi” va “Mijoz olmadi” tugmalari bosilganda qayd etiladi; to‘liq yo‘l tarixi saqlanmaydi.</li>
+<li>DS Kuryer ilovasidagi kuryerlar uchun joylashuv (GPS): faqat kuryer “Ishdaman” rejimini yoqqanida hamda “Taomni oldim”, “Yetkazildi” va “Mijoz olmadi” tugmalari bosilganda qayd etiladi. Kuryer buyurtma olib ketayotgan vaqtdagi yo‘li (buyurtmani olgandan yetkazguncha: joy, tezlik, vaqt) yetkazish vaqtini aniqlash va nizolarni hal qilish uchun 30 kun saqlanadi, keyin o‘chiriladi; shundan faqat qisqa xulosa (masofa, vaqt, soddalashtirilgan yo‘l chizig‘i) qoladi. Bo‘sh vaqtdagi yo‘l saqlanmaydi. Telefonda soxta joylashuv ilovasi ishlasa, bu ham qayd etiladi.</li>
 <li>Ismingiz va Telegram identifikatoringiz — faqat Telegram orqali kirsangiz yoki ilovani Telegramga bog‘lasangiz.</li>
 <li>Ilova o‘rnatilganda yaratiladigan tasodifiy qurilma/seans identifikatori (reklama identifikatori emas) — Telegramsiz buyurtma berish va firibgarlikdan himoya qilish uchun.</li>
 <li>Buyurtma tarixi: mahsulotlar, summa, holatlar, vaqtlar; to‘lov va qaytarish yozuvlari (summa, vaqt, restoran kartasining oxirgi 4 raqami). Sizning karta ma’lumotlaringiz saqlanmaydi.</li>

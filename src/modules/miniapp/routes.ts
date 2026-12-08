@@ -35,6 +35,8 @@ import { eligibleCompanyWhere } from '../taxi/assignment.js';
 import { activeLandmarks } from '../landmarks/service.js';
 import { searchCatalog } from './search.js';
 import { customerOrderView, listCustomerOrders, listRestaurants, listTaxiOptions, loadCustomerOrder, restaurantMenu } from './views.js';
+import { notifyAdmins } from '../admin-platform/service.js';
+import { escapeHtml } from '../legal/pages.js';
 
 /** Who is calling. Exactly one credential type per request: `tma <initData>` (Telegram) or `Bearer dsg_...` (Android guest session). No fallback between them. */
 export type Principal = { kind: 'telegram'; user: InitDataUser } | { kind: 'guest'; customerId: string; sessionId: string };
@@ -511,6 +513,41 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
         await tx.orderEvent.create({ data: { orderId: id, actorTelegramId: audit(request), actorType: 'CUSTOMER', action: 'CUSTOMER_RECEIVED', fromStatus: order.status, toStatus: order.status } });
       }
     });
+    return { order: await ownedView(request, id) };
+  });
+
+  // K8 "Yo'q, olmadim": once, only for the order's own customer, within 3 hours of the reported delivery. A signal for the admins: it never
+  // changes the order or money by itself. On a DS courier order the delivery is flagged so the admin app shows it next to the courier.
+  app.post<{ Params: { id: string } }>('/orders/:id/not-received', async request => {
+    strict(request, 'notreceived', 5);
+    const id = idParam.parse(request.params.id);
+    const order = await loadCustomerOrder(owner(request), id);
+    if (!order) throw httpError(404, 'NOT_FOUND');
+    const view = customerOrderView(order);
+    if (view.notReceivedAt) return { order: view };
+    if (!view.canReportNotReceived) throw httpError(409, 'NOT_ALLOWED');
+    const now = new Date();
+    const courier = await db.$transaction(async tx => {
+      const { count } = await tx.order.updateMany({ where: { id, customerNotReceivedAt: null, customerReceivedAt: null }, data: { customerNotReceivedAt: now } });
+      if (count !== 1) return undefined;
+      await tx.orderEvent.create({ data: { orderId: id, actorTelegramId: audit(request), actorType: 'CUSTOMER', action: 'CUSTOMER_NOT_RECEIVED', fromStatus: order.status, toStatus: order.status } });
+      const d = await tx.courierDelivery.findFirst({
+        where: { orderId: id, status: 'DELIVERED' },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, deliveredDistanceM: true, suspiciousDelivery: true, courier: { select: { name: true, phone: true } } },
+      });
+      if (d) await tx.courierDelivery.update({ where: { id: d.id }, data: { customerDisputeAt: now } });
+      return d ?? null;
+    });
+    if (courier !== undefined) {
+      const who = courier?.courier ? ` Kuryer: ${escapeHtml(courier.courier.name)} (${escapeHtml(courier.courier.phone)})` : '';
+      const dist = courier?.deliveredDistanceM != null ? `, „Yetkazildi“ mijoz nuqtasidan ${courier.deliveredDistanceM} m da bosilgan` : '';
+      const sus = courier?.suspiciousDelivery ? ' ⚠️ shubhali deb belgilangan' : '';
+      await notifyAdmins(
+        `🚩 Mijoz „Yo‘q, olmadim“ dedi: #${escapeHtml(order.code)} (${escapeHtml(order.restaurant.name)}), telefon ${escapeHtml(order.phoneSnapshot ?? '—')}.` +
+        `${who}${dist}.${sus} Mijoz va kuryer bilan bog‘laning.`,
+      ).catch(() => undefined);
+    }
     return { order: await ownedView(request, id) };
   });
 

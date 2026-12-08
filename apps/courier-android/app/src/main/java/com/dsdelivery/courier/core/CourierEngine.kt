@@ -28,6 +28,15 @@ data class CourierUiState(
     val history: List<DeliveryDto> = emptyList(),
     val balance: BalanceDto? = null,
     val clockOffsetMs: Long = 0L,
+    /** K8: why the system switched duty off (MISSED_OFFERS | SILENT | BLOCKED); null while on duty. */
+    val dutyOffReason: String? = null,
+    /** K8: ISO time the block ends (year 2100 = until an admin lifts it); null when not blocked. */
+    val blockedUntil: String? = null,
+    val activeStrikes: Int = 0,
+    /** K8: the latest fix comes from a mock-location app. */
+    val mockGps: Boolean = false,
+    /** K8: route points still waiting on the phone for internet. */
+    val trackPending: Int = 0,
 )
 
 /**
@@ -41,7 +50,10 @@ class CourierEngine(
     private val location: LocationTracker,
     private val alarm: AlarmPlayer,
     private val notifier: Notifier,
+    private val track: TrackBuffer,
     private val onSignedOut: () -> Unit,
+    /** K8: the server switched duty off (missed offers, silence, block): stop the foreground service too. */
+    private val onDutyForcedOff: () -> Unit = {},
 ) {
     private val offerTracker = OfferTracker()
     private val _state = MutableStateFlow(CourierUiState())
@@ -51,7 +63,14 @@ class CourierEngine(
     private var failures = 0
     private var lastLocationPushAtMs = 0L
     private var latestOffer: OfferDto? = null
-    private var activeCount = 0
+    @Volatile private var activeCount = 0
+    private var lastTrackPushAtMs = 0L
+    private var dutyChangedAtMs = 0L
+
+    init {
+        // K8: the route is recorded only while carrying an order (also without internet) and sent later.
+        location.onLiveFix = { fix -> if (session.isLoggedIn && activeCount > 0) track.add(fix) }
+    }
 
     @Synchronized
     fun start() {
@@ -61,6 +80,7 @@ class CourierEngine(
             while (isActive) {
                 pollOnce()
                 maybePushLocation()
+                maybePushTrack()
                 if (!session.isLoggedIn) break
                 delay(if (_state.value.ringing) FAST_MS else POLL_MS)
             }
@@ -78,6 +98,9 @@ class CourierEngine(
         lastLocationPushAtMs = 0L
         latestOffer = null
         activeCount = 0
+        lastTrackPushAtMs = 0L
+        // Signed out: another courier may sign in on this phone, so the route never goes to the wrong account.
+        if (!session.isLoggedIn) track.clear()
         _state.value = CourierUiState()
     }
 
@@ -94,6 +117,7 @@ class CourierEngine(
     }
 
     suspend fun setDuty(online: Boolean): String? {
+        dutyChangedAtMs = SystemClock.elapsedRealtime()
         session.setDuty(online)
         if (online) location.startUpdates() else location.stopUpdates()
         val fix = if (online) location.freshFix(5_000L).first else null
@@ -107,8 +131,21 @@ class CourierEngine(
             is ApiResult.Unauthorized -> { signedOut(); "Sessiya tugagan. Qayta kiring." }
             is ApiResult.Offline -> "Internet yöq. Qayta urinib köring."
             is ApiResult.Locked -> "Biroz kuting."
-            is ApiResult.Failed -> r.message ?: "Holatni özgartirib bölmadi."
+            is ApiResult.Failed -> {
+                if (online && r.error == "COURIER_BLOCKED") {
+                    forceDutyOff()
+                    _state.update { it.copy(dutyOffReason = "BLOCKED", blockedUntil = r.blockedUntil) }
+                    formatError(r)
+                } else r.message ?: "Holatni özgartirib bölmadi."
+            }
         }
+    }
+
+    private fun forceDutyOff() {
+        session.setDuty(false)
+        location.stopUpdates()
+        onDutyForcedOff()
+        publish()
     }
 
     suspend fun acceptOffer(offerId: String): String? {
@@ -120,25 +157,28 @@ class CourierEngine(
 
     suspend fun pickedUp(deliveryId: String): String? {
         val fix = location.latest.value
-        return handleResult(repo.pickedUp(deliveryId, fix?.lat, fix?.lng))
+        return handleResult(repo.pickedUp(deliveryId, fix?.lat, fix?.lng, fix?.mock == true))
     }
 
     suspend fun arrived(deliveryId: String): String? {
         val (fix, err) = requireFix()
         if (fix == null) return err
-        return handleResult(repo.arrived(deliveryId, fix.lat, fix.lng))
+        return handleResult(repo.arrived(deliveryId, fix.lat, fix.lng, fix.mock))
     }
 
     suspend fun delivered(deliveryId: String): String? {
         val (fix, err) = requireFix()
         if (fix == null) return err
-        return handleResult(repo.delivered(deliveryId, fix.lat, fix.lng))
+        // Send the route first so the delivery summary (computed 2 min after closing) sees all of it.
+        maybePushTrack(force = true)
+        return handleResult(repo.delivered(deliveryId, fix.lat, fix.lng, fix.mock))
     }
 
     suspend fun noShow(deliveryId: String): String? {
         val (fix, err) = requireFix()
         if (fix == null) return err
-        return handleResult(repo.noShow(deliveryId, fix.lat, fix.lng))
+        maybePushTrack(force = true)
+        return handleResult(repo.noShow(deliveryId, fix.lat, fix.lng, fix.mock))
     }
 
     private suspend fun requireFix(): Pair<GeoFix?, String?> {
@@ -169,6 +209,7 @@ class CourierEngine(
         "DELIVERY_STALE" -> "Buyurtma holati özgargan. Röyxatni yangilang."
         "BATCH_LIMIT_EXCEEDED" -> "Bir vaqtda faqat bitta restorandan 2 tagaça buyurtma oliş mumkin."
         "CASH_LIMIT_EXCEEDED" -> "Qölingizdagi naqd pul limitdan oşgan. Avval adminga topşiring."
+        "COURIER_BLOCKED" -> blockedText(f.blockedUntil)
         "PICKUP_REQUIRED" -> "Avval «Taomni oldim»ni bosing."
         "ORDER_NOT_READY" -> "Taom hali tayyor emas. Restoran «Tayyor»ni belgilagandan keyin topşiring."
         "ORDER_CANCELLED" -> "Buyurtma bekor qilingan."
@@ -188,6 +229,12 @@ class CourierEngine(
         else -> "Amal bajarilmadi."
     }
 
+    private fun blockedText(untilIso: String?): String {
+        val until = blockEnd(untilIso) ?: return "Siz vaqtinça bloklangansiz. Admin bilan boğlaning."
+        if (until.year >= FOREVER_YEAR) return "Siz bloklangansiz. Admin bilan boğlaning."
+        return "Siz ${until.format(BLOCK_FMT)} gaça bloklangansiz."
+    }
+
     private suspend fun pollOnce() {
         if (!session.isLoggedIn) return
         when (val r = repo.state()) {
@@ -198,6 +245,14 @@ class CourierEngine(
                 latestOffer = r.data.offer
                 activeCount = r.data.activeDeliveries.size
                 location.setHighFrequency(activeCount > 0)
+                val duty = r.data.duty
+                // K8: the server switched duty off (3 missed offers, silence, block). Follow it, unless the courier
+                // just toggled (a poll in flight may still carry the old answer) or still carries an order (GPS must stay on).
+                if (!r.data.online && duty?.offReason != null && session.duty.value && activeCount == 0 &&
+                    SystemClock.elapsedRealtime() - dutyChangedAtMs > DUTY_SYNC_GRACE_MS
+                ) {
+                    forceDutyOff()
+                }
                 _state.update {
                     it.copy(
                         loaded = true,
@@ -209,6 +264,9 @@ class CourierEngine(
                         history = r.data.history,
                         balance = r.data.balance,
                         clockOffsetMs = server - now,
+                        dutyOffReason = duty?.offReason,
+                        blockedUntil = duty?.blockedUntil,
+                        activeStrikes = duty?.activeStrikes ?: 0,
                     )
                 }
                 publish()
@@ -227,11 +285,34 @@ class CourierEngine(
         val intervalMs = if (activeCount > 0) ACTIVE_LOCATION_PUSH_MS else LOCATION_PUSH_MS
         if (!force && nowElapsed - lastLocationPushAtMs < intervalMs) return
         val fix = location.latest.value ?: location.freshFix(5_000L).first ?: return
-        when (repo.location(fix.lat, fix.lng, fix.bearing)) {
+        when (repo.location(fix.lat, fix.lng, fix.bearing, fix.mock)) {
             is ApiResult.Ok -> lastLocationPushAtMs = SystemClock.elapsedRealtime()
             is ApiResult.Unauthorized -> signedOut()
             else -> {}
         }
+    }
+
+    /** K8: sends the buffered route (oldest first, 500 per request); keeps it on the phone while there is no internet. */
+    private suspend fun maybePushTrack(force: Boolean = false) {
+        if (!session.isLoggedIn) return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (!force && nowElapsed - lastTrackPushAtMs < TRACK_PUSH_MS) return
+        var rounds = 0
+        while (rounds++ < 6) {
+            val batch = track.peek(TrackBuffer.BATCH)
+            if (batch.isEmpty()) break
+            val lastAt = batch.maxOf { it.at }
+            when (val r = repo.track(batch)) {
+                is ApiResult.Ok -> track.removeUpTo(lastAt)
+                is ApiResult.Unauthorized -> { signedOut(); return }
+                // A request the server will never take (bad points): drop it instead of retrying forever.
+                is ApiResult.Failed -> if (r.code in 400..499 && r.code != 408) track.removeUpTo(lastAt) else break
+                else -> break
+            }
+            if (batch.size < TrackBuffer.BATCH) break
+        }
+        lastTrackPushAtMs = SystemClock.elapsedRealtime()
+        _state.update { it.copy(trackPending = track.size()) }
     }
 
     private fun publish() {
@@ -241,7 +322,7 @@ class CourierEngine(
         alarm.setRinging(ring)
         if (onDuty) notifier.alert(latestOffer, ring) else notifier.alert(null, false)
         if (onDuty) notifier.updateDuty(dutyText(activeCount, latestOffer != null))
-        _state.update { it.copy(ringing = ring) }
+        _state.update { it.copy(ringing = ring, mockGps = location.latest.value?.mock == true, trackPending = track.size()) }
     }
 
     fun dutyChanged() = publish()
@@ -258,11 +339,21 @@ class CourierEngine(
         onSignedOut()
     }
 
-    private companion object {
-        const val POLL_MS = 3_000L
-        const val FAST_MS = 2_000L
-        const val ACTIVE_LOCATION_PUSH_MS = 5_000L
-        const val LOCATION_PUSH_MS = 25_000L
-        const val OFFLINE_AFTER = 3
+    companion object {
+        /** BLOCK_FOREVER on the server is 2100-01-01. */
+        const val FOREVER_YEAR = 2099
+        private val BLOCK_FMT = java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm")
+
+        fun blockEnd(iso: String?): java.time.LocalDateTime? = iso?.let {
+            runCatching { java.time.LocalDateTime.ofInstant(java.time.Instant.parse(it), java.time.ZoneId.systemDefault()) }.getOrNull()
+        }
+
+        private const val TRACK_PUSH_MS = 15_000L
+        private const val DUTY_SYNC_GRACE_MS = 15_000L
+        private const val POLL_MS = 3_000L
+        private const val FAST_MS = 2_000L
+        private const val ACTIVE_LOCATION_PUSH_MS = 5_000L
+        private const val LOCATION_PUSH_MS = 25_000L
+        private const val OFFLINE_AFTER = 3
     }
 }

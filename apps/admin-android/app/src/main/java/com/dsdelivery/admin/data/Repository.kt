@@ -128,6 +128,13 @@ interface AdminApi {
     @POST("api/v1/admin/courier-settings/platform-cards") suspend fun switchPlatformCards(@Body body: RequestBody): Response<BulkPlatformCardsResponse>
     @GET("api/v1/admin/courier-deliveries") suspend fun courierDeliveries(): Response<CourierDeliveriesResponse>
     @POST("api/v1/admin/courier-deliveries/{id}/assign") suspend fun assignCourierDelivery(@Path("id") id: String, @Body body: CourierAssignRequest): Response<CourierAssignResponse>
+    @POST("api/v1/admin/courier-deliveries/{id}/lost") suspend fun markCourierLost(@Path("id") id: String, @Body body: RequestBody): Response<MarkLostResponse>
+    @GET("api/v1/admin/courier-board") suspend fun courierBoard(): Response<CourierBoardResponse>
+    @GET("api/v1/admin/courier-stats") suspend fun courierStats(@Query("days") days: Int): Response<CourierStatsResponse>
+    @GET("api/v1/admin/couriers/{id}/strikes") suspend fun courierStrikes(@Path("id") id: String): Response<CourierStrikesResponse>
+    @POST("api/v1/admin/couriers/{id}/strikes") suspend fun addCourierStrike(@Path("id") id: String, @Body body: AddStrikeRequest): Response<AddStrikeResponse>
+    @POST("api/v1/admin/courier-strikes/{id}/revoke") suspend fun revokeCourierStrike(@Path("id") id: String): Response<ChangedFlagResponse>
+    @POST("api/v1/admin/couriers/{id}/unblock") suspend fun unblockCourier(@Path("id") id: String): Response<ChangedFlagResponse>
     @POST("api/v1/admin/courier-test-orders") suspend fun createCourierTestOrder(@Body body: CreateCourierTestOrderRequest): Response<CreateCourierTestOrderResponse>
 }
 
@@ -382,6 +389,16 @@ class Repository(private val session: SessionStore) {
     suspend fun courierDeliveries(): ApiResult<CourierDeliveriesResponse> = call { api.courierDeliveries() }
     suspend fun assignCourierDelivery(deliveryId: String, courierId: String): ApiResult<CourierAssignResponse> =
         call { api.assignCourierDelivery(deliveryId, CourierAssignRequest(courierId)) }
+    // K8: lost courier, warnings (strikes), blocks and delivery statistics.
+    suspend fun markCourierLost(deliveryId: String, redispatch: Boolean, debtSom: Long?, note: String?): ApiResult<MarkLostResponse> =
+        call { api.markCourierLost(deliveryId, json(MarkLostRequest(redispatch, debtSom, note?.trim()?.ifEmpty { null }))) }
+    suspend fun courierStats(days: Int): ApiResult<CourierStatsResponse> = call { api.courierStats(days) }
+    suspend fun courierBoard(): ApiResult<CourierBoardResponse> = call { api.courierBoard() }
+    suspend fun courierStrikes(courierId: String): ApiResult<CourierStrikesResponse> = call { api.courierStrikes(courierId) }
+    suspend fun addCourierStrike(courierId: String, kind: String, note: String?): ApiResult<AddStrikeResponse> =
+        call { api.addCourierStrike(courierId, AddStrikeRequest(kind, null, note?.trim()?.ifEmpty { null })) }
+    suspend fun revokeCourierStrike(strikeId: String): ApiResult<ChangedFlagResponse> = call { api.revokeCourierStrike(strikeId) }
+    suspend fun unblockCourier(courierId: String): ApiResult<ChangedFlagResponse> = call { api.unblockCourier(courierId) }
     suspend fun createCourierTestOrder(
         paymentMethod: String,
         restaurantId: String?,

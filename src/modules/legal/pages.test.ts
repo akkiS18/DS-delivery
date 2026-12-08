@@ -58,7 +58,9 @@ describe('legal pages', () => {
     const privacy = renderLegalPage('privacy', cfg);
     assert.match(privacy, /DS Kuryer/);
     assert.match(privacy, /Ishdaman/);
-    assert.match(privacy, /to‘liq yo‘l tarixi saqlanmaydi/);
+    // K8: the route is kept only while carrying an order, 30 days; idle time is never stored.
+    assert.match(privacy, /Bo‘sh vaqtdagi yo‘l saqlanmaydi/);
+    assert.match(privacy, /30 kun saqlanadi/);
     assert.match(privacy, /DS kuryeriga:.*manzili, xarita nuqtasi hamda telefon raqamingiz/);
     const terms = renderLegalPage('terms', cfg);
     assert.match(terms, /DS kuryeri/);

@@ -5,7 +5,7 @@ import { requireAdminSession } from '../admin-auth/routes.js';
 import { notifyAdmins } from '../admin-platform/service.js';
 import { RECEIPT_TYPES } from '../refunds/receipts.js';
 import {
-  adminAssignCourier, createCourier, createZone, listAdminCourierDeliveries, listCouriers, listRestaurantPoints, previewQuote,
+  adminAssignCourier, adminMarkCourierLost, createCourier, lostAlertText, createZone, listAdminCourierDeliveries, listCouriers, listRestaurantPoints, previewQuote,
   resetCourierPassword, setRestaurantPoint, setZonePrices, TRANSPORTS, updateCourier, updateZone, zoneBoard,
 } from './admin.js';
 import { COURIER_PHOTO_MAX_BYTES, courierPhotoUrl, deleteCourierPhoto, parsePhotoKind, setCourierPhoto } from './photos.js';
@@ -18,6 +18,11 @@ import {
 } from './ledger.js';
 import { loadCourierSettings, setCourierSettings } from './settings.js';
 import { courierTestOrdersEnabled, createCourierTestOrder } from './test-order.js';
+import { adminAddCourierStrike, adminRevokeCourierStrike, adminUnblockCourier, listCourierStrikes, strikeSummaryText } from './strikes.js';
+import { adminDeliveryRoute, adminDeliveryStats } from './track.js';
+import { adminCourierBoard } from './board.js';
+import { STRIKE_KINDS } from './watchdog-rules.js';
+import { escapeHtml } from '../legal/pages.js';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const idParams = z.object({ id }).strict();
@@ -53,6 +58,9 @@ const settingsSchema = z.object({
 const pointSchema = z.object({ lat: z.number(), lng: z.number() }).strict().nullable();
 const quoteQuery = z.object({ restaurantId: id, lat: z.coerce.number(), lng: z.coerce.number() }).strict();
 const assignSchema = z.object({ courierId: id }).strict();
+const lostSchema = z.object({ redispatch: z.boolean(), debtSom: z.number().int().min(0).max(100_000_000).nullable().optional(), note: z.string().max(300).nullable().optional() }).strict();
+const strikeSchema = z.object({ kind: z.enum(STRIKE_KINDS), deliveryId: id.nullable().optional(), note: z.string().max(300).nullable().optional() }).strict();
+const statsQuery = z.object({ days: z.coerce.number().int().min(1).max(365).optional() }).strict();
 const handoverSchema = z.object({ amountSom: z.number().int().min(1).max(100_000_000), note: z.string().max(300).optional() }).strict();
 const payoutSchema = z.object({ expectedSom: z.number().int().min(1).max(100_000_000), note: z.string().max(300).optional() }).strict();
 const settleFallbackSchema = z.object({ actualTaxiSom: z.number().int().min(0).max(1_000_000), note: z.string().max(300).optional() }).strict();
@@ -81,6 +89,8 @@ const KNOWN: Record<string, [number, string]> = {
   TAKSI_XARAJAT_TOPILMADI: [404, 'FALLBACK_NOT_FOUND'],
   PRODDA_MUMKIN_EMAS: [403, 'PRODUCTION_FORBIDDEN'], RESTORAN_TOPILMADI: [404, 'RESTAURANT_NOT_FOUND'],
   VEHICLE_INFO_INVALID: [400, 'VEHICLE_INFO_INVALID'], RASM_NOTOGRI: [400, 'IMAGE_INVALID'],
+  KURYER_BLOKLANGAN: [409, 'COURIER_BLOCKED'], YOQOLDI_BOLMAYDI: [409, 'CANNOT_MARK_LOST'], YETKAZISH_ESKIRGAN: [409, 'DELIVERY_STALE'],
+  STRIKE_TURI_NOTOGRI: [400, 'STRIKE_KIND_INVALID'], STRIKE_TOPILMADI: [404, 'STRIKE_NOT_FOUND'],
 };
 function known(reply: FastifyReply, e: unknown): FastifyReply | null {
   const m = e instanceof Error ? e.message : '';
@@ -268,6 +278,68 @@ export async function adminCourierRoutes(app: FastifyInstance): Promise<void> {
       if (r.changed) await notifyAdmins(`🛵 Buyurtma #${r.orderCode} kuryerga biriktirildi: ${r.courierName} — DS Admin ilovasi.`);
       return r;
     });
+  });
+
+  // K8: the courier vanished with the order (see adminMarkCourierLost).
+  app.post('/courier-deliveries/:id/lost', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: deliveryId } = idParams.parse(request.params);
+    const body = lostSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const r = await adminMarkCourierLost({ adminId: s.telegramUserId, deliveryId, redispatch: body.redispatch, debtSom: body.debtSom ?? null, note: body.note ?? null });
+      if (r.changed) await notifyAdmins(`${lostAlertText(r)} — DS Admin ilovasi.`);
+      return r;
+    });
+  });
+
+  app.get('/courier-deliveries/:id/route', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: deliveryId } = idParams.parse(request.params);
+    return guarded(reply, () => adminDeliveryRoute(s.telegramUserId, deliveryId));
+  });
+
+  // K8: the couriers map + list (where, what he carries, his account, DS's share he owes).
+  app.get('/courier-board', async request => {
+    const s = await requireAdminSession(request);
+    return adminCourierBoard(s.telegramUserId);
+  });
+
+  app.get('/courier-stats', async request => {
+    const s = await requireAdminSession(request);
+    const q = statsQuery.parse(request.query);
+    return adminDeliveryStats(s.telegramUserId, q.days ?? 30);
+  });
+
+  app.get('/couriers/:id/strikes', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: courierId } = idParams.parse(request.params);
+    return guarded(reply, () => listCourierStrikes(s.telegramUserId, courierId));
+  });
+
+  app.post('/couriers/:id/strikes', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: courierId } = idParams.parse(request.params);
+    const body = strikeSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const r = await adminAddCourierStrike({ adminId: s.telegramUserId, courierId, kind: body.kind, deliveryId: body.deliveryId ?? null, note: body.note ?? null });
+      if (r.created) {
+        const c = await listCouriers(s.telegramUserId).then(list => list.find(x => x.id === courierId));
+        await notifyAdmins(`⚠️ Kuryerga ogohlantirish: ${escapeHtml(c?.name ?? courierId)} — ${strikeSummaryText(r)} (DS Admin ilovasi).`);
+      }
+      return { created: r.created, activeStrikes: r.activeStrikes, level: r.level, blockedUntil: r.blockedUntil?.toISOString() ?? null };
+    });
+  });
+
+  app.post('/courier-strikes/:id/revoke', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: strikeId } = idParams.parse(request.params);
+    return guarded(reply, () => adminRevokeCourierStrike({ adminId: s.telegramUserId, strikeId }));
+  });
+
+  app.post('/couriers/:id/unblock', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: courierId } = idParams.parse(request.params);
+    return guarded(reply, () => adminUnblockCourier({ adminId: s.telegramUserId, courierId }));
   });
 
   app.get('/courier-money', async request => {

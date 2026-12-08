@@ -56,10 +56,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.courier.CourierApp
 import com.dsdelivery.courier.R
+import com.dsdelivery.courier.core.CourierEngine
 import com.dsdelivery.courier.core.CourierUiState
 import com.dsdelivery.courier.data.DeliveryAction
 import com.dsdelivery.courier.service.DutyService
 import kotlinx.coroutines.launch
+import java.time.format.DateTimeFormatter
 
 data class Readiness(
     val locationPermission: Boolean,
@@ -285,6 +287,7 @@ private fun OrdersTab(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item { StatusStrip(state.offline, duty, state.effectiveOnline, s) }
+            k8Banners(state, s).forEachIndexed { i, (text, color) -> item(key = "k8_$i") { NoticeBanner(text, color) } }
             if (!readiness.allGood) item { ReadinessBanner(readiness, s, onFix) }
 
             state.offer?.let { offer ->
@@ -344,6 +347,34 @@ private fun OrdersTab(
                 )
             }
         }
+    }
+}
+
+/** K8: fake GPS, blocks, duty switched off by the system, strikes, no internet while carrying an order. */
+private fun k8Banners(state: CourierUiState, s: CourierStrings): List<Pair<String, Color>> = buildList {
+    if (state.mockGps) add(s.k8MockGps to UrgentColor)
+    val until = CourierEngine.blockEnd(state.blockedUntil)
+    when {
+        until != null && until.year >= CourierEngine.FOREVER_YEAR -> add(s.k8BlockedForever to UrgentColor)
+        until != null -> add(s.k8BlockedUntil(until.format(BLOCK_FMT)) to UrgentColor)
+        state.dutyOffReason == "SILENT" -> add(s.k8OffSilent to UrgentColor)
+        state.dutyOffReason == "MISSED_OFFERS" -> add(s.k8OffMissedOffers to WarnColor)
+    }
+    if (state.activeStrikes > 0 && until == null) add(s.k8Strikes(state.activeStrikes) to WarnColor)
+    if (state.offline && state.activeDeliveries.isNotEmpty()) add(s.k8OfflineWithOrder to WarnColor)
+}
+
+private val BLOCK_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm")
+
+@Composable
+private fun NoticeBanner(text: String, color: Color) {
+    Row(
+        Modifier.fillMaxWidth().background(color.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(Modifier.padding(top = 6.dp).size(10.dp).background(color, RoundedCornerShape(50)))
+        Spacer(Modifier.size(10.dp))
+        Text(text, color = color, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 

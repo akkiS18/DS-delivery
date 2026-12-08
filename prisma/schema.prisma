@@ -344,6 +344,8 @@ model Order {
   prepChosenAt               DateTime?            @db.Timestamptz(3)
   // Stage 9: the customer said "I received it" (a signal next to the taxi operator's confirmation, never a replacement for it).
   customerReceivedAt         DateTime?            @db.Timestamptz(3)
+  /// DS Kuryer K8: the customer pressed "Yo'q, olmadim" on a delivered order (once).
+  customerNotReceivedAt      DateTime?            @db.Timestamptz(3)
   // Walking / self delivery (owner decision 2026-10-27). deliveryPreference: what the customer allowed at checkout (TAXI = taxi only, WALK_OK = "my home is
   // close, the restaurant may bring it on foot"). deliveryMode: what actually happens, decided by the restaurant at "Tayyor" (SELF only if WALK_OK).
   // A SELF or PICKUP order never gets a taxi dispatch (database trigger) and is completed by the restaurant (selfDeliveredAt).
@@ -1281,6 +1283,12 @@ model Courier {
   lastLat           Float?
   lastLng           Float?
   lastLocationAt    DateTime?         @db.Timestamptz(3)
+  /// K8: while in the future the courier cannot switch "Ishdaman" on or receive offers (strikes, lost order). NULL = not blocked.
+  blockedUntil      DateTime?         @db.Timestamptz(3)
+  /// K8: why the system switched duty off (MISSED_OFFERS | SILENT | BLOCKED); cleared when the courier switches duty on again.
+  dutyOffReason     String?
+  /// K8: last time the phone reported a mock (fake) location.
+  mockSeenAt        DateTime?         @db.Timestamptz(3)
   passwordHash      String
   passwordVersion   Int               @default(1)
   passwordChangedAt DateTime          @default(now()) @db.Timestamptz(3)
@@ -1292,6 +1300,8 @@ model Courier {
   offers            CourierOffer[]
   ledgerEntries     CourierLedgerEntry[]
   photos            CourierPhoto[]
+  strikes           CourierStrike[]
+  trackPoints       CourierTrackPoint[]
 
   @@index([isActive])
   @@index([isOnline, lastLocationAt])
@@ -1358,7 +1368,7 @@ model ZonePrice {
 }
 
 /// DS Kuryer K2/K3: one delivery assignment lifecycle for an order delivered by DS's own courier.
-/// status: SEARCHING | OFFERED | ASSIGNED | PICKED_UP | DELIVERED | NO_SHOW | FALLBACK_TAXI | CANCELLED.
+/// status: SEARCHING | OFFERED | ASSIGNED | PICKED_UP | DELIVERED | NO_SHOW | FALLBACK_TAXI | CANCELLED | LOST (K8).
 model CourierDelivery {
   id                 String         @id @default(cuid())
   orderId            String
@@ -1392,11 +1402,42 @@ model CourierDelivery {
   noShowLat          Float?
   noShowLng          Float?
   noShowDistanceM    Int?
+  /// K8 watchdog stamps (one alert per silence episode / per late phase).
+  silentAlertedAt       DateTime?   @db.Timestamptz(3)
+  silentEscalatedAt     DateTime?   @db.Timestamptz(3)
+  pickupLateAlertedAt   DateTime?   @db.Timestamptz(3)
+  deliveryLateAlertedAt DateTime?   @db.Timestamptz(3)
+  /// K8 "Kuryer yo'qoldi": who marked it, why, and the food cost written to the courier's debt.
+  lostAt                DateTime?   @db.Timestamptz(3)
+  lostBy                String?
+  lostNote              String?
+  lostDebtSom           Int?
+  /// K8: a mock (fake) location was reported during this delivery.
+  mockDetected          Boolean     @default(false)
+  /// K8: the customer pressed "Yo'q, olmadim".
+  customerDisputeAt     DateTime?   @db.Timestamptz(3)
+  /// K8: the courier's transport when the delivery was assigned (FOOT | BIKE | MOTO | CAR).
+  transport             String?
+  /// K8 route summary, computed by the worker ~2 minutes after the delivery closed (raw points are deleted after 30 days, this stays).
+  statsComputedAt       DateTime?   @db.Timestamptz(3)
+  toRestaurantDistanceM Int?
+  toCustomerDistanceM   Int?
+  toRestaurantSec       Int?
+  toCustomerSec         Int?
+  avgSpeedKmh           Float?
+  maxSpeedKmh           Float?
+  maxGapSec             Int?
+  trackPoints           Int?
+  mockPoints            Int?
+  /// Simplified route as an encoded polyline (precision 5): assignment -> "Taomni oldim", and "Taomni oldim" -> end.
+  toRestaurantRoute     String?
+  toCustomerRoute       String?
   createdAt          DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime       @updatedAt @db.Timestamptz(3)
   offers             CourierOffer[]
   ledgerEntries      CourierLedgerEntry[]
   taxiFallback       CourierTaxiFallback?
+  strikes            CourierStrike[]
 
   @@index([courierId, status])
   @@index([status, updatedAt])
@@ -1428,7 +1469,7 @@ model CourierLedgerEntry {
   id                  String           @id @default(cuid())
   courierId           String
   courier             Courier          @relation(fields: [courierId], references: [id], onDelete: Restrict)
-  /// DELIVERY_CARD | DELIVERY_CASH | DELIVERY_NO_SHOW | CASH_HANDOVER | PAYOUT
+  /// DELIVERY_CARD | DELIVERY_CASH | DELIVERY_NO_SHOW | CASH_HANDOVER | PAYOUT | LOST_ORDER (K8)
   kind                String
   deliveryId          String?
   delivery            CourierDelivery? @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
@@ -1443,6 +1484,42 @@ model CourierLedgerEntry {
 
   @@index([courierId, createdAt])
   @@index([kind, createdAt])
+}
+
+/// DS Kuryer K8: a courier's rule breaking. Never deleted; a mistaken strike is revoked (revokedAt/revokedBy).
+/// kind: SILENT_ABANDON | LOST_WITH_ORDER | LATE | SUSPICIOUS_DELIVERY | CUSTOMER_COMPLAINT | MOCK_GPS | OTHER.
+model CourierStrike {
+  id         String           @id @default(cuid())
+  courierId  String
+  courier    Courier          @relation(fields: [courierId], references: [id], onDelete: Restrict)
+  deliveryId String?
+  delivery   CourierDelivery? @relation(fields: [deliveryId], references: [id], onDelete: Restrict)
+  kind       String
+  note       String?
+  createdBy  String
+  createdAt  DateTime         @default(now()) @db.Timestamptz(3)
+  revokedAt  DateTime?        @db.Timestamptz(3)
+  revokedBy  String?
+
+  @@index([courierId, createdAt])
+}
+
+/// DS Kuryer K8: raw GPS point sent by the courier app during an active delivery (deleted after 30 days).
+model CourierTrackPoint {
+  id         BigInt   @id @default(autoincrement())
+  courierId  String
+  courier    Courier  @relation(fields: [courierId], references: [id], onDelete: Cascade)
+  lat        Float
+  lng        Float
+  accuracyM  Float?   @db.Real
+  speedMps   Float?   @db.Real
+  heading    Float?   @db.Real
+  mock       Boolean  @default(false)
+  recordedAt DateTime @db.Timestamptz(3)
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([courierId, recordedAt])
+  @@index([recordedAt])
 }
 
 /// DS Kuryer K5: records card orders that fell back to taxi where DS covers the taxi fare (Decision 24).

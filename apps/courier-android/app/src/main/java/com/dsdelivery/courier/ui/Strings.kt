@@ -153,6 +153,14 @@ data class CourierStrings(
     val logoutBody: String,
     val logoutConfirm: String,
     val logoutCancel: String,
+    // K8: duty switched off by the system, blocks, strikes, offline with an order, fake GPS.
+    val k8OffMissedOffers: String,
+    val k8OffSilent: String,
+    val k8BlockedForever: String,
+    val k8BlockedUntil: (time: String) -> String,
+    val k8Strikes: (count: Int) -> String,
+    val k8OfflineWithOrder: String,
+    val k8MockGps: String,
 )
 
 private val STR_UZ_OLD = CourierStrings(
@@ -280,6 +288,13 @@ private val STR_UZ_OLD = CourierStrings(
     logoutBody = "Chiqsangiz buyurtmalar kelmaydi.",
     logoutConfirm = "Ha, chiqaman",
     logoutCancel = "Yo‘q",
+    k8OffMissedOffers = "Ketma-ket 3 ta taklifga javob bermadingiz — tizim sizni ishdan chiqardi. Tayyor bo‘lsangiz «Ishdaman»ni qayta yoqing.",
+    k8OffSilent = "Buyurtma paytida aloqa (GPS yoki internet) uzilgani uchun admin buyurtmani boshqa kuryerga berdi va sizga ogohlantirish yozdi.",
+    k8BlockedForever = "Hisobingiz bloklangan. Admin bilan bog‘laning.",
+    k8BlockedUntil = { "Siz $it gacha bloklangansiz. Bu vaqtda takliflar kelmaydi." },
+    k8Strikes = { n -> "Oxirgi 30 kunda $n ta ogohlantirish. 2 ta — 24 soat blok, 3 ta — admin ochguncha blok." },
+    k8OfflineWithOrder = "Internet yo‘q. Yo‘lingiz telefonda yozilyapti, internet kelganda yuboriladi. 3 daqiqadan ortiq aloqasiz qolsangiz admin xabar oladi.",
+    k8MockGps = "Soxta joylashuv (Fake GPS) ilovasi aniqlandi. Uni o‘chiring — aks holda hisob bloklanadi.",
 )
 
 private val STR_UZ_NEW = CourierStrings(
@@ -407,6 +422,13 @@ private val STR_UZ_NEW = CourierStrings(
     logoutBody = "Çiqsangiz buyurtmalar kelmaydi.",
     logoutConfirm = "Ha, çiqaman",
     logoutCancel = "Yöq",
+    k8OffMissedOffers = "Ketma-ket 3 ta taklifga javob bermadingiz — tizim sizni işdan çiqardi. Tayyor bölsangiz «Işdaman»ni qayta yoqing.",
+    k8OffSilent = "Buyurtma paytida aloqa (GPS yoki internet) uzilgani uçun admin buyurtmani boşqa kuryerga berdi va sizga ogohlantiriş yozdi.",
+    k8BlockedForever = "Hisobingiz bloklangan. Admin bilan boğlaning.",
+    k8BlockedUntil = { "Siz $it gaça bloklangansiz. Bu vaqtda takliflar kelmaydi." },
+    k8Strikes = { n -> "Oxirgi 30 kunda $n ta ogohlantiriş. 2 ta — 24 soat blok, 3 ta — admin oçgunça blok." },
+    k8OfflineWithOrder = "Internet yöq. Yölingiz telefonda yozilyapti, internet kelganda yuboriladi. 3 daqiqadan ortiq aloqasiz qolsangiz admin xabar oladi.",
+    k8MockGps = "Soxta joylaşuv (Fake GPS) ilovasi aniqlandi. Uni öçiring — aks holda hisob bloklanadi.",
 )
 
 private val STR_UZ_CYR = CourierStrings(
@@ -534,6 +556,13 @@ private val STR_UZ_CYR = CourierStrings(
     logoutBody = "Чиқсангиз буюртмалар келмайди.",
     logoutConfirm = "Ҳа, чиқаман",
     logoutCancel = "Йўқ",
+    k8OffMissedOffers = "Кетма-кет 3 та таклифга жавоб бермадингиз — тизим сизни ишдан чиқарди. Тайёр бўлсангиз «Ишдаман»ни қайта ёқинг.",
+    k8OffSilent = "Буюртма пайтида алоқа (GPS ёки интернет) узилгани учун админ буюртмани бошқа курьерга берди ва сизга огоҳлантириш ёзди.",
+    k8BlockedForever = "Ҳисобингиз блокланган. Админ билан боғланинг.",
+    k8BlockedUntil = { "Сиз $it гача блоклангансиз. Бу вақтда таклифлар келмайди." },
+    k8Strikes = { n -> "Охирги 30 кунда $n та огоҳлантириш. 2 та — 24 соат блок, 3 та — админ очгунча блок." },
+    k8OfflineWithOrder = "Интернет йўқ. Йўлингиз телефонда ёзиляпти, интернет келганда юборилади. 3 дақиқадан ортиқ алоқасиз қолсангиз админ хабар олади.",
+    k8MockGps = "Сохта жойлашув (Fake GPS) иловаси аниқланди. Уни ўчиринг — акс ҳолда ҳисоб блокланади.",
 )
 
 private val STR_RU = CourierStrings(
@@ -661,6 +690,13 @@ private val STR_RU = CourierStrings(
     logoutBody = "После выхода заказы приходить не будут.",
     logoutConfirm = "Да, выйти",
     logoutCancel = "Нет",
+    k8OffMissedOffers = "Вы пропустили 3 предложения подряд — система сняла вас со смены. Когда будете готовы, снова включите «На смене».",
+    k8OffSilent = "Во время заказа пропала связь (GPS или интернет), поэтому администратор передал заказ другому курьеру и записал вам предупреждение.",
+    k8BlockedForever = "Аккаунт заблокирован. Свяжитесь с администратором.",
+    k8BlockedUntil = { "Вы заблокированы до $it. В это время заказы не приходят." },
+    k8Strikes = { n -> "Предупреждений за 30 дней: $n. 2 — блок на 24 часа, 3 — блок до решения администратора." },
+    k8OfflineWithOrder = "Нет интернета. Маршрут записывается в телефоне и отправится, когда появится связь. Если связи нет больше 3 минут, администратор получит сигнал.",
+    k8MockGps = "Обнаружено приложение подмены GPS (Fake GPS). Отключите его, иначе аккаунт будет заблокирован.",
 )
 
 fun stringsFor(lang: AppLang): CourierStrings = when (lang) {

@@ -107,7 +107,101 @@ fun courierFailText(f: ApiResult.Failed): String = when (f.error) {
     "CANNOT_REASSIGN" -> "Bu buyurtmada kuryerni almaştirib bölmaydi."
     "VEHICLE_INFO_INVALID" -> "Transport modeli, rangi yoki raqami juda uzun."
     "IMAGE_INVALID" -> "Rasm formati notöğri yoki juda katta."
+    "COURIER_BLOCKED" -> "Bu kuryer bloklangan. Avval blokni oçing."
+    "CANNOT_MARK_LOST" -> "Bu buyurtmani «Kuryer yöqoldi» deb belgilab bölmaydi (kuryer biriktirilmagan yoki yetkaziş yopilgan)."
+    "DELIVERY_STALE" -> "Buyurtma holati özgargan. Röyxatni yangilang."
+    "STRIKE_KIND_INVALID" -> "Ogohlantiriş turini tanlang."
+    "STRIKE_NOT_FOUND" -> "Ogohlantiriş topilmadi. Röyxatni yangilang."
     else -> failText(f)
+}
+
+// ---------------------------------------------------------------- K8: warnings, blocks, lost courier, route statistics
+
+/** Strike kinds with their labels; the last five can be written by an admin by hand. */
+val STRIKE_KINDS: List<Pair<String, String>> = listOf(
+    "SILENT_ABANDON" to "Buyurtmani olib, jim qolib ketdi",
+    "LOST_WITH_ORDER" to "Taom bilan yöqoldi",
+    "LATE" to "Keçikdi",
+    "SUSPICIOUS_DELIVERY" to "Şubhali yetkaziş",
+    "CUSTOMER_COMPLAINT" to "Mijoz şikoyati",
+    "MOCK_GPS" to "Soxta GPS",
+    "OTHER" to "Boşqa",
+)
+val MANUAL_STRIKE_KINDS: List<Pair<String, String>> = STRIKE_KINDS.drop(2)
+fun strikeKindLabel(kind: String): String = STRIKE_KINDS.firstOrNull { it.first == kind }?.second ?: kind
+
+/** BLOCK_FOREVER on the server is 2100-01-01. */
+private const val FOREVER_YEAR = 2099
+
+/** "Bloklangan: 06.12 14:05 gaça", "Bloklangan (admin oçgunça)"; null = not blocked. */
+fun blockText(iso: String?, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
+    val at = iso?.let { runCatching { Instant.parse(it).atZone(zone) }.getOrNull() } ?: return null
+    if (at.year >= FOREVER_YEAR) return "Bloklangan (admin oçgunça)"
+    return "Bloklangan: ${java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm").format(at)} gaça"
+}
+
+/** Why the system switched a courier's duty off. */
+fun dutyOffText(reason: String?): String? = when (reason) {
+    "MISSED_OFFERS" -> "3 taklifni ötkazib yubordi — işdan çiqarildi"
+    "SILENT" -> "Aloqasiz qoldi — işdan çiqarildi"
+    "BLOCKED" -> "Blok sababli işdan çiqarildi"
+    else -> null
+}
+
+/** The debt offered in the "Kuryer yöqoldi" dialog: a card order's food is lost money; on cash the courier paid the restaurant himself. */
+fun defaultLostDebtSom(paymentMethod: String, foodTotalSom: Long): Long = if (paymentMethod == "CASH") 0 else foodTotalSom
+
+/** 754 s -> "13 daq"; 3 700 s -> "1 soat 2 daq". */
+fun minutesText(sec: Int?): String? {
+    if (sec == null || sec < 0) return null
+    val m = (sec + 30) / 60
+    return if (m < 60) "$m daq" else "${m / 60} soat ${m % 60} daq"
+}
+
+/** 2 450 m -> "2,5 km"; 640 m -> "640 m". */
+fun distanceText(m: Int?): String? {
+    if (m == null || m < 0) return null
+    if (m < 1000) return "$m m"
+    val tenths = (m + 50) / 100
+    return "${tenths / 10},${tenths % 10} km"
+}
+
+/** One line of the route summary of a closed delivery. */
+fun routeSummaryText(s: com.dsdelivery.admin.data.CourierDeliveryStatsDto): String {
+    val leg1 = listOfNotNull(minutesText(s.toRestaurantSec), distanceText(s.toRestaurantDistanceM)).joinToString(", ")
+    val leg2 = listOfNotNull(minutesText(s.toCustomerSec), distanceText(s.toCustomerDistanceM)).joinToString(", ")
+    return listOfNotNull(
+        leg1.ifEmpty { null }?.let { "Restoranga: $it" },
+        leg2.ifEmpty { null }?.let { "Mijozga: $it" },
+        s.avgSpeedKmh?.let { "ört. ${it.toInt()} km/soat" },
+        s.maxGapSec?.takeIf { it >= 60 }?.let { "uziliş ${minutesText(it)}" },
+    ).joinToString(" • ")
+}
+
+/** K8 couriers map: state of a courier on the board. */
+fun boardStateLabel(state: String): Pair<String, Tone> = when (state) {
+    "DELIVERING" -> "Yetkazmoqda" to Tone.INFO
+    "ONLINE" -> "Böş, işda" to Tone.OK
+    "GPS_STALE" -> "Işda, GPS eski" to Tone.WARN
+    "BLOCKED" -> "Bloklangan" to Tone.URGENT
+    else -> "Işda emas" to Tone.NEUTRAL
+}
+
+/** "GPS hozir", "GPS 2 daq oldin". */
+fun gpsAgeText(ageSec: Long): String = when {
+    ageSec < 30 -> "GPS hozir"
+    ageSec < 3600 -> "GPS ${(ageSec + 30) / 60} daq oldin"
+    else -> "GPS ${ageSec / 3600} soat oldin"
+}
+
+/** What the map page reads (apps/customer-miniapp/src/courier-map/board.ts parseBoard): only couriers with a position. */
+fun courierMapPayload(b: com.dsdelivery.admin.data.CourierBoardResponse): String {
+    val couriers = b.couriers.mapNotNull { c ->
+        val p = c.position ?: return@mapNotNull null
+        mapOf("id" to c.id, "name" to c.name, "state" to c.state, "lat" to p.lat, "lng" to p.lng, "ageSec" to p.ageSec, "orders" to c.activeCount)
+    }
+    val zones = b.zones.map { z -> mapOf("name" to z.name, "polygon" to z.polygon) }
+    return com.google.gson.Gson().toJson(mapOf("couriers" to couriers, "zones" to zones))
 }
 
 /** Like [unwrap], with the courier wording. */

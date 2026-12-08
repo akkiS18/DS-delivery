@@ -158,6 +158,8 @@ export function customerStage(
         if (courierStatus === 'PICKED_UP') return 'COURIER_ON_WAY';
         if (courierStatus === 'DELIVERED') return 'DELIVERED';
         if (courierStatus === 'NO_SHOW') return 'NEEDS_HELP';
+        // K8: the courier vanished with the food and no new search was started: the operator calls the customer.
+        if (courierStatus === 'LOST') return 'NEEDS_HELP';
         if (status === 'READY') {
           if (courierStatus === 'ASSIGNED') return 'COURIER_ASSIGNED';
           if (courierStatus === 'SEARCHING' || courierStatus === 'OFFERED') return 'COURIER_SEARCHING';
@@ -201,6 +203,8 @@ const orderInclude = {
 } as const;
 
 const OPEN_REFUND = ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'];
+/** K8: how long after the reported delivery the customer may still say "Yo'q, olmadim". */
+export const NOT_RECEIVED_WINDOW_MS = 3 * 3_600_000;
 
 /** Loads an order only if it belongs to this customer (Telegram user or guest session) (anyone else's id is simply "not found"). */
 export async function loadCustomerOrder(owner: CustomerOwner, orderId: string) {
@@ -353,6 +357,10 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
     // "Did you receive it?": asked once the taxi is on its way (or the operator says delivered). A signal only: it never changes the order status.
     receivedAt: o.customerReceivedAt?.toISOString() ?? null,
     canConfirmReceived: o.customerReceivedAt === null && stage === 'DELIVERED' && !pickup, // a pickup was handed over in person
+    // K8 "Yo'q, olmadim": next to "Ha, oldim" for 3 hours after the delivery was reported; the admins are told at once (a signal only).
+    notReceivedAt: o.customerNotReceivedAt?.toISOString() ?? null,
+    canReportNotReceived: o.customerReceivedAt === null && o.customerNotReceivedAt === null && stage === 'DELIVERED' && !pickup
+      && deliveredAt !== null && now.getTime() - deliveredAt.getTime() <= NOT_RECEIVED_WINDOW_MS,
     // When the payment was confirmed: the app uses it to announce "to‘lov qabul qilindi" once, right after it happens.
     paidAt: o.paymentVerifiedAt?.toISOString() ?? null,
     cancel: { allowed: cancel !== null, kind: cancel },

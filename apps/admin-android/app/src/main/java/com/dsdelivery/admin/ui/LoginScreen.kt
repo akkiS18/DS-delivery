@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.res.painterResource
 import com.dsdelivery.admin.R
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -107,7 +109,7 @@ fun LoginScreen(onSignedIn: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(painterResource(R.drawable.ic_logo_ds), contentDescription = "DS Admin logosi", modifier = Modifier.size(64.dp))
+        Image(painterResource(R.drawable.ic_admin_logo_royal), contentDescription = "DS Admin logosi", modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)))
         Spacer(Modifier.height(16.dp))
         Text("DS Admin", style = MaterialTheme.typography.titleLarge)
         Text("Administrator uçun", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)

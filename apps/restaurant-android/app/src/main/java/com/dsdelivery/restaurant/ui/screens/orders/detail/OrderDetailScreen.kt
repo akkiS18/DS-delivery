@@ -752,7 +752,7 @@ private fun TimelineCard(order: Order) {
                 val cState = when (c?.status) {
                     CourierDeliveryStatus.PICKED_UP, CourierDeliveryStatus.DELIVERED -> StepState.DONE
                     CourierDeliveryStatus.SEARCHING, CourierDeliveryStatus.OFFERED, CourierDeliveryStatus.ASSIGNED, null -> StepState.CURRENT
-                    CourierDeliveryStatus.NO_SHOW, CourierDeliveryStatus.CANCELLED -> StepState.FAILED
+                    CourierDeliveryStatus.NO_SHOW, CourierDeliveryStatus.CANCELLED, CourierDeliveryStatus.LOST -> StepState.FAILED
                     CourierDeliveryStatus.FALLBACK_TAXI -> StepState.CURRENT
                 }
                 val cNote = listOfNotNull(c?.status?.let { courierStatusText(it) } ?: "qidirilmoqda", c?.name).joinToString(" • ")

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -64,6 +65,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.admin.AdminApp
@@ -105,7 +107,7 @@ data class Readiness(val notifications: Boolean, val battery: Boolean, val volum
 
 /** The four bottom tabs (docs/ADMIN_UI_PLAN.md): everything else is reached from "Yana" or from a card on "Diqqat". */
 private enum class Tab(val label: String, val title: String) {
-    ATTENTION("Diqqat", "DS Admin"), MONEY("Pul", "Pul"), SUPPORT("Murojaat", "Murojaatlar"), MORE("Yana", "Yana")
+    ATTENTION("Diqqat", "DS Admin"), COURIERS("Kuryer", "Kuryerlar"), MONEY("Pul", "Pul"), SUPPORT("Murojaat", "Murojaatlar"), MORE("Yana", "Yana")
 }
 
 /** The parts of the "Pul" tab, as a row of chips. */
@@ -117,7 +119,6 @@ private enum class MoneySection(val label: String) {
 private enum class MoreItem(val label: String, val hint: String) {
     RESTAURANTS("Restoranlar", "Restoranlar röyxati va sozlamalari"),
     TAXI("Taksi", "Taksi kompaniyalari va sörovlar"),
-    COURIERS("Kuryerlar", "Kuryerlar, zonalar, narxlar va restoran nuqtalari"),
     CUSTOMERS("Mijozlar", "Ogohlantirişlar va bloklar"),
     PROMO("Aksiya", "Bannerlar va aksiyalar"),
     LANDMARKS("Joylar", "Xaritadagi nomli joylar"),
@@ -128,7 +129,6 @@ private enum class MoreItem(val label: String, val hint: String) {
 private fun MoreItem.icon() = when (this) {
     MoreItem.RESTAURANTS -> Icons.Filled.Restaurant
     MoreItem.TAXI -> Icons.Filled.LocalTaxi
-    MoreItem.COURIERS -> Icons.Filled.DeliveryDining
     MoreItem.CUSTOMERS -> Icons.Filled.People
     MoreItem.PROMO -> Icons.Filled.LocalOffer
     MoreItem.LANDMARKS -> Icons.Filled.Place
@@ -157,6 +157,7 @@ private fun badgeFor(tab: Tab, items: List<AttentionItem>): Int =
 
 private fun Tab.icon() = when (this) {
     Tab.ATTENTION -> Icons.Filled.Notifications
+    Tab.COURIERS -> Icons.Filled.DeliveryDining
     Tab.MONEY -> Icons.Filled.AttachMoney
     Tab.SUPPORT -> Icons.Filled.SupportAgent
     Tab.MORE -> Icons.Filled.MoreHoriz
@@ -206,7 +207,7 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
                 title = {
                     if (tab == Tab.ATTENTION) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Image(painterResource(R.drawable.ic_logo_ds), contentDescription = null, modifier = Modifier.size(28.dp))
+                            Image(painterResource(R.drawable.ic_admin_logo_royal), contentDescription = null, modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)))
                             Text(Tab.ATTENTION.title, maxLines = 1)
                         }
                     } else Text(openedMore?.label ?: tab.title, maxLines = 1)
@@ -229,7 +230,11 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
                             if (count > 0) BadgedBox(badge = { Badge { Text(count.toString()) } }) { Icon(t.icon(), null) } else Icon(t.icon(), null)
                         },
                         label = { Text(t.label, style = MaterialTheme.typography.labelMedium) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer),
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                        ),
                     )
                 }
             }
@@ -249,13 +254,13 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
                     onAck = { key, minutes -> ack(key, minutes) },
                     onGo = { go(it) },
                 )
+                Tab.COURIERS -> CouriersPane(onMessage = { say(it) })
                 Tab.MONEY -> MoneyTabs(moneySection, onSection = { moneySection = it }, onMessage = { say(it) })
                 Tab.SUPPORT -> SupportPane(onMessage = { say(it) })
                 Tab.MORE -> when (more) {
                     null -> MoreList(readiness, state.items, onOpen = { more = it })
                     MoreItem.RESTAURANTS -> RestaurantsPane(onMessage = { say(it) })
                     MoreItem.TAXI -> TaxiPane(onMessage = { say(it) })
-                    MoreItem.COURIERS -> CouriersPane(onMessage = { say(it) })
                     MoreItem.CUSTOMERS -> CustomersPane(onMessage = { say(it) })
                     MoreItem.PROMO -> PromoPane(onMessage = { say(it) })
                     MoreItem.LANDMARKS -> LandmarksPane(onMessage = { say(it) })

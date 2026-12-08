@@ -250,6 +250,7 @@ fun courierStatusText(status: CourierDeliveryStatus): String = when (status) {
     CourierDeliveryStatus.NO_SHOW -> "mijoz olmadi"
     CourierDeliveryStatus.CANCELLED -> "bekor qilindi"
     CourierDeliveryStatus.FALLBACK_TAXI -> "taksiga o‘tdi"
+    CourierDeliveryStatus.LOST -> "kuryer yo‘qoldi"
 }
 
 /** "Mijoz piyoda olib borishga rozi" / "O'zimiz yetkazamiz", with the address the restaurant would walk to. */
@@ -482,7 +483,7 @@ fun OrderCard(
                 val cInfo = order.courier
                 if (cInfo != null || order.isCourier) {
                     val cStatus = cInfo?.status ?: CourierDeliveryStatus.SEARCHING
-                    val isBad = cStatus == CourierDeliveryStatus.NO_SHOW || cStatus == CourierDeliveryStatus.CANCELLED
+                    val isBad = cStatus == CourierDeliveryStatus.NO_SHOW || cStatus == CourierDeliveryStatus.CANCELLED || cStatus == CourierDeliveryStatus.LOST
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(shape = RoundedCornerShape(8.dp), color = if (isBad) ErrorRed.copy(alpha = 0.10f) else BrandMint.copy(alpha = 0.25f)) {
                         Row(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

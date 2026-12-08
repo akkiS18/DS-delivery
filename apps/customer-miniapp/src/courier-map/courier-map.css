@@ -1,0 +1,26 @@
+/* DS Kuryer K8 couriers map. Colours follow the DS Admin app (Royal Blue #014BAA + Light Cream #F8F3F0; status colours intact). */
+:root {
+  --accent: #014BAA; --on-accent: #F8F3F0; --urgent: #C62828; --warn: #8A5A00; --ok: #1B7A3E; --neutral: #4A4F5C;
+  --surface: #F8F3F0; --on-surface: #0C1B33; --muted: #535D6C; --outline: #E2DBD5;
+  /* the map tiles are always the light style, so markers keep the light colours in dark mode too */
+  --map-accent: #014BAA; --map-ok: #1B7A3E; --map-warn: #B26B00; --map-neutral: #4A4F5C;
+  color-scheme: light dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--surface); color: var(--on-surface); font: 15px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overflow: hidden; }
+#map { position: absolute; inset: 0; }
+.fail, .empty { position: absolute; left: 12px; right: 12px; padding: 10px 14px; border-radius: 12px; background: #ffffff; border: 1px solid #E2DBD5; text-align: center; z-index: 3; font-size: 14px; }
+.fail { top: 40%; color: #C62828; }
+.empty { top: 10px; color: #535D6C; }
+.fail[hidden], .empty[hidden] { display: none; }
+.zlabel { max-width: 140px; overflow: hidden; text-overflow: ellipsis; padding: 1px 6px; border-radius: 6px; background: rgba(248, 243, 240, 0.9); color: #535D6C; font-size: 12px; pointer-events: none; white-space: nowrap; }
+
+/* one courier: a coloured dot (state) + his name and order count; 44 px touch area */
+.cm { display: flex; flex-direction: column; align-items: center; cursor: pointer; min-width: 44px; min-height: 44px; padding-top: 6px; background: none; border: 0; font: inherit; }
+.cm i { width: 18px; height: 18px; border-radius: 50%; border: 3px solid #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); background: var(--map-ok); }
+.cm[data-state="DELIVERING"] i { background: var(--map-accent); }
+.cm[data-state="GPS_STALE"] i, .cm.stale i { background: var(--map-warn); }
+.cm[data-state="OFF"] i, .cm[data-state="BLOCKED"] i { background: var(--map-neutral); }
+.cm span { margin-top: 2px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 1px 6px; border-radius: 8px; background: #ffffff; color: #0C1B33; border: 1px solid #E2DBD5; font-size: 12px; font-weight: 600; }
+.cm.sel span { background: #014BAA; color: #F8F3F0; border-color: #014BAA; }
+.cm.sel i { transform: scale(1.25); }
