@@ -11,7 +11,7 @@ import { RestaurantPhoto } from '../components/RestaurantPhoto';
 import { Empty, ErrorBox, Icon, Skeletons } from '../components/ui';
 import { api } from '../lib/api';
 import { FLAT_PRICING, referenceUnitPrice } from '../lib/fee';
-import { opensText } from '../lib/format';
+import { openUntilText, opensText } from '../lib/format';
 import { splitMatch } from '../lib/highlight';
 import { mediaUrl } from '../lib/platform';
 import { ratingText } from '../lib/rating';
@@ -42,7 +42,7 @@ async function searchCached(q: string, signal: AbortSignal): Promise<SearchRespo
 }
 
 /** The badge on a restaurant card. A restaurant that is switched off for now carries no text at all (owner 2026-11-07): its card is only greyed. */
-const stateText = (r: { isOpen: boolean; closedReason: 'PAUSED' | 'HOURS' | null }) => (r.isOpen ? t('Ochiq') : r.closedReason === 'PAUSED' ? '' : t('Yopiq'));
+const stateText = (r: { isOpen: boolean; closedReason: 'PAUSED' | 'HOURS' | null; closesAt?: string | null }) => (r.isOpen ? openUntilText(r.closesAt) : r.closedReason === 'PAUSED' ? '' : t('Yopiq'));
 
 /** Marks the letters of the search word inside a name. */
 function Marked({ text, query }: { text: string; query: string }) {
@@ -58,7 +58,7 @@ const RestaurantCard = memo(function RestaurantCard({ r, go }: { r: Restaurant; 
       onClick={() => go({ name: 'menu', id: r.id })} onKeyDown={e => { if (e.key === 'Enter') go({ name: 'menu', id: r.id }); }}>
       <div className="rphoto">
         <RestaurantPhoto name={r.name} url={r.imageUrl} />
-        <span className="badge rstate open">{t('Ochiq')}</span>
+        <span className="badge rstate open">{openUntilText(r.closesAt)}</span>
         {ratingText(r.rating) && <span className="rrate-pill"><Icon as={Star} size={14} className="star on" />{ratingText(r.rating)}</span>}
       </div>
       <div className="rbody">

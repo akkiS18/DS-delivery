@@ -31,6 +31,7 @@ async function toCards(rows: CardRow[], now: Date) {
       id: r.id, slug: r.slug, name: r.name, isOpen,
       closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS',
       opensNext: !hours.open ? hours.opensNext : null,
+      closesAt: isOpen && hours.open ? hours.closesAt : null,
       prepMinutes: r.defaultPrepMinutes,
       imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version),
       rating: ratings.get(r.id) ?? null,
@@ -88,7 +89,7 @@ export async function restaurantMenu(idOrSlug: string, now = new Date()) {
   const hours = openState(r, now);
   const isOpen = !r.isPaused && hours.open;
   return {
-    restaurant: { id: r.id, slug: r.slug, name: r.name, isOpen, closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS', opensNext: !hours.open ? hours.opensNext : null, prepMinutes: r.defaultPrepMinutes, imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version), rating: (await publicRatings([r.id])).get(r.id) ?? null,
+    restaurant: { id: r.id, slug: r.slug, name: r.name, isOpen, closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS', opensNext: !hours.open ? hours.opensNext : null, closesAt: isOpen && hours.open ? hours.closesAt : null, prepMinutes: r.defaultPrepMinutes, imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version), rating: (await publicRatings([r.id])).get(r.id) ?? null,
       // Table reservations: present only while the restaurant takes them (the deposit is what the customer pays to the restaurant's card).
       reservation: r.reservationsEnabled ? { depositSom: r.reservationDepositSom } : null },
     categories: categories.map(({ image, ...c }) => ({ ...c, imageUrl: image ? `/api/v1/miniapp/categories/${c.id}/image?v=${image.version}` : null })),

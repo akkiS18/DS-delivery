@@ -19,6 +19,11 @@ export function opensText(next: OpensNext | null): string {
   return t('{when} {time} da ochiladi', { when, time: next.time });
 }
 
+/** The badge of an open restaurant: "Ochiq • 22:00 gacha", or just "Ochiq" when it has no closing time (no schedule / older backend). */
+export function openUntilText(closesAt: string | null | undefined): string {
+  return closesAt ? `${t('Ochiq')} • ${t('{time} gacha', { time: closesAt })}` : t('Ochiq');
+}
+
 export const mmss = (totalSeconds: number): string => {
   const s = Math.abs(Math.trunc(totalSeconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

@@ -7,7 +7,7 @@ import { api } from '../lib/api';
 import { cartBase, catalogAction, qtyOf } from '../lib/cart';
 import { CATEGORY_ART, PROMO_COLORS, cardColors, categoryArtKey, type ArtKey } from '../lib/categoryArt';
 import { FLAT_PRICING, referenceUnitPrice, unitPrice } from '../lib/fee';
-import { opensText, som } from '../lib/format';
+import { openUntilText, opensText, som } from '../lib/format';
 import { mediaUrl } from '../lib/platform';
 import { ratingText } from '../lib/rating';
 import type { Route } from '../lib/router';
@@ -82,7 +82,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
   const pricing = data.pricing ?? cart.pricing ?? FLAT_PRICING;
   const base = inThisCart ? cartBase(cart) : 0;
 
-  const stateLabel = r.isOpen ? t('Ochiq') : r.closedReason === 'PAUSED' ? t('Vaqtincha yopiq') : t('Yopiq');
+  const stateLabel = r.isOpen ? openUntilText(r.closesAt) : r.closedReason === 'PAUSED' ? t('Vaqtincha yopiq') : t('Yopiq');
   const isRed = (g: { id: string; name: string; imageUrl: string | null }) => g.id === PROMO_CATEGORY || (!g.imageUrl && isDealGroup(g.name));
   const back = () => go?.({ name: 'home' });
 

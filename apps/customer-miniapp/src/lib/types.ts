@@ -9,6 +9,8 @@ export interface Restaurant {
   isOpen: boolean;
   closedReason: 'PAUSED' | 'HOURS' | null;
   opensNext: OpensNext | null;
+  /** While open: today's closing time "HH:MM" (null = no schedule, always open). An older backend omits it. */
+  closesAt?: string | null;
   prepMinutes: number;
   /** Relative URL of the restaurant's photo (null = none); an older backend omits it. */
   imageUrl?: string | null;

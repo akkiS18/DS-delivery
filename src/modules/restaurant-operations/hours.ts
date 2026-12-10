@@ -24,17 +24,17 @@ export function localTime(now: Date, timezone: string): { dayOfWeek: number; min
 const toMinutes = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 export type OpenState =
-  | { open: true }
+  | { open: true; closesAt: string | null } // closesAt: today's closing time "HH:MM"; null when there is no schedule (always open)
   | { open: false; reason: 'HOURS'; opensNext: { dayOffset: number; dayOfWeek: number; time: string } | null };
 
 export function openState(row: { workingHours: Prisma.JsonValue | null; timezone: string }, now = new Date()): OpenState {
-  if (row.workingHours === null || row.workingHours === undefined) return { open: true };
+  if (row.workingHours === null || row.workingHours === undefined) return { open: true, closesAt: null };
   const parsed = workingHoursSchema.safeParse({ days: row.workingHours });
-  if (!parsed.success) return { open: true }; // unreadable schedule never silently locks customers out; operations API only ever writes valid ones
+  if (!parsed.success) return { open: true, closesAt: null }; // unreadable schedule never silently locks customers out; operations API only ever writes valid ones
   const days = new Map<number, WorkingDay>(parsed.data.days.map(d => [d.dayOfWeek, d]));
   const { dayOfWeek, minutes } = localTime(now, row.timezone);
   const today = days.get(dayOfWeek);
-  if (today?.isOpen && toMinutes(today.openTime) <= minutes && minutes < toMinutes(today.closeTime)) return { open: true };
+  if (today?.isOpen && toMinutes(today.openTime) <= minutes && minutes < toMinutes(today.closeTime)) return { open: true, closesAt: today.closeTime };
   for (let offset = 0; offset < 8; offset++) {
     const dow = ((dayOfWeek - 1 + offset) % 7) + 1;
     const d = days.get(dow);

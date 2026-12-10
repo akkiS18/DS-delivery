@@ -164,6 +164,7 @@ test('working hours are evaluated in the restaurant time zone, with boundaries a
   const monday0430utc = new Date('2026-10-19T04:30:00Z');
   assert.deepEqual(localTime(monday0430utc, 'Asia/Tashkent'), { dayOfWeek: 1, minutes: 9 * 60 + 30 });
   assert.equal(openState({ workingHours: hours, timezone: 'Asia/Tashkent' }, monday0430utc).open, true);
+  assert.deepEqual(openState({ workingHours: hours, timezone: 'Asia/Tashkent' }, monday0430utc), { open: true, closesAt: '22:00' }, 'open cards carry today\'s closing time');
   // the same instant in New York is Sunday 00:30: closed there, because Sunday is closed
   assert.deepEqual(localTime(monday0430utc, 'America/New_York'), { dayOfWeek: 1, minutes: 0 * 60 + 30 });
   const nyClosed = openState({ workingHours: hours, timezone: 'America/New_York' }, monday0430utc);
@@ -180,6 +181,7 @@ test('working hours are evaluated in the restaurant time zone, with boundaries a
   const sat = openState({ workingHours: hours, timezone: 'Asia/Tashkent' }, new Date('2026-10-24T17:30:00Z'));
   assert.deepEqual(sat.open ? null : sat.opensNext, { dayOffset: 2, dayOfWeek: 1, time: '09:00' });
   assert.equal(openState({ workingHours: null, timezone: 'Asia/Tashkent' }, monday0430utc).open, true, 'no schedule configured = always open');
+  assert.deepEqual(openState({ workingHours: null, timezone: 'Asia/Tashkent' }, monday0430utc), { open: true, closesAt: null }, 'always open = no closing time');
   assert.equal(openState({ workingHours: { nonsense: true } as never, timezone: 'Asia/Tashkent' }, monday0430utc).open, true);
   assert.equal(openState({ workingHours: hours, timezone: 'Not/AZone' }, monday0430utc).open, true, 'an invalid zone falls back to Asia/Tashkent');
 });
