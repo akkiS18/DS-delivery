@@ -162,3 +162,41 @@ test('Telegram copy: one message per item, silent for non-critical items in quie
   assert.equal(await deliverAttention(bot, new Date(), only), 0, 'the same items are never announced twice');
   await api('PUT', '/attention/quiet-hours', { off: true });
 });
+
+test('"Hal qilindi": hides the item for good and is audited; money items are refused; a NEW waiting order brings "offline" back', async () => {
+  const cashKey = `CASH_UNACCEPTED:${ids.cash}`;
+  const offlineKey = `RESTAURANT_OFFLINE:${ids.restaurant}`;
+  await db.adminAttentionAck.deleteMany({ where: { key: { in: [cashKey, offlineKey] } } });
+  assert.equal((await api('POST', '/attention/resolve', { key: cashKey }, {})).statusCode, 401);
+  assert.equal((await api('POST', '/attention/resolve', { key: 'bad key' })).statusCode, 400);
+  assert.equal((await api('POST', '/attention/resolve', { key: 'MONEY_REVIEW:abc' })).statusCode, 400, 'money problems are solved on their own screen');
+  assert.equal((await api('POST', '/attention/resolve', { key: cashKey, note: 'x'.repeat(301) })).statusCode, 400);
+  let { items } = await mine();
+  assert.equal(items.find(i => i.key === cashKey)!.resolvable, true);
+
+  const r = await api('POST', '/attention/resolve', { key: cashKey, note: 'restoran bilan gaplashdim' });
+  assert.equal(r.statusCode, 200);
+  ({ items } = await mine());
+  assert.equal(items.some(i => i.key === cashKey), false, 'resolved = gone from the list');
+  assert.equal(items.some(i => i.key === `ORDER_UNSEEN:${ids.unseen}`), true, 'other items stay');
+  const audit = await db.adminAuditEvent.findFirstOrThrow({ where: { actorId: adminId, action: 'ATTENTION_RESOLVE', targetId: cashKey } });
+  assert.equal((audit.details as any).note, 'restoran bilan gaplashdim');
+  assert.equal((await api('POST', '/attention/resolve', { key: cashKey })).statusCode, 404, 'nothing left to resolve');
+  // an old expired snooze row elsewhere does not delete a resolution: the item stays hidden later too
+  await db.adminAttentionAck.update({ where: { key: cashKey }, data: { snoozeUntil: new Date(Date.now() - 3 * 86_400_000) } });
+  await api('POST', '/attention/ack', { key: `ORDER_UNSEEN:${ids.unseen}`, minutes: 1 }); // runs the clean-up
+  assert.equal((await mine()).items.some(i => i.key === cashKey), false);
+
+  // The restaurant app is dark: "Hal qilindi" closes this episode, a newly waiting order opens a new one.
+  assert.equal((await api('POST', '/attention/resolve', { key: offlineKey })).statusCode, 200);
+  assert.equal((await mine()).items.some(i => i.key === offlineKey), false);
+  const extra = await db.order.create({ data: { restaurantId: ids.restaurant, customerId: ids.customer, addressText: 'test', totalSom: 20_000, createdViaBot: true, status: 'PAYMENT_PENDING' } as never });
+  try {
+    await db.payment.create({ data: { orderId: extra.id, restaurantId: ids.restaurant, amountTiyin: 2_000_000n, method: 'CASH', status: 'CASH_PENDING', isTest: true } });
+    assert.equal((await mine()).items.some(i => i.key === offlineKey), true, 'a new order waits on a dark app: the item is back');
+  } finally {
+    await db.payment.deleteMany({ where: { orderId: extra.id } });
+    await db.order.deleteMany({ where: { id: extra.id } });
+  }
+  await db.adminAttentionAck.deleteMany({ where: { key: { in: [cashKey, offlineKey, `ORDER_UNSEEN:${ids.unseen}`] } } });
+});

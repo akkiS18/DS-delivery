@@ -1037,10 +1037,13 @@ model AdminAuthAttempt {
 /// Admin app "Diqqat": the administrator pressed "called" on an attention item; its alarm stays quiet until snoozeUntil
 /// (then rings again if the problem is still open). key = "<KIND>:<id>" of the item, see modules/admin-attention.
 model AdminAttentionAck {
-  key         String   @id
+  key         String    @id
   ackedBy     String
-  ackedAt     DateTime @default(now()) @db.Timestamptz(3)
-  snoozeUntil DateTime @db.Timestamptz(3)
+  ackedAt     DateTime  @default(now()) @db.Timestamptz(3)
+  snoozeUntil DateTime  @db.Timestamptz(3)
+  /// "Hal qilindi" (owner request 2026-12-10): the administrator closed the problem. The item stays hidden while it is the SAME problem
+  /// (its start is not later than this moment); a new problem under the same key (e.g. the restaurant goes dark again) shows again.
+  resolvedAt  DateTime? @db.Timestamptz(3)
 
   @@index([snoozeUntil])
 }

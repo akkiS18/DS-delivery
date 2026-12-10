@@ -32,6 +32,7 @@ interface AdminApi {
     @GET("api/v1/admin/attention") suspend fun attention(): Response<AttentionResponse>
     @GET("api/v1/admin/today") suspend fun today(): Response<TodayDto>
     @POST("api/v1/admin/attention/ack") suspend fun ack(@Body body: AckRequest): Response<AckResponse>
+    @POST("api/v1/admin/attention/resolve") suspend fun resolve(@Body body: ResolveRequest): Response<ResolveResponse>
     @PUT("api/v1/admin/attention/quiet-hours") suspend fun quietHours(@Body body: QuietRequest): Response<QuietResponse>
 
     @GET("api/v1/admin/money") suspend fun money(): Response<MoneyResponse>
@@ -223,6 +224,7 @@ class Repository(private val session: SessionStore) {
     suspend fun attention(): ApiResult<AttentionResponse> = call { api.attention() }
     suspend fun today(): ApiResult<TodayDto> = call { api.today() }
     suspend fun ack(key: String, minutes: Int?): ApiResult<AckResponse> = call { api.ack(AckRequest(key, minutes)) }
+    suspend fun resolve(key: String): ApiResult<ResolveResponse> = call { api.resolve(ResolveRequest(key)) }
     suspend fun setQuietHours(off: Boolean, from: String?, to: String?): ApiResult<QuietResponse> =
         call { api.quietHours(if (off) QuietRequest(off = true) else QuietRequest(from = from, to = to)) }
 

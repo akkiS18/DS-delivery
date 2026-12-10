@@ -2,11 +2,16 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
-import { ATTENTION_KEY_RE, ackAttention, computeAttention, isHHMM, setQuietHours } from './service.js';
+import { ATTENTION_KEY_RE, ackAttention, computeAttention, isHHMM, resolveAttention, setQuietHours } from './service.js';
 
 const ackSchema = z.object({
   key: z.string().regex(ATTENTION_KEY_RE),
   minutes: z.number().int().min(1).max(1440).optional(),
+}).strict();
+
+const resolveSchema = z.object({
+  key: z.string().regex(ATTENTION_KEY_RE),
+  note: z.string().max(300).optional(),
 }).strict();
 
 const quietSchema = z.union([
@@ -31,6 +36,14 @@ export async function adminAttentionRoutes(app: FastifyInstance): Promise<void> 
     const body = ackSchema.parse(request.body);
     const r = await ackAttention({ adminId: s.telegramUserId, key: body.key, minutes: body.minutes });
     return { ok: true, snoozeUntil: r.snoozeUntil.toISOString() };
+  });
+
+  // "Hal qilindi": the item is closed for good (a new problem under the same key shows again). 400 NOT_RESOLVABLE, 404 GONE.
+  app.post('/attention/resolve', async request => {
+    const s = await requireAdminSession(request);
+    const body = resolveSchema.parse(request.body);
+    const r = await resolveAttention({ adminId: s.telegramUserId, key: body.key, note: body.note });
+    return { ok: true, resolvedAt: r.resolvedAt.toISOString() };
   });
 
   app.put('/attention/quiet-hours', async request => {

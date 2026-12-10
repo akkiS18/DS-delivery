@@ -90,6 +90,14 @@ class Watcher(
     /** "I called" / "I saw it": the server keeps the item quiet for [minutes] (null = the server default). Returns an Uzbek message on a refusal, or null on success. */
     suspend fun ack(key: String, minutes: Int?): String? = handle(repo.ack(key, minutes))
 
+    /** "Hal qilindi": the item leaves the list for good. 404 GONE = it already went away by itself (not an error for the administrator). */
+    suspend fun resolve(key: String): String? {
+        val r = repo.resolve(key)
+        if (r is ApiResult.Failed && r.code == 404) { pollOnce(); return "Bu holat allaqaçon öz-özidan hal bölgan." }
+        if (r is ApiResult.Failed && r.code == 400) { pollOnce(); return "Bu holatni şu yerdan yopib bölmaydi." }
+        return handle(r)
+    }
+
     /** Quiet hours: below-critical items stay silent inside the window (they are still listed). */
     suspend fun setQuiet(off: Boolean, from: String?, to: String?): String? = handle(repo.setQuietHours(off, from, to))
 

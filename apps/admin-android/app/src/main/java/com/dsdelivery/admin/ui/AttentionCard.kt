@@ -14,7 +14,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -22,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.dsdelivery.admin.data.AttentionItem
 import com.dsdelivery.admin.data.Severity
 import com.dsdelivery.admin.ui.kit.AdminCard
+import com.dsdelivery.admin.ui.kit.ConfirmDialog
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.StatusChip
 import com.dsdelivery.admin.ui.kit.toneColors
@@ -32,6 +36,7 @@ import kotlinx.coroutines.delay
  * One thing that needs the administrator. The age keeps counting on the screen between polls (server age + time since the answer arrived).
  * "Qönğiroq" opens the dialer for the restaurant AND quiets the item for 15 minutes; the "Jim" buttons only quiet it.
  * While the phone is ringing for this item the card is tinted in its status tone.
+ * "Hal qilindi" (only where the server allows it) closes the item for good, after a confirmation; the order itself does not change.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -42,6 +47,7 @@ fun AttentionCard(
     busy: Boolean,
     onCall: (phone: String) -> Unit,
     onAck: (minutes: Int) -> Unit,
+    onResolve: () -> Unit,
     onSilence: () -> Unit,
     openLabel: String? = null,
     onOpen: () -> Unit = {},
@@ -53,6 +59,7 @@ fun AttentionCard(
     }
     val age = item.ageSeconds?.let { it + ((nowMs - fetchedAtMs) / 1000).coerceAtLeast(0) }
     val phone = item.restaurant?.phone?.takeIf { dialable(it).isNotEmpty() }
+    var confirmResolve by remember { mutableStateOf(false) }
 
     AdminCard(highlight = if (ringing) tone else null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -76,6 +83,7 @@ fun AttentionCard(
                 PrimaryButton("Qönğiroq", { onCall(phone) }, Modifier, enabled = !busy, icon = Icons.Filled.Call)
             }
             if (openLabel != null) SecondaryButton(openLabel, onOpen, Modifier)
+            if (item.resolvable) SecondaryButton("Hal qilindi", { confirmResolve = true }, Modifier, enabled = !busy)
             if (!item.acked) {
                 SecondaryButton("Jim: 15 daq", { onAck(15) }, Modifier, enabled = !busy)
                 SecondaryButton("Jim: 1 soat", { onAck(60) }, Modifier, enabled = !busy)
@@ -84,5 +92,16 @@ fun AttentionCard(
             }
             if (ringing) TextButton(onClick = onSilence) { Text("Ovozni öçiriş", style = MaterialTheme.typography.labelLarge) }
         }
+    }
+
+    if (confirmResolve) {
+        ConfirmDialog(
+            title = "Hal qilindimi?",
+            message = "«${item.title}» ${item.orderCode?.let { "(#$it) " } ?: ""}ro’yxatdan olib taşlanadi va boşqa signal bermaydi. " +
+                "Buyurtma holati özgarmaydi. Xuddi şu muammo qayta boşlansa (masalan, yangi buyurtma kutib qolsa), u yana çiqadi.",
+            confirmText = "Ha, hal qilindi",
+            onConfirm = { confirmResolve = false; onResolve() },
+            onDismiss = { confirmResolve = false },
+        )
     }
 }

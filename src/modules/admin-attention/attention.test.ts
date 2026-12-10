@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  DEFAULT_QUIET, attentionConfig, evaluateOrders, evaluateTurnover, finalize, formatQuiet, inQuietHours, parseQuiet, tashkentMinutes,
+  DEFAULT_QUIET, attentionConfig, evaluateOrders, evaluateTurnover, finalize, formatQuiet, inQuietHours, isResolved, parseQuiet, tashkentMinutes,
   type OrderRow, type RawItem,
 } from './service.js';
 import { buildServerHealthAttentionItem, parseServerHealthReport } from './server-health.js';
@@ -124,6 +124,23 @@ test('finalize: critical first, then the longest waiting; ack silences until it 
   const quiet = finalize(items, new Map(), true, NOW);
   assert.deepEqual(quiet.filter(i => i.alarm).map(i => i.severity), ['CRITICAL', 'CRITICAL']);
   assert.equal(quiet.length, 4, 'quiet hours silence the sound, they never hide an item');
+});
+
+test('"Hal qilindi": hides the same problem only; a later start, a non-resolvable kind or no start keeps the item', () => {
+  const raw = (kind: RawItem['kind'], since: Date | null, episodeAt?: Date): RawItem => ({ key: `${kind}:a`, kind, title: kind, detail: '', restaurant: null, orderCode: null, since, ...(episodeAt ? { episodeAt } : {}) });
+  const at = ago(100);
+  assert.equal(isResolved(raw('PICKUP_WAITING', ago(3600)), at), true);
+  assert.equal(isResolved(raw('PICKUP_WAITING', ago(3600)), undefined), false);
+  assert.equal(isResolved(raw('PICKUP_WAITING', ago(50)), at), false, 'started after the press: a new problem');
+  assert.equal(isResolved(raw('RESTAURANT_OFFLINE', ago(3600), ago(50)), at), false, 'a new order waiting after the press brings it back');
+  assert.equal(isResolved(raw('RESTAURANT_OFFLINE', ago(3600), ago(200)), at), true);
+  assert.equal(isResolved(raw('MONEY_REVIEW', ago(3600)), at), false, 'money is never hidden this way');
+  assert.equal(isResolved(raw('GMAIL_DOWN', null), at), false);
+
+  const items = [raw('PICKUP_WAITING', ago(3600)), raw('READY_NO_TAXI', ago(600)), raw('GMAIL_DOWN', null), raw('MONEY_REVIEW', ago(600))];
+  const out = finalize(items, new Map(), false, NOW, new Map([['PICKUP_WAITING:a', at], ['MONEY_REVIEW:a', at]]));
+  assert.deepEqual(out.map(i => i.key).sort(), ['GMAIL_DOWN:a', 'MONEY_REVIEW:a', 'READY_NO_TAXI:a']);
+  assert.deepEqual(out.filter(i => i.resolvable).map(i => i.kind), ['READY_NO_TAXI'], 'the button is offered only where it makes sense');
 });
 
 test('pool card turnover: nothing below 70%, a silent heads-up from 70%, a ringing warning from 90%, only the higher level per card, no cap = no warning', () => {

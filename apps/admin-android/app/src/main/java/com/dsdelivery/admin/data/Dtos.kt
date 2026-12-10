@@ -49,6 +49,8 @@ data class AttentionItem(
     @SerializedName("alarm") val alarm: Boolean,
     /** An ordinary one-time notification (suspicious money, disputes, tickets...): listed and announced once, never rings. */
     @SerializedName("notify") val notify: Boolean = false,
+    /** The server allows "Hal qilindi" for this item (stuck orders and a dark restaurant app; never money items). */
+    @SerializedName("resolvable") val resolvable: Boolean = false,
 )
 
 data class QuietHours(
@@ -187,6 +189,17 @@ data class TodayCommission(
 data class AckRequest(
     @SerializedName("key") val key: String,
     @SerializedName("minutes") val minutes: Int?,
+)
+
+/** "Hal qilindi": the item is closed for good (a new problem under the same key shows again). */
+data class ResolveRequest(
+    @SerializedName("key") val key: String,
+    @SerializedName("note") val note: String? = null,
+)
+
+data class ResolveResponse(
+    @SerializedName("ok") val ok: Boolean,
+    @SerializedName("resolvedAt") val resolvedAt: String,
 )
 
 data class AckResponse(

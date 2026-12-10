@@ -194,6 +194,15 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
         }
     }
 
+    fun resolve(key: String) {
+        if (busyKey != null) return
+        busyKey = key
+        scope.launch {
+            snack.showSnackbar(app.watcher.resolve(key) ?: "Hal qilindi. Röyxatdan olib taşlandi.")
+            busyKey = null
+        }
+    }
+
     // Back: close an opened "Yana" screen first, then return to the home tab; only from there does back leave the app.
     BackHandler(enabled = tab == Tab.MORE && more != null) { more = null }
     BackHandler(enabled = tab != Tab.ATTENTION && !(tab == Tab.MORE && more != null)) { tab = Tab.ATTENTION }
@@ -252,6 +261,7 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
                         ack(key, 15) // calling the restaurant counts as "I am on it"
                     },
                     onAck = { key, minutes -> ack(key, minutes) },
+                    onResolve = { resolve(it) },
                     onGo = { go(it) },
                 )
                 Tab.COURIERS -> CouriersPane(onMessage = { say(it) })
@@ -335,6 +345,7 @@ private fun AttentionHome(
     onSilence: () -> Unit,
     onCall: (key: String, phone: String) -> Unit,
     onAck: (key: String, minutes: Int) -> Unit,
+    onResolve: (key: String) -> Unit,
     onGo: (Dest) -> Unit,
 ) {
     val app = AdminApp.instance
@@ -413,6 +424,7 @@ private fun AttentionHome(
                     busy = busyKey == item.key,
                     onCall = { onCall(item.key, it) },
                     onAck = { onAck(item.key, it) },
+                    onResolve = { onResolve(item.key) },
                     onSilence = onSilence,
                     openLabel = dest?.let { "${it.label}ni oçiş" },
                     onOpen = { dest?.let(onGo) },

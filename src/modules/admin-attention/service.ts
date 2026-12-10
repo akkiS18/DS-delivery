@@ -41,6 +41,15 @@ const RING_KINDS: ReadonlySet<AttentionKind> = new Set<AttentionKind>([
 ]);
 const RANK: Record<Severity, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2 };
 
+/**
+ * "Hal qilindi" (owner request 2026-12-10): problems the administrator settles by phone (the customer took the pickup order, the restaurant
+ * is reachable again, the taxi was arranged by hand). Money, cards, tickets and refunds are NOT here: they have their own screens where the
+ * real action is taken, and hiding them would hide unfinished money work. Gmail / card turnover / server report clear themselves.
+ */
+export const RESOLVABLE_KINDS: ReadonlySet<AttentionKind> = new Set<AttentionKind>([
+  'ORDER_UNSEEN', 'CASH_UNACCEPTED', 'PAYMENT_UNVERIFIED', 'TAXI_NEEDS_HELP', 'RESTAURANT_OFFLINE', 'READY_NO_TAXI', 'NOT_DELIVERED', 'PICKUP_WAITING',
+]);
+
 /** Kinds the Telegram copy announces: the others already reach the administrator through their own Telegram alerts. */
 export const TELEGRAM_COPY_KINDS: readonly AttentionKind[] = ['ORDER_UNSEEN', 'CASH_UNACCEPTED', 'PAYMENT_UNVERIFIED', 'RESTAURANT_OFFLINE', 'READY_NO_TAXI', 'NOT_DELIVERED'];
 
@@ -52,6 +61,8 @@ export interface RawItem {
   restaurant: { id: string; name: string; phone: string | null } | null;
   orderCode: string | null;
   since: Date | null;
+  /** When the newest part of this problem began (default: since). A "Hal qilindi" covers the problem only up to the moment it was pressed. */
+  episodeAt?: Date | null;
 }
 export interface AttentionItem {
   key: string;
@@ -70,6 +81,8 @@ export interface AttentionItem {
   alarm: boolean;
   /** The app shows an ordinary one-time notification for this item (not a RING kind, not acked, not a silent kind). */
   notify: boolean;
+  /** The app offers "Hal qilindi" for this item. */
+  resolvable: boolean;
 }
 
 function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
@@ -160,7 +173,7 @@ function restaurantWaitingSince(o: OrderRow): Date | null {
 /** `online` = restaurants with a signed-in app that reported in recently. Pure: no database access. */
 export function evaluateOrders(rows: OrderRow[], online: ReadonlySet<string>, now: Date, cfg: AttentionConfig): RawItem[] {
   const out: RawItem[] = [];
-  const waiting = new Map<string, { since: Date; count: number; restaurant: OrderRow['restaurant'] }>();
+  const waiting = new Map<string, { since: Date; latest: Date; count: number; restaurant: OrderRow['restaurant'] }>();
   for (const o of rows) {
     const r = ref(o.restaurant);
     const method = o.payment?.method;
@@ -216,13 +229,15 @@ export function evaluateOrders(rows: OrderRow[], online: ReadonlySet<string>, no
     const w = restaurantWaitingSince(o);
     if (w) {
       const cur = waiting.get(o.restaurant.id);
-      if (cur) { cur.count++; if (w < cur.since) cur.since = w; } else waiting.set(o.restaurant.id, { since: w, count: 1, restaurant: o.restaurant });
+      if (cur) { cur.count++; if (w < cur.since) cur.since = w; if (w > cur.latest) cur.latest = w; }
+      else waiting.set(o.restaurant.id, { since: w, latest: w, count: 1, restaurant: o.restaurant });
     }
   }
   for (const [id, w] of waiting) {
     if (online.has(id) || ageSec(w.since, now) < cfg.offlineSeconds) continue;
     out.push({ key: `RESTAURANT_OFFLINE:${id}`, kind: 'RESTAURANT_OFFLINE', title: 'Restoran ilovasi aloqada emas',
-      detail: `${w.count} ta buyurtma kutmoqda · ${minutes(ageSec(w.since, now))} daqiqa`, restaurant: ref(w.restaurant), orderCode: null, since: w.since });
+      detail: `${w.count} ta buyurtma kutmoqda · ${minutes(ageSec(w.since, now))} daqiqa`, restaurant: ref(w.restaurant), orderCode: null, since: w.since,
+      episodeAt: w.latest }); // a new order waiting after "Hal qilindi" brings the item back
   }
   return out;
 }
@@ -249,9 +264,16 @@ export function evaluateTurnover(cards: ReadonlyArray<{ id: string; last4: strin
   return out;
 }
 
-/** Adds severity, age, acknowledgement and the "ring" decision; critical first, then the longest waiting. */
-export function finalize(raw: RawItem[], acks: ReadonlyMap<string, Date>, quiet: boolean, now: Date): AttentionItem[] {
-  return raw.map((r): AttentionItem => {
+/** True when the administrator pressed "Hal qilindi" after this problem (its newest part) began. */
+export function isResolved(r: RawItem, resolvedAt: Date | undefined): boolean {
+  if (!resolvedAt || !RESOLVABLE_KINDS.has(r.kind)) return false;
+  const episode = r.episodeAt ?? r.since;
+  return episode !== null && episode !== undefined && episode.getTime() <= resolvedAt.getTime();
+}
+
+/** Drops the resolved items, adds severity, age, acknowledgement and the "ring" decision; critical first, then the longest waiting. */
+export function finalize(raw: RawItem[], acks: ReadonlyMap<string, Date>, quiet: boolean, now: Date, resolved: ReadonlyMap<string, Date> = new Map()): AttentionItem[] {
+  return raw.filter(r => !isResolved(r, resolved.get(r.key))).map((r): AttentionItem => {
     const severity = SEVERITY[r.kind];
     const snooze = acks.get(r.key);
     const acked = snooze !== undefined && snooze > now;
@@ -261,6 +283,7 @@ export function finalize(raw: RawItem[], acks: ReadonlyMap<string, Date>, quiet:
       acked, snoozeUntil: acked ? snooze!.toISOString() : null,
       alarm: !acked && RING_KINDS.has(r.kind) && (severity === 'CRITICAL' || !quiet),
       notify: !acked && !RING_KINDS.has(r.kind) && !SILENT_KINDS.has(r.kind),
+      resolvable: RESOLVABLE_KINDS.has(r.kind) && (r.episodeAt ?? r.since) !== null,
     };
   }).sort((a, b) => RANK[a.severity] - RANK[b.severity] || (b.ageSeconds ?? -1) - (a.ageSeconds ?? -1) || a.key.localeCompare(b.key));
 }
@@ -288,7 +311,7 @@ export async function computeAttention(now = new Date(), env: NodeJS.ProcessEnv 
     db.supportTicket.findMany({ where: { status: 'OPEN', createdAt: { lte: new Date(now.getTime() - cfg.ticketSeconds * 1000) } }, orderBy: { createdAt: 'asc' }, take: 10,
       select: { id: true, number: true, createdAt: true, order: { select: { code: true, restaurant: { select: { id: true, name: true, pickupPhone: true } } } } } }),
     getQuietHours(),
-    db.adminAttentionAck.findMany({ where: { snoozeUntil: { gt: now } } }),
+    db.adminAttentionAck.findMany({ where: { OR: [{ snoozeUntil: { gt: now } }, { resolvedAt: { not: null } }] } }),
     db.card.findMany({ where: { restaurantId: null, isTest: false, active: true, approvalStatus: 'APPROVED' }, select: { id: true, last4: true } }),
     // The customer says the refunded money never arrived: an administrator sends it again or checks and confirms.
     db.refundRequest.findMany({ where: { status: 'DISPUTED' }, orderBy: { disputedAt: 'asc' }, take: 10,
@@ -343,7 +366,8 @@ export async function computeAttention(now = new Date(), env: NodeJS.ProcessEnv 
   if (healthItem) raw.push(healthItem);
 
   const quietActive = inQuietHours(quiet, now);
-  const items = finalize(raw, new Map(acks.map(a => [a.key, a.snoozeUntil])), quietActive, now);
+  const resolved = new Map(acks.flatMap(a => (a.resolvedAt ? [[a.key, a.resolvedAt] as const] : [])));
+  const items = finalize(raw, new Map(acks.filter(a => a.snoozeUntil > now).map(a => [a.key, a.snoozeUntil])), quietActive, now, resolved);
   return {
     now: now.toISOString(), quiet, quietActive, items,
     counts: { total: items.length, alarming: items.filter(i => i.alarm).length, critical: items.filter(i => i.severity === 'CRITICAL').length },
@@ -361,10 +385,42 @@ export async function ackAttention(input: { adminId: string; key: string; minute
     await tx.adminAttentionAck.upsert({
       where: { key: input.key }, create: { key: input.key, ackedBy: input.adminId, ackedAt: now, snoozeUntil }, update: { ackedBy: input.adminId, ackedAt: now, snoozeUntil },
     });
-    await tx.adminAttentionAck.deleteMany({ where: { snoozeUntil: { lt: new Date(now.getTime() - 86_400_000) } } });
+    await pruneAcks(tx, now, env);
     await tx.adminAuditEvent.create({ data: { actorId: input.adminId, action: 'ATTENTION_ACK', targetType: 'AdminAttentionAck', targetId: input.key, details: { minutes: minutesWanted } } });
   });
   return { snoozeUntil };
+}
+
+/** Old rows go: an expired snooze after a day; a "Hal qilindi" only once its orders are past the look-back window (then the item cannot come back). */
+async function pruneAcks(tx: Prisma.TransactionClient, now: Date, env: NodeJS.ProcessEnv): Promise<void> {
+  const keepResolvedMs = (attentionConfig(env).lookbackHours + 24) * 3_600_000;
+  await tx.adminAttentionAck.deleteMany({
+    where: { snoozeUntil: { lt: new Date(now.getTime() - 86_400_000) }, OR: [{ resolvedAt: null }, { resolvedAt: { lt: new Date(now.getTime() - keepResolvedMs) } }] },
+  });
+}
+
+/**
+ * "Hal qilindi": the administrator closes a problem that is on the list right now. Only RESOLVABLE_KINDS; nothing about the order,
+ * payment or taxi changes (the restaurant / taxi apps still show the order as it is). 404 GONE = the item already went away by itself.
+ */
+export async function resolveAttention(input: { adminId: string; key: string; note?: string }, now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<{ resolvedAt: Date }> {
+  if (!ATTENTION_KEY_RE.test(input.key)) throw Object.assign(new Error('KEY_INVALID'), { statusCode: 400 });
+  const kind = input.key.slice(0, input.key.indexOf(':')) as AttentionKind;
+  if (!RESOLVABLE_KINDS.has(kind)) throw Object.assign(new Error('NOT_RESOLVABLE'), { statusCode: 400 });
+  const item = (await computeAttention(now, env)).items.find(i => i.key === input.key);
+  if (!item) throw Object.assign(new Error('GONE'), { statusCode: 404 });
+  const note = input.note?.trim() || null;
+  await db.$transaction(async tx => {
+    await tx.adminAttentionAck.upsert({
+      where: { key: input.key },
+      create: { key: input.key, ackedBy: input.adminId, ackedAt: now, snoozeUntil: now, resolvedAt: now },
+      update: { ackedBy: input.adminId, ackedAt: now, resolvedAt: now },
+    });
+    await pruneAcks(tx, now, env);
+    await tx.adminAuditEvent.create({ data: { actorId: input.adminId, action: 'ATTENTION_RESOLVE', targetType: 'AdminAttentionAck', targetId: input.key,
+      details: { kind, orderCode: item.orderCode, restaurantId: item.restaurant?.id ?? null, since: item.since, note } } });
+  });
+  return { resolvedAt: now };
 }
 
 export async function setQuietHours(input: { adminId: string; quiet: QuietHours }): Promise<void> {
