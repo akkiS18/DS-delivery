@@ -26,21 +26,30 @@ function haversineMeters(a: { lat: number; lng: number }, b: { lat: number; lng:
   return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
 }
 
-function transportEmoji(transport: string | null | undefined): string {
+// Map pins are plain DOM (MapLibre markers), so the icons are inline SVG strings in the lucide style (no emoji: they differ per phone).
+const svg = (body: string, size = 18): string =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const ICON_CAR = '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>';
+const ICON_BIKE = '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>';
+const ICON_WALK = '<circle cx="12" cy="5" r="1"/><path d="m9 20 3-6 3 6"/><path d="m6 8 6 2 6-2"/><path d="M12 10v4"/>';
+const ICON_FOOD = '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>';
+const ICON_HOME = '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>';
+
+function transportIcon(transport: string | null | undefined): string {
   switch (transport) {
-    case 'CAR': return '🚗';
-    case 'MOTO': return '🛵';
-    case 'BIKE': return '🚲';
-    default: return '🚶';
+    case 'CAR': return svg(ICON_CAR);
+    case 'MOTO':
+    case 'BIKE': return svg(ICON_BIKE);
+    default: return svg(ICON_WALK);
   }
 }
 
-function transportLabelKey(transport: string | null | undefined): string | null {
+function transportLabel(transport: string | null | undefined): string | null {
   switch (transport) {
-    case 'CAR': return 'Mashina';
-    case 'MOTO': return 'Skuter / Moto';
-    case 'BIKE': return 'Velosiped';
-    case 'FOOT': return 'Piyoda kuryer';
+    case 'CAR': return t('Mashina');
+    case 'MOTO': return t('Skuter / Moto');
+    case 'BIKE': return t('Velosiped');
+    case 'FOOT': return t('Piyoda kuryer');
     default: return null;
   }
 }
@@ -54,11 +63,11 @@ function formatDistance(meters: number): string {
   return t('{km} km', { km });
 }
 
-function actionStatusKey(courier: CourierLiveInfo): string {
-  if (courier.arrivedAt) return 'Kuryer manzilingizga yetib keldi';
-  if (courier.status === 'PICKED_UP') return 'Taomni oldi, sizga kelyapti';
-  if (courier.status === 'ASSIGNED') return 'Restoranga ketyapti';
-  return 'Kuryer biriktirildi';
+function actionStatus(courier: CourierLiveInfo): string {
+  if (courier.arrivedAt) return t('Kuryer manzilingizga yetib keldi');
+  if (courier.status === 'PICKED_UP') return t('Taomni oldi, sizga kelyapti');
+  if (courier.status === 'ASSIGNED') return t('Restoranga ketyapti');
+  return t('Kuryer biriktirildi');
 }
 
 function etaSummary(courier: CourierLiveInfo): string | null {
@@ -71,17 +80,17 @@ function etaSummary(courier: CourierLiveInfo): string | null {
   return t('~{min} daq • {dist}', { min, dist: formatDistance(meters) });
 }
 
-function makeMarkerEl(kind: 'restaurant' | 'customer' | 'courier', emoji = '🛵'): HTMLDivElement {
+function makeMarkerEl(kind: 'restaurant' | 'customer' | 'courier', icon = svg(ICON_BIKE)): HTMLDivElement {
   const el = document.createElement('div');
   if (kind === 'courier') {
     el.className = 'courier-map-pin courier';
-    el.innerHTML = `<span class="courier-pin-pulse"></span><span class="courier-pin-core">${emoji}</span>`;
+    el.innerHTML = `<span class="courier-pin-pulse"></span><span class="courier-pin-core">${icon}</span>`;
   } else if (kind === 'restaurant') {
     el.className = 'courier-map-pin rest';
-    el.textContent = '🍽️';
+    el.innerHTML = svg(ICON_FOOD, 16);
   } else {
     el.className = 'courier-map-pin cust';
-    el.textContent = '🏠';
+    el.innerHTML = svg(ICON_HOME, 16);
   }
   return el;
 }
@@ -106,7 +115,7 @@ function CourierLiveMap({ courier }: { courier: CourierLiveInfo }) {
   const restPt = courier.mapPoints?.restaurant ?? null;
   const custPt = courier.mapPoints?.customer ?? null;
   const livePt = courier.live ?? null;
-  const emoji = transportEmoji(courier.transport);
+  const icon = transportIcon(courier.transport);
 
   useEffect(() => {
     let cancelled = false;
@@ -187,7 +196,7 @@ function CourierLiveMap({ courier }: { courier: CourierLiveInfo }) {
         animRef.current.from = target;
         animRef.current.to = target;
         animRef.current.current = target;
-        courierMarkerRef.current = new maplibregl.Marker({ element: makeMarkerEl('courier', emoji), anchor: 'center' })
+        courierMarkerRef.current = new maplibregl.Marker({ element: makeMarkerEl('courier', icon), anchor: 'center' })
           .setLngLat(target)
           .addTo(map);
       } else {
@@ -228,7 +237,7 @@ function CourierLiveMap({ courier }: { courier: CourierLiveInfo }) {
         fittedRef.current = true;
       }
     }
-  }, [courier.status, custPt, emoji, livePt, restPt]);
+  }, [courier.status, custPt, icon, livePt, restPt]);
 
   if (failed) return null;
 
@@ -254,10 +263,10 @@ export function CourierLiveCard({ courier }: { courier: CourierLiveInfo }) {
 
   const name = courier.name ?? t('DS kuryer');
   const hue = nameHue(name);
-  const actionText = t(actionStatusKey(courier));
+  const actionText = actionStatus(courier);
   const etaText = etaSummary(courier);
   const vehicleDesc = [courier.vehicleColor, courier.vehicleModel].filter(Boolean).join(' ')
-    || (transportLabelKey(courier.transport) ? t(transportLabelKey(courier.transport)!) : null);
+    || transportLabel(courier.transport);
   const showMap = ['ASSIGNED', 'PICKED_UP'].includes(courier.status)
     && Boolean(courier.live || courier.mapPoints?.restaurant || courier.mapPoints?.customer);
 
@@ -293,7 +302,7 @@ export function CourierLiveCard({ courier }: { courier: CourierLiveInfo }) {
           <div className="courier-name">{name}</div>
           {(vehicleDesc || courier.vehiclePlate) && (
             <div className="courier-vehicle-row">
-              {vehicleDesc && <span className="sub small">{transportEmoji(courier.transport)} {vehicleDesc}</span>}
+              {vehicleDesc && <span className="sub small">{vehicleDesc}</span>}
               {courier.vehiclePlate && <span className="courier-plate">{courier.vehiclePlate}</span>}
             </div>
           )}

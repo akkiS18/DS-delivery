@@ -848,8 +848,8 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---- DS Kuryer live tracking card ---- */
 .courier-live-card {
-  background: var(--surface-2, #f5fbf7);
-  border: 1px solid var(--border, #d5e6de);
+  background: var(--mint-soft);
+  border: 1px solid var(--line);
   border-radius: 16px;
   padding: 14px;
   gap: 12px;
@@ -949,7 +949,7 @@ h1, h2, h3, p { margin: 0; }
   height: 48px;
   border-radius: 10px;
   object-fit: cover;
-  border: 1px solid var(--border, #d5e6de);
+  border: 1px solid var(--line);
   display: block;
 }
 .courier-vehicle-preview {
@@ -957,7 +957,7 @@ h1, h2, h3, p { margin: 0; }
   max-height: 220px;
   object-fit: cover;
   border-radius: 12px;
-  border: 1px solid var(--border, #d5e6de);
+  border: 1px solid var(--line);
   cursor: pointer;
 }
 .courier-map-wrap {
@@ -966,7 +966,7 @@ h1, h2, h3, p { margin: 0; }
   height: 220px;
   border-radius: 14px;
   overflow: hidden;
-  border: 1px solid var(--border, #d5e6de);
+  border: 1px solid var(--line);
   transition: height 0.2s ease;
 }
 .courier-map-wrap.expanded {
@@ -983,9 +983,9 @@ h1, h2, h3, p { margin: 0; }
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  border: 1px solid var(--border, #d5e6de);
-  background: var(--surface, #fff);
-  color: var(--text, #1b3031);
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
   display: flex;
   align-items: center;
   justify-content: center;
