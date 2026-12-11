@@ -72,7 +72,7 @@ fun TodayOrderCard(o: TodayOrderDto, expanded: Boolean, onToggle: () -> Unit) {
             Text(o.code, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
             StatusChip(stageText, tone)
         }
-        Text("${o.restaurantName} · ${clockOf(o.createdAt) ?: ""}", style = MaterialTheme.typography.bodyMedium)
+        Text("${o.restaurantName} · ${stampOf(o.createdAt)}", style = MaterialTheme.typography.bodyMedium)
         Text(
             "${somText(o.totalSom)} · ${payLabel(o.paymentMethod)}",
             style = MaterialTheme.typography.bodyLarge.merge(AmountStyle),

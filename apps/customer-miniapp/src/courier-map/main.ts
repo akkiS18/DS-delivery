@@ -12,6 +12,7 @@ import { layers, namedFlavor } from '@protomaps/basemaps';
 import { PMTiles, Protocol } from 'pmtiles';
 import type { FeatureCollection } from 'geojson';
 import { MAP_BOUNDS, MAP_FILE, TOWN_CENTER } from '../lib/mapConfig';
+import { BufferSource, loadWholeFile } from '../lib/mapSource';
 import { parseBoard, markerLabel, isStale, type BoardInput } from './board';
 import './courier-map.css';
 
@@ -125,7 +126,7 @@ async function start(): Promise<void> {
     const protocol = new Protocol();
     maplibregl.addProtocol('pmtiles', protocol.tile);
     const url = new URL(MAP_FILE, document.baseURI).href;
-    const archive = new PMTiles(url);
+    const archive = new PMTiles(new BufferSource(url, await loadWholeFile(url)));
     await archive.getHeader();
     protocol.add(archive);
     map = new maplibregl.Map({

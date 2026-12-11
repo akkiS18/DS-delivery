@@ -31,6 +31,13 @@ interface AdminApi {
     @POST("api/v1/admin/auth/logout-all") suspend fun logoutAll(): Response<LogoutAllResponse>
     @GET("api/v1/admin/attention") suspend fun attention(): Response<AttentionResponse>
     @GET("api/v1/admin/today") suspend fun today(): Response<TodayDto>
+    @GET("api/v1/admin/orders") suspend fun orderHistory(
+        @Query("period") period: String,
+        @Query("stage") stage: String,
+        @Query("q") q: String?,
+        @Query("offset") offset: Int,
+        @Query("limit") limit: Int,
+    ): Response<OrderHistoryResponse>
     @POST("api/v1/admin/attention/ack") suspend fun ack(@Body body: AckRequest): Response<AckResponse>
     @POST("api/v1/admin/attention/resolve") suspend fun resolve(@Body body: ResolveRequest): Response<ResolveResponse>
     @PUT("api/v1/admin/attention/quiet-hours") suspend fun quietHours(@Body body: QuietRequest): Response<QuietResponse>
@@ -223,6 +230,8 @@ class Repository(private val session: SessionStore) {
     suspend fun logoutAll(): ApiResult<LogoutAllResponse> = call { api.logoutAll() }
     suspend fun attention(): ApiResult<AttentionResponse> = call { api.attention() }
     suspend fun today(): ApiResult<TodayDto> = call { api.today() }
+    suspend fun orderHistory(period: String = "ALL", stage: String = "ALL", q: String? = null, offset: Int = 0, limit: Int = 30): ApiResult<OrderHistoryResponse> =
+        call { api.orderHistory(period, stage, q?.trim()?.ifEmpty { null }, offset, limit) }
     suspend fun ack(key: String, minutes: Int?): ApiResult<AckResponse> = call { api.ack(AckRequest(key, minutes)) }
     suspend fun resolve(key: String): ApiResult<ResolveResponse> = call { api.resolve(ResolveRequest(key)) }
     suspend fun setQuietHours(off: Boolean, from: String?, to: String?): ApiResult<QuietResponse> =

@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 
 /**
@@ -63,30 +64,33 @@ const reasonText = (r: string | null | undefined): string => (r ? ` (${REASON[r]
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
 
-type Row = Awaited<ReturnType<typeof loadRows>>[number];
+export const ORDER_SELECT = {
+  id: true, code: true, createdAt: true, status: true, totalSom: true, customerId: true, phoneSnapshot: true,
+  addressText: true, deliveryLat: true, deliveryLng: true, deliveryMode: true,
+  acceptedAt: true, paymentVerifiedAt: true, readyAt: true, selfDeliveredAt: true, pickedUpAt: true, customerReceivedAt: true,
+  cancelledAt: true, cancelReason: true, rejectedAt: true, rejectReason: true,
+  restaurant: { select: { name: true } },
+  taxiCompany: { select: { name: true } },
+  payment: { select: { method: true } },
+  items: { where: { supersededAt: null }, orderBy: { id: 'asc' }, select: { name: true, quantity: true, subtotalSom: true } },
+  taxiDispatches: {
+    orderBy: { attemptNo: 'asc' },
+    select: { attemptNo: true, status: true, acceptedAt: true, dispatchedAt: true, deliveredAt: true, taxiCompany: { select: { name: true } } },
+  },
+  customer: { select: { displayName: true, phone: true, telegramUserId: true, _count: { select: { guestSessions: true } } } },
+  rating: { select: { stars: true } },
+  _count: { select: { supportTickets: true } },
+} satisfies Prisma.OrderSelect;
+
+export type OrderHistoryRow = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
+type Row = OrderHistoryRow;
 
 function loadRows(from: Date) {
   return db.order.findMany({
     where: { createdViaBot: true, paymentIsTest: false, isDemo: false, createdAt: { gte: from } },
     orderBy: { createdAt: 'desc' },
     take: ORDER_LIST_LIMIT,
-    select: {
-      id: true, code: true, createdAt: true, status: true, totalSom: true, customerId: true, phoneSnapshot: true,
-      addressText: true, deliveryLat: true, deliveryLng: true, deliveryMode: true,
-      acceptedAt: true, paymentVerifiedAt: true, readyAt: true, selfDeliveredAt: true, pickedUpAt: true, customerReceivedAt: true,
-      cancelledAt: true, cancelReason: true, rejectedAt: true, rejectReason: true,
-      restaurant: { select: { name: true } },
-      taxiCompany: { select: { name: true } },
-      payment: { select: { method: true } },
-      items: { where: { supersededAt: null }, orderBy: { id: 'asc' }, select: { name: true, quantity: true, subtotalSom: true } },
-      taxiDispatches: {
-        orderBy: { attemptNo: 'asc' },
-        select: { attemptNo: true, status: true, acceptedAt: true, dispatchedAt: true, deliveredAt: true, taxiCompany: { select: { name: true } } },
-      },
-      customer: { select: { displayName: true, phone: true, telegramUserId: true, _count: { select: { guestSessions: true } } } },
-      rating: { select: { stars: true } },
-      _count: { select: { supportTickets: true } },
-    },
+    select: ORDER_SELECT,
   });
 }
 
@@ -113,8 +117,7 @@ export function stepsOf(o: Pick<Row, 'createdAt' | 'acceptedAt' | 'paymentVerifi
   return out.sort((a, b) => a.at.getTime() - b.at.getTime()).map(s => ({ at: s.at.toISOString(), text: s.text }));
 }
 
-export async function todayOrders(from: Date): Promise<TodayOrderView[]> {
-  const rows = await loadRows(from);
+export async function mapOrderRows(rows: Row[]): Promise<TodayOrderView[]> {
   if (rows.length === 0) return [];
   // How many real orders each customer placed before this one (0 = first order).
   const customerIds = [...new Set(rows.map(r => r.customerId))];
@@ -157,4 +160,8 @@ export async function todayOrders(from: Date): Promise<TodayOrderView[]> {
       steps: stepsOf(o),
     };
   });
+}
+
+export async function todayOrders(from: Date): Promise<TodayOrderView[]> {
+  return mapOrderRows(await loadRows(from));
 }

@@ -2,11 +2,15 @@ package com.dsdelivery.admin.ui
 
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
@@ -22,11 +26,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -86,6 +92,7 @@ internal fun CourierBoardSection() {
     var selectedId by remember { mutableStateOf<String?>(null) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var pageReady by remember { mutableStateOf(false) }
+    var webError by remember { mutableStateOf<String?>(null) }
     val latestBoard by rememberUpdatedState(board)
 
     suspend fun load() {
@@ -124,18 +131,38 @@ internal fun CourierBoardSection() {
                     settings.javaScriptEnabled = true
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
-                    settings.domStorageEnabled = false
+                    settings.domStorageEnabled = true
                     settings.setSupportMultipleWindows(false)
                     settings.javaScriptCanOpenWindowsAutomatically = false
+                    webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                             !request.url.toString().startsWith(courierMapUrl())
+
+                        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                            webError = null
+                        }
+
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) webError = "Xarita oçilmadi. Internetni tekşiring."
+                        }
+
+                        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+                            if (request.isForMainFrame && errorResponse.statusCode >= 400) {
+                                webError = "Xarita oçilmadi (${errorResponse.statusCode})."
+                            }
+                        }
                     }
                     val view = this
                     val main = Handler(Looper.getMainLooper())
                     addJavascriptInterface(object {
                         @JavascriptInterface fun ready() {
-                            main.post { if (view.url?.startsWith(courierMapOrigin()) == true) pageReady = true }
+                            main.post {
+                                if (view.url?.startsWith(courierMapOrigin()) == true) {
+                                    webError = null
+                                    pageReady = true
+                                }
+                            }
                         }
                         @JavascriptInterface fun select(id: String) {
                             main.post {
@@ -156,6 +183,39 @@ internal fun CourierBoardSection() {
 
         // Layer 2: Floating top status pill + Xarita|Röyxat toggle & bottom sheet in MAP mode
         if (viewMode == BoardViewMode.MAP) {
+            if (webError != null) {
+                Box(Modifier.align(Alignment.Center).padding(24.dp)) {
+                    AdminCard {
+                        Text(webError ?: "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                        PrimaryButton(
+                            "Qayta uriniş",
+                            onClick = {
+                                webError = null
+                                pageReady = false
+                                web?.loadUrl(courierMapUrl())
+                            },
+                        )
+                    }
+                }
+            } else if (!pageReady) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.align(Alignment.Center),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text("Xarita yuklanmoqda…", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+
             Row(
                 Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,

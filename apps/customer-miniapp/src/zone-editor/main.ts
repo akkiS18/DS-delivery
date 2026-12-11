@@ -11,6 +11,7 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { layers, namedFlavor } from '@protomaps/basemaps';
 import { PMTiles, Protocol } from 'pmtiles';
 import { MAP_BOUNDS, MAP_FILE, TOWN_CENTER } from '../lib/mapConfig';
+import { BufferSource, loadWholeFile } from '../lib/mapSource';
 import {
   History, insertAfter, labelPoint, parseInput, pointStatus, roundLatLng, shapeStatus, snapTo, type EditorInput, type ShapeStatus,
 } from './editor';
@@ -275,7 +276,7 @@ async function start(): Promise<void> {
     const protocol = new Protocol();
     maplibregl.addProtocol('pmtiles', protocol.tile);
     const url = new URL(MAP_FILE, document.baseURI).href;
-    const archive = new PMTiles(url);
+    const archive = new PMTiles(new BufferSource(url, await loadWholeFile(url)));
     await archive.getHeader();
     protocol.add(archive);
     map = new maplibregl.Map({

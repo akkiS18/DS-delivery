@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SupportAgent
@@ -117,6 +118,7 @@ private enum class MoneySection(val label: String) {
 
 /** The screens listed under "Yana". SETTINGS is last on purpose. */
 private enum class MoreItem(val label: String, val hint: String) {
+    ORDERS("Buyurtmalar tarixi", "Butun davr böyiça barça buyurtmalar"),
     RESTAURANTS("Restoranlar", "Restoranlar röyxati va sozlamalari"),
     TAXI("Taksi", "Taksi kompaniyalari va sörovlar"),
     CUSTOMERS("Mijozlar", "Ogohlantirişlar va bloklar"),
@@ -127,6 +129,7 @@ private enum class MoreItem(val label: String, val hint: String) {
 }
 
 private fun MoreItem.icon() = when (this) {
+    MoreItem.ORDERS -> Icons.Filled.ReceiptLong
     MoreItem.RESTAURANTS -> Icons.Filled.Restaurant
     MoreItem.TAXI -> Icons.Filled.LocalTaxi
     MoreItem.CUSTOMERS -> Icons.Filled.People
@@ -269,6 +272,7 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
                 Tab.SUPPORT -> SupportPane(onMessage = { say(it) })
                 Tab.MORE -> when (more) {
                     null -> MoreList(readiness, state.items, onOpen = { more = it })
+                    MoreItem.ORDERS -> OrdersHistoryPane(onMessage = { say(it) })
                     MoreItem.RESTAURANTS -> RestaurantsPane(onMessage = { say(it) })
                     MoreItem.TAXI -> TaxiPane(onMessage = { say(it) })
                     MoreItem.CUSTOMERS -> CustomersPane(onMessage = { say(it) })
@@ -404,6 +408,9 @@ private fun AttentionHome(
                         onClick = { showAllOrders = !showAllOrders },
                     )
                 }
+                item {
+                    SecondaryButton("Butun tarixni köriş", onClick = { onGo(Dest(Tab.MORE, more = MoreItem.ORDERS)) })
+                }
             }
 
             item { SectionHeader("Şoşilinç işlar") }
@@ -447,6 +454,7 @@ private fun TodayGrid(today: TodayDto?, failed: Boolean, onGo: (Dest) -> Unit) {
             MetricTile(
                 "Buyurtmalar", o.total.toString(), Modifier.weight(1f),
                 hint = "yetkazildi ${o.delivered} · yölda ${o.inProgress} · bekor ${o.cancelled}",
+                onClick = { onGo(Dest(Tab.MORE, more = MoreItem.ORDERS)) },
             )
             MetricTile(
                 "Tuşum", somText(today.revenueSom), Modifier.weight(1f),

@@ -29,7 +29,7 @@ export function miniAppDistDir(env: NodeJS.ProcessEnv = process.env): string {
  */
 export async function registerMiniAppStatic(app: FastifyInstance, distDir = miniAppDistDir()): Promise<void> {
   const root = path.resolve(distDir);
-  const send = async (rel: string, reply: import('fastify').FastifyReply, range?: string) => {
+  const send = async (rel: string, reply: import('fastify').FastifyReply, range?: string, ifNoneMatch?: string) => {
     if (!miniAppEnabled()) return reply.code(404).send({ error: 'NOT_FOUND' });
     let target = path.resolve(root, '.' + path.sep + rel);
     if (target !== root && !target.startsWith(root + path.sep)) return reply.code(404).send({ error: 'NOT_FOUND' }); // traversal
@@ -50,9 +50,12 @@ export async function registerMiniAppStatic(app: FastifyInstance, distDir = mini
     if (ext === '.pmtiles') {
       // The offline map is one big file read in small pieces (HTTP Range), so it is never loaded whole into memory. Cached briefly: a new map
       // file is a release, and the browser must not mix pieces of an old and a new file for long.
-      const size = (await stat(target)).size;
+      const size = info.size;
+      const etag = `"${size.toString(16)}-${Math.trunc(info.mtimeMs).toString(16)}"`;
+      reply.header('Accept-Ranges', 'bytes').header('Cache-Control', 'public, max-age=300').header('ETag', etag);
+      const matched = ifNoneMatch?.split(',').some(tag => tag.trim() === etag || tag.trim() === '*');
+      if (!range && matched) return reply.code(304).send();
       const r = parseRange(range, size);
-      reply.header('Accept-Ranges', 'bytes').header('Cache-Control', 'public, max-age=300');
       if (r.kind === 'unsatisfiable') return reply.code(416).header('Content-Range', `bytes */${size}`).send();
       if (r.kind === 'partial') {
         const length = r.end - r.start + 1;
@@ -73,6 +76,6 @@ export async function registerMiniAppStatic(app: FastifyInstance, distDir = mini
     let rel: string;
     try { rel = decodeURIComponent(req.params['*']); } catch { return reply.code(400).send({ error: 'BAD_PATH' }); }
     if (rel.includes('\0')) return reply.code(400).send({ error: 'BAD_PATH' });
-    return send(rel, reply, req.headers.range);
+    return send(rel, reply, req.headers.range, req.headers['if-none-match']);
   });
 }

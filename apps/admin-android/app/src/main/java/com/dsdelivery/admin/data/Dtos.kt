@@ -181,6 +181,25 @@ data class TodayOrders(
     @SerializedName("inProgress") val inProgress: Int,
 )
 
+/** GET /api/v1/admin/orders: all-time / period order history (real orders only). */
+data class OrderHistoryResponse(
+    @SerializedName("period") val period: String,
+    @SerializedName("summary") val summary: OrderHistorySummaryDto,
+    @SerializedName("list") val list: List<TodayOrderDto>,
+    @SerializedName("hasMore") val hasMore: Boolean,
+    @SerializedName("nextOffset") val nextOffset: Int?,
+    @SerializedName("generatedAt") val generatedAt: String,
+)
+
+data class OrderHistorySummaryDto(
+    @SerializedName("total") val total: Int,
+    @SerializedName("delivered") val delivered: Int,
+    @SerializedName("cancelled") val cancelled: Int,
+    @SerializedName("inProgress") val inProgress: Int,
+    @SerializedName("revenueSom") val revenueSom: Long,
+    @SerializedName("cashSom") val cashSom: Long,
+)
+
 data class TodayCommission(
     @SerializedName("restaurants") val restaurants: Int,
     @SerializedName("amountSom") val amountSom: Long,

@@ -11,7 +11,7 @@ html, body { margin: 0; height: 100%; background: var(--surface); color: var(--o
 #map { position: absolute; inset: 0; }
 .fail, .empty { position: absolute; left: 12px; right: 12px; padding: 10px 14px; border-radius: 12px; background: #ffffff; border: 1px solid #E2DBD5; text-align: center; z-index: 3; font-size: 14px; }
 .fail { top: 40%; color: #C62828; }
-.empty { top: 10px; color: #535D6C; }
+.empty { top: 64px; color: #535D6C; }
 .fail[hidden], .empty[hidden] { display: none; }
 .zlabel { max-width: 140px; overflow: hidden; text-overflow: ellipsis; padding: 1px 6px; border-radius: 6px; background: rgba(248, 243, 240, 0.9); color: #535D6C; font-size: 12px; pointer-events: none; white-space: nowrap; }
 
