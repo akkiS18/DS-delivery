@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
-import { isSupportAdmin } from '../support/service.js';
+import { CUSTOMER_SPOKE, isSupportAdmin } from '../support/service.js';
 
 /**
  * An order paid on a PLATFORM card (Card.restaurantId null: the platform pool) was collected by the platform, which nets this commission in the
@@ -49,7 +49,7 @@ async function unsettledEntries(restaurantId?: string): Promise<Array<Entry & { 
     orderBy: [{ accruedAt: 'asc' }, { id: 'asc' }],
   });
   const tickets = rows.length
-    ? await db.supportTicket.findMany({ where: { orderId: { in: rows.map(r => r.orderId) }, status: { in: ['OPEN', 'IN_PROGRESS'] } }, select: { orderId: true } })
+    ? await db.supportTicket.findMany({ where: { orderId: { in: rows.map(r => r.orderId) }, status: { in: ['OPEN', 'IN_PROGRESS'] }, ...CUSTOMER_SPOKE }, select: { orderId: true } })
     : [];
   const held = new Set(tickets.map(t => t.orderId));
   return rows.map(r => ({ id: r.id, restaurantId: r.restaurantId, amountSom: r.amountSom, accruedAt: r.accruedAt, orderId: r.orderId, name: r.restaurant.name, held: held.has(r.orderId) }));
@@ -92,7 +92,7 @@ export async function settleRestaurant(
       select: { id: true, amountSom: true, orderId: true }, orderBy: [{ accruedAt: 'asc' }, { id: 'asc' }],
     });
     const tickets = rows.length
-      ? await tx.supportTicket.findMany({ where: { orderId: { in: rows.map(r => r.orderId) }, status: { in: ['OPEN', 'IN_PROGRESS'] } }, select: { orderId: true } })
+      ? await tx.supportTicket.findMany({ where: { orderId: { in: rows.map(r => r.orderId) }, status: { in: ['OPEN', 'IN_PROGRESS'] }, ...CUSTOMER_SPOKE }, select: { orderId: true } })
       : [];
     const held = new Set(tickets.map(t => t.orderId));
     const due = rows.filter(r => !held.has(r.orderId));

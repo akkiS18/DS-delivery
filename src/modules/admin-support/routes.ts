@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import { claimTicket, isSupportAdmin, resolveTicket } from '../support/service.js';
-import { addAdminReply, reassignTicket, reopenTicket, MAX_FOLLOWUP } from '../support/conversation.js';
+import { addAdminReply, reassignTicket, reopenTicket, startAdminChat, MAX_FOLLOWUP } from '../support/conversation.js';
 import { adminDisplayName, listInbox, syncSupport, ticketThread } from './service.js';
 
 const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/) }).strict();
@@ -12,6 +12,8 @@ const clientKey = z.string().regex(/^[A-Za-z0-9_-]{8,64}$/);
 const keyOnly = z.object({ clientKey }).strict();
 const reassignSchema = z.object({ clientKey, targetTelegramId: z.string().regex(/^\d{1,20}$/) }).strict();
 const replySchema = z.object({ clientKey, text: z.string().max(MAX_FOLLOWUP + 200) }).strict();
+
+const codeParams = z.object({ code: z.string().regex(/^[A-Za-z0-9]{3,16}$/) }).strict();
 
 type AnyResult = { result: string; [k: string]: unknown };
 
@@ -78,6 +80,19 @@ export async function adminSupportRoutes(app: FastifyInstance): Promise<void> {
     const targetName = await adminDisplayName(body.targetTelegramId);
     const r = await reassignTicket({ actorTelegramId: s.telegramUserId, ticketId: id, targetTelegramId: body.targetTelegramId, targetName, callbackQueryId: `app:${body.clientKey}` });
     if (r.result === 'DONE') await syncSupport(id);
+    return respond(reply, r);
+  });
+
+  // "Mijozga yozish" on an order card: the administrator starts the conversation (or continues the order's open one).
+  app.post('/orders/:code/chat', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { code } = codeParams.parse(request.params);
+    const body = replySchema.parse(request.body);
+    const text = body.text.trim();
+    if (!text || text.length > MAX_FOLLOWUP) return reply.code(400).send({ error: 'TEXT_INVALID' });
+    const r = await startAdminChat({ actorTelegramId: s.telegramUserId, actorName: await adminDisplayName(s.telegramUserId), orderCode: code, text, clientKey: body.clientKey });
+    if (r.result === 'SENT') await syncSupport(r.ticketId);
+    if (r.result === 'SENT' || r.result === 'DUPLICATE') return { ok: true, result: r.result, ticketId: r.ticketId, number: r.number };
     return respond(reply, r);
   });
 

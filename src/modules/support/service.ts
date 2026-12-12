@@ -21,6 +21,14 @@ export function requireAdmin(actor: string): void {
   if (!isSupportAdmin(actor)) throw new Error('SUPPORT_ADMIN_RUXSAT_YOQ');
 }
 
+/**
+ * A conversation the administrator started from an order ("Mijozga yozish", DS Admin) has an empty `message`: there was no opening customer message.
+ * Until the customer writes in it, it is not a complaint: it must not hold the restaurant's commission or payout and is not an open request.
+ */
+export const CUSTOMER_SPOKE: Prisma.SupportTicketWhereInput = {
+  OR: [{ message: { not: '' } }, { messages: { some: { senderType: 'CUSTOMER' } } }],
+};
+
 /** Orders of this Telegram user only. */
 export async function listCustomerOrders(telegramUserId: string) {
   return db.order.findMany({

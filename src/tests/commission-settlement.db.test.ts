@@ -95,6 +95,10 @@ test('statements split what is due, what an open ticket holds and the running we
   assert.ok(JSON.stringify(view.keyboard?.reply_markup).includes(`com:ask:${ids.a}`));
   await db.supportTicket.update({ where: { id: ticket.id }, data: { status: 'RESOLVED', resolvedAt: new Date(), assignedAdminTelegramId: ADMIN, assignedAdminName: 'Admin' } });
   assert.deepEqual((await statement(ids.a!, NEXT_WEEK))!.due, { count: 3, amountSom: 15_000 }, 'a resolved ticket releases the commission');
+  // "Mijozga yozish" from the admin app: a conversation without any customer message is not a complaint and holds nothing.
+  const chat = await db.supportTicket.create({ data: { orderId: held.orderId, customerId, message: '', status: 'IN_PROGRESS', assignedAdminTelegramId: ADMIN, assignedAdminName: 'Admin', claimedAt: new Date() } });
+  assert.deepEqual((await statement(ids.a!, NEXT_WEEK))!.due, { count: 3, amountSom: 15_000 });
+  await db.supportTicket.delete({ where: { id: chat.id } });
   void a1;
 });
 

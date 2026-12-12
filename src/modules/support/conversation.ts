@@ -132,6 +132,72 @@ export async function addAdminReply(input: {
   });
 }
 
+export type AdminChatResult =
+  | { result: 'SENT' | 'DUPLICATE'; ticketId: string; number: number }
+  | { result: 'NOT_FOUND' }
+  | { result: 'CUSTOMER_DELETED' }
+  | { result: 'NOT_YOURS'; assignedAdminName: string };
+
+/**
+ * "Mijozga yozish" on an order: the administrator writes first. An order has at most one unresolved conversation (partial unique index), so an existing
+ * one is continued (a ticket nobody took is taken by the writer) and only otherwise a new one is created, already owned by the writer and with an empty
+ * opening `message` (see CUSTOMER_SPOKE). A retry with the same clientKey returns DUPLICATE and writes nothing.
+ */
+export async function startAdminChat(input: {
+  actorTelegramId: string; actorName: string; orderCode: string; text: string; clientKey: string;
+}): Promise<AdminChatResult> {
+  requireAdmin(input.actorTelegramId);
+  const text = validateText(input.text);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await db.$transaction(async (tx): Promise<AdminChatResult> => {
+        const sent = await tx.supportTicketMessage.findFirst({
+          where: { senderTelegramId: input.actorTelegramId, clientKey: input.clientKey }, select: { ticket: { select: { id: true, number: true } } },
+        });
+        if (sent) return { result: 'DUPLICATE', ticketId: sent.ticket.id, number: sent.ticket.number };
+        const order = await tx.order.findUnique({ where: { code: input.orderCode }, select: { id: true, customerId: true, customer: { select: { deletedAt: true } } } });
+        if (!order) return { result: 'NOT_FOUND' };
+        if (order.customer.deletedAt) return { result: 'CUSTOMER_DELETED' };
+
+        const now = new Date();
+        const owner = { assignedAdminTelegramId: input.actorTelegramId, assignedAdminName: input.actorName.slice(0, 100), claimedAt: now };
+        const event = (ticketId: string, action: string, fromStatus: SupportTicketStatus | null, details?: Prisma.InputJsonValue) => tx.supportTicketEvent.create({
+          data: { ticketId, actorTelegramId: input.actorTelegramId, actorType: 'ADMIN', action, fromStatus, toStatus: 'IN_PROGRESS', ...(details ? { details } : {}) },
+        });
+        const active = await tx.supportTicket.findFirst({ where: { orderId: order.id, status: { in: ['OPEN', 'IN_PROGRESS'] } }, select: { id: true } });
+        const locked = active ? await lockTicket(tx, active.id) : null;
+        let ticket: { id: string; number: number };
+        if (locked && locked.status !== 'RESOLVED') {
+          if (locked.status === 'OPEN') {
+            await tx.supportTicket.update({ where: { id: locked.id }, data: { status: 'IN_PROGRESS', ...owner } });
+            await event(locked.id, 'CLAIMED', 'OPEN');
+          } else if (locked.assignedAdminTelegramId !== input.actorTelegramId) {
+            return { result: 'NOT_YOURS', assignedAdminName: locked.assignedAdminName ?? '' };
+          }
+          ticket = { id: locked.id, number: locked.number };
+        } else {
+          ticket = await tx.supportTicket.create({
+            data: { orderId: order.id, customerId: order.customerId, message: '', status: 'IN_PROGRESS', ...owner }, select: { id: true, number: true },
+          });
+          await event(ticket.id, 'CREATED', null, { by: 'ADMIN', via: 'admin-app' });
+        }
+        const id = randomUUID();
+        // A plain create: if the same key is being written by a parallel retry, the unique index aborts this whole transaction (no empty conversation is
+        // left behind) and the next attempt finds the stored message.
+        await tx.supportTicketMessage.create({
+          data: { id, ticketId: ticket.id, senderType: 'ADMIN', senderTelegramId: input.actorTelegramId, senderName: input.actorName.slice(0, 100), clientKey: input.clientKey, text },
+        });
+        await event(ticket.id, 'ADMIN_REPLY', 'IN_PROGRESS', { messageId: id, via: 'admin-app' });
+        return { result: 'SENT', ticketId: ticket.id, number: ticket.number };
+      });
+    } catch (err) {
+      // Lost a race (the customer opened a ticket for this order, or the same tap arrived twice): look again.
+      if (attempt < 2 && err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') continue;
+      throw err;
+    }
+  }
+}
+
 export type TransitionResult =
   | { result: 'DONE'; ticketId: string; previousAdminTelegramId?: string }
   | { result: 'DUPLICATE' }

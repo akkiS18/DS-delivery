@@ -6,6 +6,8 @@ import { buildApp } from '../app.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { hashToken } from '../modules/admin-auth/service.js';
 import { setSupportSync } from '../modules/admin-support/service.js';
+import { appTicketThread } from '../modules/support/app.js';
+import { CUSTOMER_SPOKE } from '../modules/support/service.js';
 
 // DS Admin A4a (support inbox, conversation, ticket actions). Needs a *_test database (the repo's DB guard). Two administrators are made up so the
 // "somebody else owns it" paths can be exercised; SupportTicket rows go away with their orders, audit rows stay under the unique actor ids.
@@ -68,6 +70,7 @@ test('every support route needs an admin session and the switch', async () => {
   for (const [m, u, body] of [
     ['GET', '/tickets', undefined], ['GET', '/tickets/x', undefined], ['POST', '/tickets/x/claim', { clientKey: key() }], ['POST', '/tickets/x/resolve', { clientKey: key() }],
     ['POST', '/tickets/x/reopen', { clientKey: key() }], ['POST', '/tickets/x/reassign', { clientKey: key(), targetTelegramId: '1' }], ['POST', '/tickets/x/reply', { clientKey: key(), text: 'salom' }],
+    ['POST', '/orders/ABC12/chat', { clientKey: key(), text: 'salom' }],
   ] as const) {
     assert.equal((await api(m, u, body, {})).statusCode, 401, u);
     assert.equal((await api(m, u, body, as('x'.repeat(43)))).statusCode, 401, u);
@@ -201,4 +204,73 @@ test('two taps at once claim a ticket exactly once', async () => {
   const row = await db.supportTicket.findUniqueOrThrow({ where: { id: t.id } });
   assert.equal(row.status, 'IN_PROGRESS');
   assert.equal(await db.supportTicketEvent.count({ where: { ticketId: t.id, action: 'CLAIMED' } }), 1);
+});
+
+async function makeOrder(app = true): Promise<{ id: string; code: string }> {
+  const o = await db.order.create({ data: { restaurantId: ids.restaurant, customerId: app ? ids.appCustomer : ids.customer, addressText: 'x', totalSom: 25_000, createdViaBot: true, status: 'PREPARING' } });
+  orders.push(o.id);
+  return { id: o.id, code: o.code };
+}
+
+test('writing first on an order: one conversation, owned by the writer, stored once, and the customer sees only the administrator\'s text', async () => {
+  const o = await makeOrder();
+  const k = key();
+  synced.length = 0;
+  const r = await api('POST', `/orders/${o.code}/chat`, { clientKey: k, text: '  Uyingiz raqamini yozing  ' });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal(r.json().result, 'SENT');
+  const id = r.json().ticketId as string;
+  assert.deepEqual(synced, [id]);
+  const retry = await api('POST', `/orders/${o.code}/chat`, { clientKey: k, text: 'Uyingiz raqamini yozing' });
+  assert.equal(retry.json().result, 'DUPLICATE');
+  assert.equal(retry.json().ticketId, id);
+  const more = await api('POST', `/orders/${o.code}/chat`, { clientKey: key(), text: 'Kuryer kutmoqda' });
+  assert.equal(more.json().ticketId, id, 'the open conversation is continued');
+  const t = await db.supportTicket.findUniqueOrThrow({ where: { id }, include: { events: { orderBy: { createdAt: 'asc' } } } });
+  assert.equal(t.status, 'IN_PROGRESS');
+  assert.equal(t.assignedAdminTelegramId, adminA);
+  assert.equal(t.customerId, ids.appCustomer);
+  assert.ok(t.events.some(e => e.action === 'CREATED' && e.actorType === 'ADMIN' && e.actorTelegramId === adminA));
+  const customerView = await appTicketThread(ids.appCustomer, id);
+  assert.deepEqual(customerView?.messages.map(m => [m.from, m.text]), [['ADMIN', 'Uyingiz raqamini yozing'], ['ADMIN', 'Kuryer kutmoqda']]);
+  const th = (await api('GET', `/tickets/${id}`)).json();
+  assert.equal(th.messages.length, 2);
+  assert.equal(th.ticket.waiting, false);
+  const foreign = await api('POST', `/orders/${o.code}/chat`, { clientKey: key(), text: 'Men ham yozaman' }, as(tokenB));
+  assert.equal(foreign.statusCode, 409);
+  assert.equal(foreign.json().error, 'NOT_YOURS');
+});
+
+test('writing first: parallel taps make one conversation and one message per key', async () => {
+  const o = await makeOrder();
+  const k = key();
+  const all = await Promise.all([k, k, k, key()].map(clientKey => api('POST', `/orders/${o.code}/chat`, { clientKey, text: 'salom' })));
+  for (const r of all) assert.equal(r.statusCode, 200, r.body);
+  assert.equal(new Set(all.map(r => r.json().ticketId)).size, 1);
+  assert.equal(await db.supportTicket.count({ where: { orderId: o.id } }), 1);
+  assert.equal(await db.supportTicketMessage.count({ where: { ticket: { orderId: o.id } } }), 2);
+});
+
+test('writing first: a waiting customer ticket is taken and answered; a solved one gets a new conversation; bad input is refused', async () => {
+  const t = await makeTicket({ app: true });
+  const code = (await db.order.findFirstOrThrow({ where: { supportTickets: { some: { id: t.id } } }, select: { code: true } })).code;
+  const r = await api('POST', `/orders/${code}/chat`, { clientKey: key(), text: 'Uzr, tuzatamiz' });
+  assert.equal(r.json().ticketId, t.id);
+  assert.equal((await db.supportTicket.findUniqueOrThrow({ where: { id: t.id } })).status, 'IN_PROGRESS');
+  await api('POST', `/tickets/${t.id}/resolve`, { clientKey: key() });
+  const again = await api('POST', `/orders/${code}/chat`, { clientKey: key(), text: 'Yana savol bor' });
+  assert.equal(again.statusCode, 200, again.body);
+  assert.notEqual(again.json().ticketId, t.id);
+  assert.equal((await api('POST', '/orders/ZZZZZZZZ/chat', { clientKey: key(), text: 'salom' })).statusCode, 404);
+  assert.equal((await api('POST', `/orders/${code}/chat`, { clientKey: key(), text: '   ' })).statusCode, 400);
+  assert.equal((await api('POST', `/orders/${code}/chat`, { clientKey: 'short', text: 'salom' })).statusCode, 400);
+});
+
+test('a conversation the administrator started holds no money until the customer writes in it', async () => {
+  const o = await makeOrder();
+  const id = (await api('POST', `/orders/${o.code}/chat`, { clientKey: key(), text: 'salom' })).json().ticketId as string;
+  const counts = () => db.supportTicket.count({ where: { id, ...CUSTOMER_SPOKE } });
+  assert.equal(await counts(), 0);
+  await db.supportTicketMessage.create({ data: { ticketId: id, senderType: 'CUSTOMER', senderTelegramId: `app:${ids.appCustomer}`, clientKey: key(), text: 'Pulim qaytmadi' } });
+  assert.equal(await counts(), 1);
 });

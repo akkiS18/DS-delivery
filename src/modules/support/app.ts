@@ -74,7 +74,7 @@ export async function appTicketThread(customerId: string, ticketId: string): Pro
   return {
     ticket: { id: t.id, number: t.number, orderId: t.orderId, orderCode: t.order?.code ?? "", restaurantName: t.order?.restaurant.name ?? "", status: t.status as AppTicketStatus, createdAt: t.createdAt.toISOString() },
     messages: [
-      { id: `first-${t.id}`, from: 'CUSTOMER', text: t.message, at: t.createdAt.toISOString() },
+      ...(t.message ? [{ id: `first-${t.id}`, from: 'CUSTOMER' as const, text: t.message, at: t.createdAt.toISOString() }] : []), // empty = an administrator wrote first
       ...t.messages.map(m => ({ id: m.id, from: (m.senderType === 'ADMIN' ? 'ADMIN' : 'CUSTOMER') as 'ADMIN' | 'CUSTOMER', text: m.text, at: m.createdAt.toISOString() })),
     ],
   };

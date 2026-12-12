@@ -72,7 +72,7 @@ export async function deleteCustomerAccount(customerId: string, actor: string, n
     const orders = (await tx.order.updateMany({ where: { customerId: { in: ids } }, data: { phoneSnapshot: null, addressText: DELETED_TEXT, deliveryLat: null, deliveryLng: null } })).count;
     const reservations = (await tx.reservation.updateMany({ where: { customerId: { in: ids } }, data: { phoneSnapshot: '-', nameSnapshot: null, note: null } })).count;
     await tx.orderRating.updateMany({ where: { customerId: { in: ids }, note: { not: null } }, data: { note: null } });
-    await tx.supportTicket.updateMany({ where: { customerId: { in: ids } }, data: { message: DELETED_TEXT } });
+    await tx.supportTicket.updateMany({ where: { customerId: { in: ids }, message: { not: '' } }, data: { message: DELETED_TEXT } });
     const supportMessages = (await tx.supportTicketMessage.updateMany({
       where: { senderType: 'CUSTOMER', ticket: { customerId: { in: ids } } }, data: { text: DELETED_TEXT, senderName: null },
     })).count;

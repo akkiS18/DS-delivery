@@ -4,7 +4,8 @@ import { SERVER_HEALTH_KEY, parseServerHealthReport, type ServerHealthReport } f
 import { commissionStatements } from '../commission/settlement.js';
 import { listUnhandledReviews } from '../payment/review.js';
 import { periodStart, type OrderPeriod, type OrdersQuery } from './history-query.js';
-import { ORDER_SELECT, mapOrderRows, todayOrders, type TodayOrderView } from './orders.js';
+import { CUSTOMER_SPOKE } from '../support/service.js';
+import { ACCEPTED_WHERE, ORDER_SELECT, activeOrders, mapOrderRows, todayOrders, type TodayOrderView } from './orders.js';
 
 /**
  * DS Admin home screen: today's numbers. READ-ONLY (no money, no state is changed) and derived from the database on every call.
@@ -13,8 +14,6 @@ import { ORDER_SELECT, mapOrderRows, todayOrders, type TodayOrderView } from './
  */
 export const DELIVERED = ['COMPLETED', 'DELIVERY_ASSUMED'] as const;
 export const CANCELLED = ['CUSTOMER_CANCELLED', 'RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'PAYMENT_EXPIRED', 'CANCELLED', 'FAILED'] as const;
-/** Statuses after the payment was accepted and before any cancellation: the order's money counts as today's revenue. */
-export const PAID = ['PAYMENT_CONFIRMED', 'ACCEPTED', 'PREPARING', 'READY', 'TAXI_REQUESTED', 'DRIVER_ASSIGNED', 'DELIVERY_ASSUMED', 'COMPLETED'] as const;
 
 const TASHKENT_MS = 5 * 3_600_000;
 export const tashkentDayStart = (now: Date): Date => new Date(Math.floor((now.getTime() + TASHKENT_MS) / 86_400_000) * 86_400_000 - TASHKENT_MS);
@@ -22,8 +21,9 @@ const tashkentDay = (now: Date): string => new Date(now.getTime() + TASHKENT_MS)
 
 export interface TodaySummary {
   day: string;
-  orders: { total: number; delivered: number; cancelled: number; inProgress: number };
-  /** Sum of order totals (food + platform line, without the taxi fare) of today's paid, not cancelled orders. */
+  /** accepted = the restaurant accepted it, delivered ones included, closed ones not. */
+  orders: { total: number; accepted: number; delivered: number; cancelled: number; inProgress: number };
+  /** Sum of order totals (food + platform line, without the taxi fare) of today's DELIVERED orders only (owner decision 2026-12-12). */
   revenueSom: number;
   /** The part of [revenueSom] that customers pay in cash to the courier. */
   cashSom: number;
@@ -35,20 +35,24 @@ export interface TodaySummary {
   serverHealth: ServerHealthReport | null;
   /** Today's real orders, newest first (at most ORDER_LIST_LIMIT): customer, channel, items, delivery and steps. */
   list: TodayOrderView[];
+  /** Every unfinished real order of the last days, newest first (one placed before midnight stays here). */
+  active: TodayOrderView[];
   generatedAt: string;
 }
 
 export async function todaySummary(now = new Date()): Promise<TodaySummary> {
-  const real = { createdViaBot: true, paymentIsTest: false, createdAt: { gte: tashkentDayStart(now) } } as const;
-  const [byStatus, revenue, cash, statements, openTickets, reviews, healthRow, list] = await Promise.all([
+  const real = { createdViaBot: true, paymentIsTest: false, isDemo: false, createdAt: { gte: tashkentDayStart(now) } } as const;
+  const [byStatus, accepted, revenue, cash, statements, openTickets, reviews, healthRow, list, active] = await Promise.all([
     db.order.groupBy({ by: ['status'], where: real, _count: { _all: true } }),
-    db.order.aggregate({ where: { ...real, status: { in: [...PAID] } }, _sum: { totalSom: true } }),
-    db.order.aggregate({ where: { ...real, status: { in: [...PAID] }, payment: { is: { method: 'CASH' } } }, _sum: { totalSom: true } }),
+    db.order.count({ where: { ...real, ...ACCEPTED_WHERE } }),
+    db.order.aggregate({ where: { ...real, status: { in: [...DELIVERED] } }, _sum: { totalSom: true } }),
+    db.order.aggregate({ where: { ...real, status: { in: [...DELIVERED] }, payment: { is: { method: 'CASH' } } }, _sum: { totalSom: true } }),
     commissionStatements(now),
-    db.supportTicket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] } } }),
+    db.supportTicket.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, ...CUSTOMER_SPOKE } }),
     listUnhandledReviews(1000),
     db.platformSetting.findUnique({ where: { key: SERVER_HEALTH_KEY }, select: { value: true } }),
     todayOrders(tashkentDayStart(now)),
+    activeOrders(now),
   ]);
   const count = (set: readonly string[]) => byStatus.filter(r => set.includes(r.status)).reduce((n, r) => n + r._count._all, 0);
   const total = byStatus.reduce((n, r) => n + r._count._all, 0);
@@ -57,7 +61,7 @@ export async function todaySummary(now = new Date()): Promise<TodaySummary> {
   const owing = statements.filter(s => s.due.amountSom > 0);
   return {
     day: tashkentDay(now),
-    orders: { total, delivered, cancelled, inProgress: total - delivered - cancelled },
+    orders: { total, accepted, delivered, cancelled, inProgress: total - delivered - cancelled },
     revenueSom: revenue._sum.totalSom ?? 0,
     cashSom: cash._sum.totalSom ?? 0,
     commissionDue: { restaurants: owing.length, amountSom: owing.reduce((n, s) => n + s.due.amountSom, 0) },
@@ -65,6 +69,7 @@ export async function todaySummary(now = new Date()): Promise<TodaySummary> {
     moneyReviews: reviews.length,
     serverHealth: parseServerHealthReport(healthRow?.value),
     list,
+    active,
     generatedAt: now.toISOString(),
   };
 }
@@ -112,8 +117,8 @@ export async function orderHistory(query: OrdersQuery, now = new Date()): Promis
 
   const [byStatus, revenue, cash, rawRows] = await Promise.all([
     db.order.groupBy({ by: ['status'], where: baseWhere, _count: { _all: true } }),
-    db.order.aggregate({ where: { ...baseWhere, status: { in: [...PAID] } }, _sum: { totalSom: true } }),
-    db.order.aggregate({ where: { ...baseWhere, status: { in: [...PAID] }, payment: { is: { method: 'CASH' } } }, _sum: { totalSom: true } }),
+    db.order.aggregate({ where: { ...baseWhere, status: { in: [...DELIVERED] } }, _sum: { totalSom: true } }),
+    db.order.aggregate({ where: { ...baseWhere, status: { in: [...DELIVERED] }, payment: { is: { method: 'CASH' } } }, _sum: { totalSom: true } }),
     db.order.findMany({
       where: listWhere,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],

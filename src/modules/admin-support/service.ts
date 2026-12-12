@@ -99,7 +99,7 @@ export async function ticketThread(adminId: string, ticketId: string): Promise<T
     order: t.order ? { code: t.order.code, status: t.order.status, totalSom: t.order.totalSom, restaurantName: t.order.restaurant.name } : { code: NO_ORDER_CODE, status: "", totalSom: 0, restaurantName: NO_ORDER_NAME },
     customer: { name: t.customer.displayName, phone: t.customer.phone, viaApp: t.customer.telegramUserId === null },
     messages: [
-      { id: `first-${t.id}`, from: 'CUSTOMER', text: t.message, at: t.createdAt.toISOString(), byName: null, failed: false },
+      ...(t.message ? [{ id: `first-${t.id}`, from: 'CUSTOMER' as const, text: t.message, at: t.createdAt.toISOString(), byName: null, failed: false }] : []), // empty = an administrator wrote first
       ...t.messages.map(m => ({
         id: m.id, from: (m.senderType === 'ADMIN' ? 'ADMIN' : 'CUSTOMER') as 'ADMIN' | 'CUSTOMER', text: m.text, at: m.createdAt.toISOString(),
         byName: m.senderType === 'ADMIN' ? m.senderName : null, failed: m.failedAt !== null,

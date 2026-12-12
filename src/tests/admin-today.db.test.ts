@@ -6,7 +6,7 @@ import { buildApp } from '../app.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { hashToken } from '../modules/admin-auth/service.js';
 import { tashkentDayStart, todaySummary } from '../modules/admin-today/service.js';
-import { channelOf, stageOf } from '../modules/admin-today/orders.js';
+import { channelOf, closeReasonOf, stageOf, trackOf } from '../modules/admin-today/orders.js';
 
 // DS Admin home screen numbers. Needs a *_test database (the repo's DB guard). The database may hold other rows, so every check compares the
 // numbers BEFORE and AFTER this file's own rows. It deletes only what it created.
@@ -65,26 +65,30 @@ test('the route needs an admin session and the switch', async () => {
   assert.equal(ok.headers['cache-control'], 'no-store');
   const body = ok.json();
   assert.match(body.day, /^\d{4}-\d\d-\d\d$/);
-  for (const k of ['orders', 'revenueSom', 'cashSom', 'commissionDue', 'openTickets', 'moneyReviews', 'list', 'generatedAt']) assert.ok(k in body, k);
+  for (const k of ['orders', 'revenueSom', 'cashSom', 'commissionDue', 'openTickets', 'moneyReviews', 'list', 'active', 'generatedAt']) assert.ok(k in body, k);
 });
 
-test('counts only today\'s real orders: delivered, cancelled, in progress, revenue (paid and not cancelled) and its cash part', async () => {
+test('counts only today\'s real orders: delivered, cancelled, in progress, accepted, and the money of DELIVERED orders only', async () => {
   const before = await todaySummary();
   const dayStart = tashkentDayStart(new Date());
   await mk('COMPLETED', 40_000, 'CARD');                       // delivered, paid
-  await mk('PREPARING', 30_000, 'CASH');                       // in progress, paid in cash
+  await mk('PREPARING', 30_000, 'CASH');                       // the restaurant accepted it, not delivered: no revenue yet
+  await mk('COMPLETED', 15_000, 'CASH');                       // delivered, cash
+  await mk('PREPARING', 11_000, 'CARD', { prepChosenMinutes: 0, prepChosenAt: new Date() }); // card order the restaurant accepted
+  await mk('PREPARING', 12_000, 'CARD');                       // paid by card, the restaurant has not tapped "Qabul qildim" yet
   await mk('CANCELLED', 20_000, 'CARD');                       // cancelled: no revenue
   await mk('PAYMENT_PENDING', 10_000, 'CARD');                 // in progress, not paid yet: no revenue
   await mk('COMPLETED', 99_000, 'CARD', { paymentIsTest: true });                                   // test payment: ignored
   await mk('COMPLETED', 98_000, 'CARD', { createdViaBot: false });                                  // not a customer order: ignored
   await mk('COMPLETED', 97_000, 'CARD', { createdAt: new Date(dayStart.getTime() - 3_600_000) });   // yesterday (Tashkent): ignored
   const after = await todaySummary();
-  assert.equal(after.orders.total - before.orders.total, 4);
-  assert.equal(after.orders.delivered - before.orders.delivered, 1);
+  assert.equal(after.orders.total - before.orders.total, 7);
+  assert.equal(after.orders.delivered - before.orders.delivered, 2);
   assert.equal(after.orders.cancelled - before.orders.cancelled, 1);
-  assert.equal(after.orders.inProgress - before.orders.inProgress, 2);
-  assert.equal(after.revenueSom - before.revenueSom, 70_000);
-  assert.equal(after.cashSom - before.cashSom, 30_000);
+  assert.equal(after.orders.inProgress - before.orders.inProgress, 4);
+  assert.equal(after.orders.accepted - before.orders.accepted, 4, 'two delivered, the cash one being cooked and the accepted card one');
+  assert.equal(after.revenueSom - before.revenueSom, 55_000, 'only what was delivered');
+  assert.equal(after.cashSom - before.cashSom, 15_000);
   const viaApi = (await app.inject({ method: 'GET', url: '/api/v1/admin/today', headers: auth })).json();
   assert.equal(viaApi.orders.total, after.orders.total, 'the route returns the same numbers');
 });
@@ -103,6 +107,44 @@ test('open tickets and unhandled money reviews are counted', async () => {
   const after = await todaySummary();
   assert.equal(after.openTickets - before.openTickets, 1);
   assert.equal(after.moneyReviews - before.moneyReviews, 1);
+});
+
+test('an unfinished order from before midnight stays in "active"; a finished or forgotten one does not', async () => {
+  const dayStart = tashkentDayStart(new Date());
+  const old = await mk('READY', 21_000, 'CASH', { createdAt: new Date(dayStart.getTime() - 3_600_000) });
+  const done = await mk('COMPLETED', 22_000, 'CASH', { createdAt: new Date(dayStart.getTime() - 3_600_000) });
+  const forgotten = await mk('READY', 23_000, 'CASH', { createdAt: new Date(Date.now() - 15 * 86_400_000) });
+  const code = async (id: string) => (await db.order.findUniqueOrThrow({ where: { id }, select: { code: true } })).code;
+  const s = await todaySummary();
+  const active = s.active.map(o => o.code);
+  assert.ok(active.includes(await code(old)));
+  assert.ok(!s.list.some(o => active.includes(o.code) && o.createdAt < dayStart.toISOString()), 'yesterday\'s order is not in the list of today');
+  assert.ok(!active.includes(await code(done)));
+  assert.ok(!active.includes(await code(forgotten)));
+});
+
+test('the progress line: where the order is, what is next, and how a closed one ended', () => {
+  const t = new Date('2026-12-12T10:00:00Z');
+  const base = { createdAt: t, acceptedAt: null, paymentVerifiedAt: null, prepChosenAt: null, prepChosenMinutes: null, readyAt: null, selfDeliveredAt: null, pickedUpAt: null, customerReceivedAt: null,
+    courierDeliveredAt: null, cancelledAt: null, rejectedAt: null, deliveryMode: 'TAXI', taxiDispatches: [], courierDeliveries: [] };
+  const line = (o: object) => trackOf({ ...base, ...o } as never).map(x => `${x.label}:${x.state}`).join(' ');
+  const cash = (status: string) => ({ method: 'CASH', status });
+  assert.equal(line({ status: 'PAYMENT_CONFIRMED', payment: cash('CASH_PENDING') }), 'Tuşdi:CURRENT Qabul:FUTURE Tayyor:FUTURE Yölda:FUTURE Yetkazildi:FUTURE');
+  assert.equal(line({ status: 'PREPARING', payment: cash('CASH_ACCEPTED'), acceptedAt: t }), 'Tuşdi:DONE Qabul:CURRENT Tayyor:FUTURE Yölda:FUTURE Yetkazildi:FUTURE');
+  assert.equal(line({ status: 'PAYMENT_PENDING', payment: { method: 'CARD', status: 'AWAITING_PAYMENT' } }), 'Tuşdi:CURRENT Tölov:FUTURE Qabul:FUTURE Tayyor:FUTURE Yetkazildi:FUTURE');
+  // Paid by card, but the restaurant has not tapped "Qabul qildim": the order is not accepted although its status already says PREPARING.
+  assert.equal(line({ status: 'PREPARING', payment: { method: 'CARD', status: 'CONFIRMED_MANUAL' }, acceptedAt: t }), 'Tuşdi:CURRENT Qabul:FUTURE Tayyor:FUTURE Yölda:FUTURE Yetkazildi:FUTURE');
+  // A taxi request that was not dispatched is not "on the way" (never claim delivery from a request).
+  assert.equal(line({ status: 'TAXI_REQUESTED', payment: cash('CASH_ACCEPTED'), acceptedAt: t, readyAt: t, taxiDispatches: [{ dispatchedAt: null, deliveredAt: null }] }), 'Tuşdi:DONE Qabul:DONE Tayyor:CURRENT Yölda:FUTURE Yetkazildi:FUTURE');
+  assert.equal(line({ status: 'DRIVER_ASSIGNED', payment: cash('CASH_ACCEPTED'), acceptedAt: t, readyAt: t, taxiDispatches: [{ dispatchedAt: t, deliveredAt: null }] }), 'Tuşdi:DONE Qabul:DONE Tayyor:DONE Yölda:CURRENT Yetkazildi:FUTURE');
+  assert.equal(line({ status: 'COMPLETED', deliveryMode: 'SELF', payment: cash('CASH_ACCEPTED'), acceptedAt: t, readyAt: t, selfDeliveredAt: t }), 'Tuşdi:DONE Qabul:DONE Tayyor:DONE Yetkazildi:DONE');
+  assert.equal(line({ status: 'READY', deliveryMode: 'PICKUP', payment: cash('CASH_ACCEPTED'), acceptedAt: t, readyAt: t }), 'Tuşdi:DONE Qabul:DONE Tayyor:CURRENT Olib ketdi:FUTURE');
+  assert.equal(line({ status: 'DRIVER_ASSIGNED', deliveryMode: 'COURIER', payment: cash('CASH_ACCEPTED'), acceptedAt: t, readyAt: t, courierDeliveries: [{ assignedAt: t, pickedUpAt: t, deliveredAt: null }] }), 'Tuşdi:DONE Qabul:DONE Tayyor:DONE Yölda:CURRENT Yetkazildi:FUTURE');
+  assert.equal(line({ status: 'RESTAURANT_REJECTED', payment: null, rejectedAt: t }), 'Tuşdi:DONE Rad etildi:CANCELLED');
+  assert.equal(line({ status: 'CANCELLED', payment: cash('CASH_ACCEPTED'), acceptedAt: t, cancelledAt: t }), 'Tuşdi:DONE Qabul:DONE Bekor:CANCELLED');
+  assert.equal(closeReasonOf({ status: 'RESTAURANT_REJECTED', rejectReason: 'OTHER', cancelReason: null }), 'Restoran rad etdi: boşqa sabab');
+  assert.equal(closeReasonOf({ status: 'CANCELLED', rejectReason: null, cancelReason: 'RESTAURANT_OUT_OF_STOCK' }), 'Bekor qilindi: restoran: mahsulot tugagan');
+  assert.equal(closeReasonOf({ status: 'READY', rejectReason: null, cancelReason: null }), null);
 });
 
 test('channel and stage helpers', () => {
@@ -152,6 +194,13 @@ test('the order list shows who ordered, what, which channel, who delivered and t
     'Buyurtma tuşdi', 'Restoran qabul qildi', 'Restoran «Tayyor» bosdi',
     `Today taxi ${tag} qabul qildi`, `Today taxi ${tag}: haydovçi yuborildi`, `Today taxi ${tag}: yetkazildi deb tasdiqladi`,
   ]);
+  assert.equal(done.restaurantId, ids.restaurant);
+  assert.equal(done.accepted, true);
+  assert.equal(done.paid, true);
+  assert.equal(done.openTicketId, null);
+  assert.deepEqual(done.track.map((s: { label: string; state: string }) => `${s.label}:${s.state}`), ['Tuşdi:DONE', 'Qabul:DONE', 'Tayyor:DONE', 'Yölda:DONE', 'Yetkazildi:DONE']);
+  assert.equal(done.track[3].at, at(14).toISOString());
+  assert.equal(rej.closeReason, 'Restoran rad etdi: mahsulot tugagan');
   assert.equal(rej.stage, 'CANCELLED');
   assert.equal(rej.customer.earlierOrders, 1, 'the second order of the same customer');
   assert.equal(rej.delivery.mode, 'PICKUP');

@@ -22,7 +22,7 @@ export function renderAdminTicket(t: AdminTicket, viewerTelegramId: string) {
     t.order ? `Buyurtma: #${t.order.code} (${escapeHtml(t.order.restaurant.name)}, ${escapeHtml(t.order.status)})` : `Buyurtmasiz umumiy murojaat`,
     `Mijoz: ${escapeHtml(t.customer.displayName ?? 'noma’lum')}, ${escapeHtml(t.customer.phone ?? 'telefon yo‘q')}`,
     '',
-    escapeHtml(t.message),
+    t.message ? escapeHtml(t.message) : '💬 Suhbatni administrator boshladi.',
   ];
   const keys = [];
   if (t.status === 'OPEN') {
@@ -94,7 +94,7 @@ export async function deliverSupportNotifications<C extends Context>(bot: Telegr
   }
   const resolved = await db.supportTicket.findMany({
     where: { status: 'RESOLVED', customerNotifiedAt: null }, orderBy: { resolvedAt: 'asc' }, take: 20,
-    select: { id: true, number: true, customer: { select: { telegramUserId: true } }, order: { select: { code: true } } },
+    select: { id: true, number: true, message: true, customer: { select: { telegramUserId: true } }, order: { select: { code: true } }, _count: { select: { messages: { where: { senderType: 'CUSTOMER' } } } } },
   });
   for (const t of resolved) {
     const key = `resolved:${t.id}`;
@@ -106,6 +106,7 @@ export async function deliverSupportNotifications<C extends Context>(bot: Telegr
       });
       if (claimed.count !== 1) continue;
       if (!t.customer.telegramUserId) continue; // unlinked Android guest: nobody to message (the marker stays claimed)
+      if (!t.message && t._count.messages === 0) continue; // the administrator wrote first and the customer never did: there is no request to call solved
       try {
         await bot.telegram.sendMessage(t.customer.telegramUserId,
           `✅ Murojaatingiz #${t.number}${t.order ? ` (buyurtma #${t.order.code})` : ""} hal qilindi. Rahmat!`);
@@ -135,7 +136,7 @@ export async function deliverSupportMessages<C extends Context>(bot: Telegraf<C>
       ...(onlyTicketIds ? { ticketId: { in: onlyTicketIds } } : {}) },
     orderBy: { createdAt: 'asc' }, take: 20,
     select: { id: true, senderType: true, senderTelegramId: true, text: true, deliveryAttempts: true,
-      ticket: { select: { id: true, number: true, status: true, assignedAdminTelegramId: true,
+      ticket: { select: { id: true, number: true, status: true, assignedAdminTelegramId: true, message: true, order: { select: { code: true } },
         customer: { select: { telegramUserId: true } } } } },
   });
   for (const m of due) {
@@ -159,7 +160,7 @@ export async function deliverSupportMessages<C extends Context>(bot: Telegraf<C>
     for (const to of targets) {
       try {
         const body = toCustomer
-          ? `💬 <b>Murojaat #${t.number}</b> — administrator javobi:
+          ? `💬 <b>Murojaat #${t.number}</b> ${t.message ? '— administrator javobi' : `— DS yordam xizmati yozdi${t.order ? ` (buyurtma #${t.order.code})` : ''}`}:
 
 ${escapeHtml(m.text)}`
           : `💬 <b>Murojaat #${t.number}</b> — mijoz yozdi:

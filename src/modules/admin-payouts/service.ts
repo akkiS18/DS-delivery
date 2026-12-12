@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { isPaymentCleared } from '../payment/status.js';
 import { effectiveCommissionSom } from '../commission/waiver.js';
-import { isSupportAdmin } from '../support/service.js';
+import { CUSTOMER_SPOKE, isSupportAdmin } from '../support/service.js';
 
 /**
  * DS Admin app, A5a: the daily payout report. READ ONLY: the platform never moves money; this is the number the administrator transfers by hand.
@@ -86,7 +86,7 @@ export async function payoutReport(days = 7, now = new Date(), restaurantId?: st
             totalSom: true, courierFeeSom: true,
             restaurantId: true, restaurant: { select: { name: true } }, commission: { select: { amountSom: true, waiver: { select: { id: true } } } },
             payment: { select: { status: true, amountTiyin: true } },
-            supportTickets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] } }, select: { id: true }, take: 1 },
+            supportTickets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, ...CUSTOMER_SPOKE }, select: { id: true }, take: 1 },
           },
         },
       },
@@ -172,7 +172,7 @@ export async function payoutDayDetail(date: string, restaurantId: string): Promi
           select: {
             code: true, totalSom: true, courierFeeSom: true, restaurant: { select: { name: true } }, commission: { select: { amountSom: true, waiver: { select: { id: true } } } },
             payment: { select: { status: true, amountTiyin: true } },
-            supportTickets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] } }, select: { id: true }, take: 1 },
+            supportTickets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, ...CUSTOMER_SPOKE }, select: { id: true }, take: 1 },
           },
         },
       },
