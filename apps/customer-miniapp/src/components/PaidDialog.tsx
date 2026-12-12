@@ -13,7 +13,7 @@ export function PaidDialog({ onClose, cash = false }: { onClose: () => void; cas
       <div className="paid-card">
         <span className="paid-check" aria-hidden><Icon as={Check} size={48} /></span>
         <h2 id="paid-title" className="paid-title">{cash ? t('Buyurtmangiz qabul qilindi') : t('To‘lovingiz qabul qilindi')}</h2>
-        <p id="paid-text" className="paid-text">{cash ? t('Taom tayyorlanmoqda. Pulni haydovchiga naqd to‘laysiz.') : t('Taom tayyorlanmoqda')}</p>
+        <p id="paid-text" className="paid-text">{cash ? t('Taom tayyorlanmoqda. Pulni kuryerga naqd to‘laysiz.') : t('Taom tayyorlanmoqda')}</p>
         <Button onClick={onClose}>OK</Button>
       </div>
     </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { anchorOf, paymentRemainingSeconds, windowMinutes } from '../src/lib/order';
-import { pickTaxi } from '../src/lib/taxi';
+import { deliveryChosen, keepTaxi } from '../src/lib/taxi';
 
 const A = { id: 'a', name: 'Alfa Taksi' };
 const B = { id: 'b', name: 'Beta Taksi' };
@@ -35,22 +35,31 @@ describe('windowMinutes', () => {
   });
 });
 
-describe('pickTaxi', () => {
+describe('keepTaxi', () => {
   it('keeps the customer’s own pick while it is still offered', () => {
-    expect(pickTaxi([A, B], 'b', 'a')).toBe('b');
+    expect(keepTaxi([A, B], 'b')).toBe('b');
+    expect(keepTaxi([A, B], 'gone')).toBeNull();
   });
-  it('a single service needs no choice', () => {
-    expect(pickTaxi([A], null, null)).toBe('a');
-    expect(pickTaxi([B], 'a', 'a')).toBe('b');
+  it('never picks for the customer, not even a single service', () => {
+    expect(keepTaxi([A], null)).toBeNull();
+    expect(keepTaxi([], null)).toBeNull();
   });
-  it('with several services it pre-selects the one used last time, else nothing', () => {
-    expect(pickTaxi([A, B], null, 'b')).toBe('b');
-    expect(pickTaxi([A, B], null, 'gone')).toBeNull();
-    expect(pickTaxi([A, B], null, null)).toBeNull();
+});
+
+describe('deliveryChosen', () => {
+  const none = { pickup: false, walk: false, carriers: true, courierOffered: false, courierPicked: false, taxiId: null };
+  it('starts unanswered; any tap answers it', () => {
+    expect(deliveryChosen(none)).toBe(false);
+    expect(deliveryChosen({ ...none, pickup: true })).toBe(true);
+    expect(deliveryChosen({ ...none, walk: true })).toBe(true);
+    expect(deliveryChosen({ ...none, taxiId: 'a' })).toBe(true);
   });
-  it('a pick that disappeared from the list is dropped', () => {
-    expect(pickTaxi([A, B], 'gone', null)).toBeNull();
-    expect(pickTaxi([], null, 'a')).toBeNull();
+  it('an answer that is no longer on offer does not count', () => {
+    expect(deliveryChosen({ ...none, taxiId: 'a', carriers: false })).toBe(false); // the pin moved next to the restaurant
+    expect(deliveryChosen({ ...none, walk: true, carriers: false })).toBe(true);
+    expect(deliveryChosen({ ...none, courierOffered: true, taxiId: 'a' })).toBe(false); // the taxi tile was replaced by the DS courier
+    expect(deliveryChosen({ ...none, courierPicked: true })).toBe(false);              // and the other way round
+    expect(deliveryChosen({ ...none, courierOffered: true, courierPicked: true })).toBe(true);
   });
 });
 

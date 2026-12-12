@@ -4,6 +4,8 @@ export interface CourierCheckoutInput {
   courierQuote: CourierQuote | null;
   pickup: boolean;
   walk: boolean;
+  /** The customer tapped the DS Kuryer tile: its fee is added only then. */
+  courierPicked: boolean;
   foodTotalSom: number;
   hasTaxiOptions: boolean;
 }
@@ -26,7 +28,7 @@ export function courierCheckoutState(input: CourierCheckoutInput): CourierChecko
   const courierPrice = q && q.modeEnabled && q.available ? q.priceSom : null;
   const courierClosed = Boolean(q && q.modeEnabled && !q.available && q.reason === 'NO_COURIER');
   const courierNeedsPoint = Boolean(q && q.modeEnabled && !q.available && q.reason === 'NO_POINT');
-  const useCourier = courierPrice !== null && !input.pickup && !input.walk;
+  const useCourier = courierPrice !== null && input.courierPicked && !input.pickup && !input.walk;
   // Hide taxi picker whenever DS Kuryer is priced (Decision 25) or when courier mode has no online couriers and taxiBackup is off.
   const hideTaxi = courierPrice !== null || courierClosed;
   const grandTotalSom = input.foodTotalSom + (useCourier && courierPrice !== null ? courierPrice : 0);

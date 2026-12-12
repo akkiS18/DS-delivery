@@ -32,9 +32,9 @@ export const STAGE_LABEL: Record<CustomerStage, string> = {
   COURIER_SEARCHING: T('Kuryer qidirilmoqda'),
   COURIER_ASSIGNED: T('Kuryer tayinlandi'),
   COURIER_ON_WAY: T('Kuryer yo‘lda'),
-  TAXI_REQUESTED: T('Taksi so‘ralgan'),
-  TAXI_ACCEPTED: T('Taksi operatori qabul qildi'),
-  TAXI_SENT: T('Taksi yo‘lga chiqdi'),
+  TAXI_REQUESTED: T('Kuryer so‘ralgan'),
+  TAXI_ACCEPTED: T('Operator qabul qildi'),
+  TAXI_SENT: T('Kuryer yo‘lga chiqdi'),
   DELIVERED: T('Yetkazildi'),
   CANCELLATION_REQUESTED: T('Bekor qilish so‘rovi yuborildi'),
   CANCELLED: T('Bekor qilingan'),
@@ -122,12 +122,12 @@ export function timeline(o: Pick<OrderView, 'stage'> & { deliveryMode?: 'TAXI' |
       ? [step('SELF_DELIVERY', t('Restoran olib bormoqda'))]
       : o.deliveryMode === 'COURIER' || stage.startsWith('COURIER_')
       ? [step('COURIER_SEARCHING', t('Kuryer qidirilmoqda')), step('COURIER_ASSIGNED', t('Kuryer tayinlandi')), step('COURIER_ON_WAY', t('Kuryer yo‘lda'))]
-      : [step('TAXI_REQUESTED', t('Taksi so‘raldi')), step('TAXI_ACCEPTED', t('Operator qabul qildi')), step('TAXI_SENT', t('Taksi yo‘lda'))]),
+      : [step('TAXI_REQUESTED', t('Kuryer so‘raldi')), step('TAXI_ACCEPTED', t('Operator qabul qildi')), step('TAXI_SENT', t('Kuryer yo‘lda'))]),
     step('DELIVERED', o.deliveryMode === 'PICKUP' ? t('Olib ketildi') : t('Yetkazildi')),
   ];
   if (stage === 'NEEDS_HELP') {
     const i = steps.findIndex(s => s.key === 'TAXI_REQUESTED');
-    steps[i] = { ...steps[i]!, state: 'bad', note: t('Taksi topishda yordam kerak. Biz hal qilamiz; buyurtma bekor bo‘lmaydi.') };
+    steps[i] = { ...steps[i]!, state: 'bad', note: t('Kuryer topishda yordam kerak. Biz hal qilamiz; buyurtma bekor bo‘lmaydi.') };
     for (let j = i + 1; j < steps.length; j++) steps[j] = { ...steps[j]!, state: 'todo' };
   }
   return steps;

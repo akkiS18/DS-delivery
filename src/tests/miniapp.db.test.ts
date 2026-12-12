@@ -295,6 +295,13 @@ test('restaurants and menu show real availability, open/closed status and hours'
   assert.equal(q2.ok, true);
   assert.equal(q2.totalSom, 45_000);
   assert.equal(q2.estimatedPrepMinutes, 25);
+  assert.equal(q2.nearby, null, 'no pin sent: nothing is said about the distance');
+  await db.restaurant.update({ where: { id: ids.a! }, data: { pickupLat: 40.029163, pickupLng: 65.658661 } });
+  try {
+    const at = async (lat: number, lng: number) => (await call('POST', '/quote', userA, { restaurantId: ids.a, items: [{ productId: p.id, quantity: 3 }], lat, lng })).json().nearby;
+    assert.deepEqual(await at(40.030122, 65.660035), { meters: 170, walkMinutes: 3 }, 'a customer 170 m away on foot is told so');
+    assert.equal(await at(40.04, 65.66), null, 'more than 300 m away');
+  } finally { await db.restaurant.update({ where: { id: ids.a! }, data: { pickupLat: null, pickupLng: null } }); }
 });
 
 // ------------------------------------------------------------------------------------------------ checkout
@@ -383,13 +390,14 @@ test('taxi choice: the customer picks one of the bookable services; unknown or u
   const listed = (await call('GET', '/taxi-companies', userA)).json().companies as Array<{ id: string; name: string }>;
   assert.ok(listed.some(c => c.id === taxiId), 'a bookable service is offered');
   assert.deepEqual(Object.keys(listed[0]!).sort(), ['id', 'name'], 'names only: no operator ids or logins');
+  assert.ok(listed.every(c => /^Kuryer( \d+)?$/.test(c.name)), 'the customer sees "Kuryer", never the company name');
 
   const chosen = await checkout(userA, { taxiCompanyId: taxiId });
   assert.equal(chosen.res.statusCode, 201);
   const row = await db.order.findUniqueOrThrow({ where: { id: chosen.res.json().order.id } });
   assert.equal(row.taxiCompanyId, taxiId);
   assert.equal(row.allowTaxiFallback, false, 'a chosen service is the customer’s decision: no silent switch to another company');
-  assert.equal(chosen.res.json().order.taxiCompanyName.startsWith('MP Taxi'), true, 'the order shows the chosen service before any dispatch exists');
+  assert.equal(chosen.res.json().order.taxiCompanyName, 'Kuryer', 'the order says a courier brings it, before any dispatch exists and without the company name');
 
   // no choice (older app): the server still assigns one and may fall back
   const auto = await checkout(userA);

@@ -262,7 +262,7 @@ async function notifyOutcomes(bot: Bot, onlyOrderId?: string, operatorBot: Bot =
       : d.status === 'ASSIGNED'
       ? `🚕 #${d.order.code}: buyurtmangiz yo‘lda.`
       : d.status === 'DECLINED' && newer
-      ? `🔄 #${d.order.code}: ${d.taxiCompany.name}da bo‘sh taksi yo‘q. Roziligingiz asosida boshqa kompaniyadan qidiryapmiz.`
+      ? `🔄 #${d.order.code}: bo‘sh kuryer topilmadi. Roziligingiz asosida boshqasini qidiryapmiz.`
       : d.status === 'DECLINED'
       ? `⚠️ #${d.order.code}: taksi topilmadi. DS Delivery bilan bog‘lanib, yetkazishni aniqlashtiring. Buyurtma yetkazildi deb hisoblanmaydi.`
       : d.status === 'NEEDS_HELP'

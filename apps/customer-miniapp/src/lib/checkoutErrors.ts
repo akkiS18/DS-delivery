@@ -42,7 +42,7 @@ export function describeCheckoutError(e: unknown): Described {
       return { kind: 'CLOSED', retryable: false, message: t('Restoran hozir yopiq. {opens}.', { opens: opensText(next) }) };
     }
     case 'TAKSI_XIZMATI_MAVJUD_EMAS':
-      return { kind: 'NO_TAXI', retryable: true, message: t('Hozir yetkazib berish uchun taksi xizmati mavjud emas. Birozdan keyin urinib ko‘ring; pul olinmadi.') };
+      return { kind: 'NO_TAXI', retryable: true, message: t('Hozir yetkazib beradigan kuryer yo‘q. Birozdan keyin urinib ko‘ring; pul olinmadi.') };
     case 'RESTORAN_OLIB_KETISH_MANZILI_YOQ':
       return { kind: 'CLOSED', retryable: false, message: t('Restoran hozircha buyurtma qabul qila olmaydi. Keyinroq urinib ko‘ring.') };
     case 'RESTORAN_TOLOV_QABUL_QILMAYDI':
@@ -54,13 +54,13 @@ export function describeCheckoutError(e: unknown): Described {
     case 'OLIB_KETISH_MAVJUD_EMAS':
       return { kind: 'NO_PICKUP', retryable: false, message: t('Bu restoranda hozir o‘zingiz olib ketish mumkin emas. Yetkazish usulini tanlang; buyurtma yaratilmadi va pul olinmadi.') };
     case 'PIYODA_YETKAZISH_MAVJUD_EMAS':
-      return { kind: 'OTHER', retryable: false, message: t('Bu restoran piyoda yetkazmaydi. Taksi bilan yetkazishni tanlang; buyurtma yaratilmadi va pul olinmadi.') };
+      return { kind: 'OTHER', retryable: false, message: t('Bu restoran piyoda yetkazmaydi. Boshqa yetkazish usulini tanlang; buyurtma yaratilmadi va pul olinmadi.') };
     case 'HOZIR_KURYER_YOQ':
       return { kind: 'NO_COURIER', retryable: true, message: t('Hozir bo‘sh kuryer yo‘q. Olib ketish yoki piyoda yetkazishni tanlashingiz mumkin; pul olinmadi.') };
     case 'KURYER_MAVJUD_EMAS':
-      return { kind: 'NO_COURIER', retryable: true, message: t('DS kuryer xizmati hozircha o‘chiq. Taksi yoki olib ketishni tanlang; pul olinmadi.') };
+      return { kind: 'NO_COURIER', retryable: true, message: t('DS kuryer xizmati hozircha o‘chiq. Boshqa yetkazish usulini tanlang; pul olinmadi.') };
     case 'KURYER_ZONA_TASHQARISIDA':
-      return { kind: 'NO_COURIER', retryable: false, message: t('Manzil DS kuryer zonasidan tashqarida. Taksi yoki olib ketishni tanlang; pul olinmadi.') };
+      return { kind: 'NO_COURIER', retryable: false, message: t('Manzil DS kuryer zonasidan tashqarida. Boshqa yetkazish usulini tanlang; pul olinmadi.') };
     case 'KURYER_NUQTA_KERAK':
       return { kind: 'VALIDATION', retryable: false, message: t('Yetkazish narxini hisoblash uchun xaritada manzil nuqtasini belgilang.') };
     case 'NAQD_TOLOV_YOPIQ':

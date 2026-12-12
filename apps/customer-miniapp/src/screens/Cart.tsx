@@ -118,11 +118,11 @@ export function Cart({ go }: { go: (r: Route) => void }) {
         {view.pricing.mode !== 'FLAT' && view.pricing.mode !== 'LINE' && <p className="sub small">{t('Narxlarga xizmat haqi kiritilgan.')}</p>}
        </div>
        <div className="receipt-notch" aria-hidden><i /></div>
-       <div className="receipt-total"><span className="bold">{t('Jami (taksidan tashqari)')}</span><span className="receipt-sum mono">{som(quote?.ok ? quote.totalSom : view.totalSom)}</span></div>
+       <div className="receipt-total"><span className="bold">{t('Jami (yetkazishdan tashqari)')}</span><span className="receipt-sum mono">{som(quote?.ok ? quote.totalSom : view.totalSom)}</span></div>
       </section>
-      <section className="taxicard" aria-label={t('Taksi haqi alohida')} role="note">
+      <section className="taxicard" aria-label={t('Kuryer haqi alohida')} role="note">
         <Icon as={Car} size={24} />
-        <span>{t('Taksi haqi alohida: taomni olgach, taksi xizmatiga o‘zingiz to‘laysiz.')}</span>
+        <span>{t('Kuryer haqi alohida: taomni olgach, kuryerga o‘zingiz to‘laysiz.')}</span>
       </section>
       {unavailable.size > 0 && (
         <Button variant="secondary" onClick={() => dispatch({ type: 'drop', productIds: [...unavailable] })}>{t('Mavjud bo‘lmaganlarni olib tashlash')}</Button>

@@ -179,7 +179,7 @@ h1, h2, h3, p { margin: 0; }
 .fold .fold-chev { transition: transform 0.15s; }
 .fold[open] .fold-chev { transform: rotate(180deg); }
 .fold-body { padding-top: 6px; }
-/* Square choices (payment method, walking) and taxi cards */
+/* Square choices (payment method, delivery) */
 /* Choice cards (delivery, payment): three in a row and low - about a third of the area the old square cards took (owner 2026-11-07) */
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 84px; padding: 8px 4px; border: 2px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); text-align: center; overflow: hidden; }
@@ -189,12 +189,6 @@ h1, h2, h3, p { margin: 0; }
 .tile-title { font-weight: 800; font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; }
 .tile-sub { font-size: 11px; line-height: 1.25; color: var(--ink-soft); }
 .tile-check { position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; border-radius: 50%; background: var(--primary); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
-/* Classic taxi: yellow body, black-and-white checker strip on top */
-.tile.taxi { background: #ffc72c; border-color: #e0a800; color: #1a1a1a; padding-top: 16px; }
-.tile.taxi::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 7px; background: repeating-conic-gradient(#111 0 25%, #fff 0 50%) 0 0 / 7px 7px; }
-.tile.taxi .tile-ico, .tile.taxi .tile-sub { color: #1a1a1a; }
-.tile.taxi.on { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary); background: #ffc72c; }
-.taxi-number { background: #111; color: #ffc72c; border-radius: 6px; padding: 1px 6px; font-size: 13px; font-weight: 800; letter-spacing: 0.5px; }
 .app-main { padding-bottom: calc(var(--nav-space) + var(--gap-end) + var(--cartbar-h, 0px)); }
 :root[data-nav='inline'] .app-main { padding-bottom: calc(var(--gap-end) + var(--cartbar-h, 0px)); }
 
@@ -824,8 +818,8 @@ h1, h2, h3, p { margin: 0; }
 .co-h { font-size: 18px; font-weight: 800; }
 .tile { min-height: 96px; border: 1.5px solid var(--line); }
 .tile.on { border-color: transparent; background: var(--card); box-shadow: 0 0 0 3px var(--primary); }
-.tile.taxi { border: 0; padding-top: 18px; }
-.tile.taxi.on { border: 0; box-shadow: 0 0 0 3px var(--primary); }
+.tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tiles.need .tile { border-color: var(--bad); }
 .tile-title { font-size: 14px; font-weight: 800; }
 .paytiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .paytile { min-height: 76px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); text-align: left; display: flex; align-items: center; gap: 10px; }

@@ -13,6 +13,7 @@ import { cartTotal, changeQuantity, countItems, removeItem } from './cart.js';
 import { registerRestaurantDisabledHandlers, registerRestaurantHandlers } from './restaurant.js';
 import { restaurantTelegramEnabled, TAXI_TELEGRAM_DISABLED_MESSAGE, taxiTelegramEnabled } from '../lib/features.js';
 import { advanceMockOrder } from '../modules/restaurant-orders/auto.js';
+import { PUBLIC_CARRIER_NAME, publicCarrierName } from '../modules/taxi/public-name.js';
 import { registerTaxiHandlers } from './taxi.js';
 import { registerTaxiAdminHandlers } from './taxi-admin.js';
 import { registerSupportHandlers } from './support.js';
@@ -373,7 +374,7 @@ async function taxiOptions(ctx: ClientContext): Promise<void> {
     await ctx.reply('Hozircha taksi xizmati qo‘shilmagan. Administrator taksi xizmatini kiritishi kerak.'); return;
   }
   await ctx.reply('🚕 Taksi kompaniyasini tanlang. Yakuniy yetkazish narxini taksi xizmati belgilaydi.',
-    Markup.inlineKeyboard(taxis.map(t => [Markup.button.callback(t.name.slice(0, 55), `checkout:taxi:${t.id}:${check.flow}`)])));
+    Markup.inlineKeyboard(taxis.map((t, i) => [Markup.button.callback(publicCarrierName(i, taxis.length), `checkout:taxi:${t.id}:${check.flow}`)])));
 }
 
 async function confirmScreen(ctx: ClientContext): Promise<void> {
@@ -413,9 +414,9 @@ async function showOrder(ctx: ClientContext, orderId: string): Promise<void> {
   const lines = [
     `🧾 <b>Buyurtma #${order.code}</b>`,
     `Restoran: ${escapeHtml(order.restaurantName)}`,
-    `Tanlangan taksi: ${escapeHtml(order.taxiCompanyName ?? 'Tanlanmagan')}`,
+    ...(order.taxiCompanyName ? [`Yetkazish: ${PUBLIC_CARRIER_NAME}`] : []),
     `Taomlar: <b>${som(order.totalSom)}</b>`,
-    'Yetkazish: taksi tarifi bo‘yicha, alohida to‘lanadi',
+    'Yetkazish haqi: alohida to‘lanadi',
     `Buyurtma holati: <b>${escapeHtml(order.status)}</b>`,
     ...(order.status === 'READY' ? ['🍽 Taom tayyor, ammo hali yetkazilgan emas.'] : []),
   ];
@@ -423,7 +424,6 @@ async function showOrder(ctx: ClientContext, orderId: string): Promise<void> {
   const refundLine = refund ? `Qaytarish #${refund.number}: ${refund.status}.` : '';
   const taxiAttempts = await db.taxiDispatch.findMany({
     where: { orderId: order.id }, orderBy: { attemptNo: 'desc' }, take: 1,
-    include: { taxiCompany: { select: { name: true } } },
   });
   const taxiState = taxiAttempts[0];
   if (taxiState) {
@@ -435,7 +435,7 @@ async function showOrder(ctx: ClientContext, orderId: string): Promise<void> {
       ASSIGNED: '🚕 Operator haydovchi yuborilganini tasdiqladi',
       DECLINED: '🚫 Taksi topilmadi', CANCELLED: '🚫 Taksi so‘rovi bekor qilindi', NEEDS_HELP: '⚠️ Taksi uchun administrator yordami kerak',
     };
-    lines.push(`${taxiStateLabels[taxiState.status] ?? taxiState.status} — ${escapeHtml(taxiState.taxiCompany.name)}`);
+    lines.push(`${taxiStateLabels[taxiState.status] ?? taxiState.status}`);
   }
   if (order.status === 'WAITING_RESTAURANT') lines.push('⏳ Restoran buyurtmani tasdiqlashi kutilmoqda. To‘lov rekvizitlari tasdiqdan keyin yuboriladi. Hozir pul yubormang.');
   else if (order.status === 'CANCELLATION_REQUESTED') lines.push('⏳ Bekor qilish so‘rovi restoranga yuborilgan. Qaror kutilmoqda; buyurtma to‘xtatilgan.');
@@ -567,7 +567,7 @@ export function createClientBot(token: string, engine: PaymentEngineV3, telegram
     const taxi = await db.taxiCompany.findFirst({ where: { id: ctx.match[1]!, isActive: true } });
     if (!taxi) { await ctx.reply('Taksi xizmati topilmadi.'); return; }
     check.taxiCompanyId = taxi.id;
-    check.taxiCompanyName = taxi.name;
+    check.taxiCompanyName = PUBLIC_CARRIER_NAME;
     check.step = 'confirm';
     await confirmScreen(ctx);
   });

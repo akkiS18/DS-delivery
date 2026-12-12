@@ -34,10 +34,10 @@ export function PlatformLineRow({ chargedSom, waivedSom }: { chargedSom: number;
 }
 
 /**
- * The taxi fare is NOT part of the food total and is not known to the platform: the taxi service names it and the customer pays the driver.
+ * The delivery fare is NOT part of the food total and is not known to the platform: the taxi service (shown as "Kuryer") names it and the customer pays the driver.
  * Shown as its own highlighted box (owner 2026-10-31: "nobody reads" the small grey line), in the cart, at checkout and on the order.
  */
-export function TaxiFareBox({ walk = false, taxiName, selfDelivered = false }: { walk?: boolean; taxiName?: string | null; selfDelivered?: boolean }) {
+export function TaxiFareBox({ walk = false, selfDelivered = false }: { walk?: boolean; selfDelivered?: boolean }) {
   if (selfDelivered) {
     return (
       <div className="banner notice" role="note">
@@ -50,10 +50,10 @@ export function TaxiFareBox({ walk = false, taxiName, selfDelivered = false }: {
     <div className="banner warn notice" role="note">
       <Icon as={Truck} size={22} />
       <div>
-        <strong>{t('Taksi haqi alohida — taom narxiga kirmaydi.')}</strong>
+        <strong>{t('Kuryer haqi alohida — taom narxiga kirmaydi.')}</strong>
         <div>
-          {walk ? `${t('Restoran piyoda olib borishga rozi bo‘lsa, taksi haqi to‘lanmaydi. Rozi bo‘lmasa,')} ` : ''}
-          {t('Yetkazish narxini {who} belgilaydi va u alohida to‘lanadi — platforma bu summani oldindan hisoblamaydi.', { who: taxiName ? `«${taxiName}»` : t('taksi xizmati') })}
+          {walk ? `${t('Restoran piyoda olib borishga rozi bo‘lsa, kuryer haqi to‘lanmaydi. Rozi bo‘lmasa,')} ` : ''}
+          {t('Yetkazish narxini kuryer xizmati belgilaydi va u alohida to‘lanadi — platforma bu summani oldindan hisoblamaydi.')}
         </div>
       </div>
     </div>

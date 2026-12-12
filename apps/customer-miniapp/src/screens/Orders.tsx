@@ -36,7 +36,7 @@ export function Orders({ go }: { go: (r: Route) => void }) {
   const activeCard = (o: OrderSummary) => {
     const carrier = o.courier?.name
       ? t('Kuryer: {name}', { name: o.courier.name })
-      : o.stage.startsWith('TAXI_') && o.taxi?.companyName ? o.taxi.companyName : null;
+      : o.stage.startsWith('TAXI_') && o.taxi ? t('Kuryer') : null;
     const attn = needsAttention(o.stage, o.method);
     const steps = attn ? null : heroSteps(o.stage, o.deliveryMode === 'PICKUP');
     return (

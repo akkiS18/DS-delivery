@@ -1,22 +1,14 @@
 import type { TaxiOption } from './types';
 
-const KEY = 'ds.taxiChoice.v1';
-
-export const loadTaxiChoice = (): string | null => {
-  try { return window.localStorage.getItem(KEY); } catch { return null; }
-};
-export const saveTaxiChoice = (id: string): void => {
-  try { window.localStorage.setItem(KEY, id); } catch { /* storage may be unavailable */ }
-};
+/** The service the customer picked, while it is still offered. Nothing is ever pre-selected, not even a single service (owner 2026-12-12). */
+export const keepTaxi = (options: TaxiOption[], current: string | null): string | null =>
+  current !== null && options.some(o => o.id === current) ? current : null;
 
 /**
- * Which taxi service is selected on the checkout screen. The customer's own pick wins while it is still offered; with a single service there
- * is nothing to choose; otherwise the service used last time is pre-selected. With several services and no history nothing is selected,
- * so the customer decides (the delivery price is the taxi service's own).
+ * Has the customer said how the food gets to them? The order cannot be placed before that: a pre-selected courier was ordered by people
+ * standing 150 m from the restaurant. Walking and pickup are whole answers; otherwise the tile on offer (DS courier or a service) must be tapped.
+ * `carriers` = courier tiles are shown at all: a courier picked for a far address is no answer once the customer moves the pin next door.
  */
-export function pickTaxi(options: TaxiOption[], current: string | null, saved: string | null): string | null {
-  const has = (id: string | null): id is string => id !== null && options.some(o => o.id === id);
-  if (has(current)) return current;
-  if (options.length === 1) return options[0]!.id;
-  return has(saved) ? saved : null;
+export function deliveryChosen(x: { pickup: boolean; walk: boolean; carriers: boolean; courierOffered: boolean; courierPicked: boolean; taxiId: string | null }): boolean {
+  return x.pickup || x.walk || (x.carriers && (x.courierOffered ? x.courierPicked : x.taxiId !== null));
 }

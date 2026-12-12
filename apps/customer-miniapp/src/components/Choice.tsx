@@ -1,4 +1,4 @@
-import { ChevronDown, Car, type LucideIcon } from 'lucide-react';
+import { ChevronDown, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { haptic } from '../lib/telegram';
 import { Icon } from './ui';
@@ -20,17 +20,6 @@ export function Tile({ icon, title, sub, on, onPick }: { icon: LucideIcon; title
       <span className="tile-ico" aria-hidden><Icon as={icon} size={24} /></span>
       <span className="tile-title">{title}</span>
       {sub ? <span className="tile-sub">{sub}</span> : null}
-    </button>
-  );
-}
-
-/** A taxi service as a classic taxi card (yellow, checker strip). `number` is its short call number, shown for information only. */
-export function TaxiTile({ name, number, on, onPick }: { name: string; number?: string | null; on: boolean; onPick: () => void }) {
-  return (
-    <button type="button" role="radio" aria-checked={on} className={`tile taxi ${on ? 'on' : ''}`} onClick={() => { haptic.tap(); onPick(); }}>
-      <span className="tile-ico" aria-hidden><Icon as={Car} size={24} /></span>
-      <span className="tile-title">{name}</span>
-      {number ? <span className="taxi-number mono">{number}</span> : null}
     </button>
   );
 }

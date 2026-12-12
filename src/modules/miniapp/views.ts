@@ -10,6 +10,7 @@ import { headlineSize } from '../promotions/rules.js';
 import { openState } from '../restaurant-operations/hours.js';
 import { prepClock } from '../restaurant-orders/service.js';
 import { eligibleCompanyWhere } from '../taxi/assignment.js';
+import { PUBLIC_CARRIER_NAME, publicCarrierName } from '../taxi/public-name.js';
 import { taxiStage, type TaxiStage } from '../taxi/workflow.js';
 import { publicRatings, ratingWindow, rankingEnabled, rankingScores } from '../ratings/service.js';
 import { getLiveLocation, LIVE_STALE_MS } from '../courier/live-location.js';
@@ -124,9 +125,10 @@ export function menuPackaging(products: Array<{ id: string; name: string; priceS
   };
 }
 
-/** Taxi services the customer may pick at checkout: the ones that can be booked right now (active and reachable). Names only. */
+/** Taxi services the customer may pick at checkout: the ones that can be booked right now (active and reachable). Shown as "Kuryer", never by company name. */
 export async function listTaxiOptions() {
-  return db.taxiCompany.findMany({ where: eligibleCompanyWhere(), orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true, name: true } });
+  const rows = await db.taxiCompany.findMany({ where: eligibleCompanyWhere(), orderBy: [{ name: 'asc' }, { id: 'asc' }], select: { id: true } });
+  return rows.map((r, i) => ({ id: r.id, name: publicCarrierName(i, rows.length) }));
 }
 
 // ------------------------------------------------------------------------------------------------ the customer's own orders
@@ -180,11 +182,11 @@ export function customerStage(
 
 const orderInclude = {
   restaurant: { select: { id: true, name: true, defaultPrepMinutes: true, pickupPhone: true, pickupAddress: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } } } },
-  taxiCompany: { select: { name: true } },
+  taxiCompany: { select: { id: true } },
   items: { where: { supersededAt: null }, select: { productId: true, name: true, unitSom: true, quantity: true, subtotalSom: true } },
   // number: the approved payee number the customer is shown (payeeNumber() needs it; without it the screen says "not configured").
   payment: { include: { card: { select: { last4: true, isTest: true, number: true, holderName: true } } } },
-  taxiDispatches: { orderBy: { attemptNo: 'desc' as const }, take: 1, select: { status: true, deliveredAt: true, taxiCompany: { select: { name: true } } } },
+  taxiDispatches: { orderBy: { attemptNo: 'desc' as const }, take: 1, select: { status: true, deliveredAt: true } },
   courierDeliveries: {
     orderBy: { createdAt: 'desc' as const },
     take: 1,
@@ -319,7 +321,7 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
     },
     prep: customerPrep(o, now),
     readyAt: o.readyAt?.toISOString() ?? null,
-    taxi: taxi ? { stage: taxiSt, companyName: taxi.taxiCompany.name } : null,
+    taxi: taxi ? { stage: taxiSt, companyName: PUBLIC_CARRIER_NAME } : null,
     courier: (() => {
       if (!courierActive) return null;
       const c = courierAssigned ? courierActive.courier : null;
@@ -349,8 +351,8 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
         } : null,
       };
     })(),
-    // The taxi service the customer picked (or the one assigned automatically); shown on the order before any dispatch exists.
-    taxiCompanyName: o.taxiCompany?.name ?? null,
+    // Set once a taxi service is picked (or assigned automatically), before any dispatch exists. The customer sees "Kuryer", not the company.
+    taxiCompanyName: o.taxiCompany ? PUBLIC_CARRIER_NAME : null,
     deliveredAt: deliveredAt?.toISOString() ?? null, // the operator-confirmed (taxi), courier-reported, or restaurant-reported (self delivery) time; nothing earlier counts as delivered
     // Walking delivery: what the customer allowed at checkout and what the restaurant decided (TAXI until it presses "Tayyor").
     // PICKUP ("O‘zim olib ketaman") is both: the customer chose it and it is what happens.

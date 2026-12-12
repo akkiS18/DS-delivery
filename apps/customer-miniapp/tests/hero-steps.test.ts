@@ -21,8 +21,8 @@ describe('heroSteps: payment, cooking, delivery', () => {
     expect(view('SELF_DELIVERY')).toEqual(['done:To‘lov', 'done:Tayyor', 'current:Yetkazilmoqda']);
     const labels = timeline({ stage: 'SELF_DELIVERY', deliveryMode: 'SELF' }).map(s => s.label);
     expect(labels).toContain('Restoran olib bormoqda');
-    expect(labels.some(l => /taksi|operator/i.test(l))).toBe(false);
-    expect(timeline({ stage: 'TAXI_SENT' }).map(s => s.label)).toContain('Taksi yo‘lda');
+    expect(labels.some(l => /taksi|kuryer|operator/i.test(l))).toBe(false);
+    expect(timeline({ stage: 'TAXI_SENT' }).map(s => s.label)).toContain('Kuryer yo‘lda');
   });
 
   it('only the operator-confirmed DELIVERED completes the third step, and there is no fourth', () => {

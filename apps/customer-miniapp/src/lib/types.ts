@@ -102,10 +102,14 @@ export type CourierQuote =
   | { modeEnabled: true; available: true; priceSom: number; taxiBackup: boolean }
   | { modeEnabled: true; available: false; reason: 'NO_COURIER' | 'NO_POINT' | 'RESTAURANT_NO_POINT' | 'RESTAURANT_OUTSIDE' | 'RESTAURANT_AMBIGUOUS' | 'CUSTOMER_OUTSIDE' | 'CUSTOMER_AMBIGUOUS' | 'NO_PRICE'; taxiBackup: boolean };
 
+export interface Nearby { meters: number; walkMinutes: number }
+
 export type QuoteResponse =
   | { ok: true; lines: QuoteLine[]; totalSom: number; baseTotalSom?: number; pricing?: PublicPricing; paymentOptions?: PaymentOptions; estimatedPrepMinutes: number; walkingAvailable?: boolean;
     /** "O‘zim olib ketaman" may be chosen here, and where the customer collects the order. Missing (older server) = not offered. */
-    pickupAvailable?: boolean; pickupAddress?: string | null; courier?: CourierQuote }
+    pickupAvailable?: boolean; pickupAddress?: string | null; courier?: CourierQuote;
+    /** Set when the customer is a short walk from the restaurant, along the streets (the server decides how short). Missing (older server) = far. */
+    nearby?: Nearby | null }
   | { ok: false; issues: CheckoutIssue[]; lines: QuoteLine[]; totalSom: number; baseTotalSom?: number; pricing?: PublicPricing };
 
 export type CustomerStage =

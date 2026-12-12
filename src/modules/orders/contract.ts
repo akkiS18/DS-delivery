@@ -10,6 +10,7 @@ import { paymentOptions, type PaymentOptions } from '../payment/options.js';
 import { loadFeeConfig } from '../pricing/config.js';
 import { publicPricing, type PublicPricing } from '../pricing/fee.js';
 import { validateCheckout, type CheckoutIssue, type CheckoutLine, type PlaceOrderInput } from './service.js';
+import { nearbyOf, type Nearby } from './nearby.js';
 import { pickupAvailable, pickupOpen } from './pickup.js';
 
 /**
@@ -81,7 +82,9 @@ export type CourierQuote =
 export type QuoteResponse =
   | { ok: true; lines: CheckoutLine[]; totalSom: number; baseTotalSom: number; pricing: PublicPricing; paymentOptions: PaymentOptions; estimatedPrepMinutes: number; walkingAvailable: boolean;
     /** "O‘zim olib ketaman" may be chosen (the restaurant allows it and the administrator opened it), and where the customer collects the order. */
-    pickupAvailable: boolean; pickupAddress: string | null; courier?: CourierQuote }
+    pickupAvailable: boolean; pickupAddress: string | null; courier?: CourierQuote;
+    /** The customer is a short walk from the restaurant (along the streets): the app then offers only walking and pickup. null = far, or not known. */
+    nearby: Nearby | null }
   | { ok: false; issues: CheckoutIssue[]; lines: CheckoutLine[]; totalSom: number; baseTotalSom: number; pricing: PublicPricing };
 
 async function buildCourierQuote(
@@ -116,7 +119,7 @@ export async function quoteCheckout(input: z.infer<typeof quoteRequestSchema>, o
     paymentOptions: await paymentOptions({ restaurantId: input.restaurantId, totalSom: r.totalSom, cardTotalSom, isTest: opts.isTest ?? false }),
     estimatedPrepMinutes: r.restaurant.defaultPrepMinutes, walkingAvailable: r.restaurant.walkingDeliveryEnabled,
     pickupAvailable: pickupAvailable(r.restaurant, await pickupOpen(db)), pickupAddress: r.restaurant.pickupAddress?.trim() || null,
-    courier,
+    courier, nearby: await nearbyOf(r.restaurant, input),
   };
 }
 

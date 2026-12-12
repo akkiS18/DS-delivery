@@ -12,6 +12,7 @@ describe('DS Kuryer K4 Mini App checkout & tracking', () => {
       courierQuote: { modeEnabled: false },
       pickup: false,
       walk: false,
+      courierPicked: true,
       foodTotalSom: 40_000,
       hasTaxiOptions: true,
     });
@@ -32,6 +33,7 @@ describe('DS Kuryer K4 Mini App checkout & tracking', () => {
       courierQuote: { modeEnabled: true, available: true, priceSom: 8_000, taxiBackup: false },
       pickup: false,
       walk: false,
+      courierPicked: true,
       foodTotalSom: 40_000,
       hasTaxiOptions: false,
     });
@@ -44,6 +46,7 @@ describe('DS Kuryer K4 Mini App checkout & tracking', () => {
       courierQuote: { modeEnabled: true, available: true, priceSom: 8_000, taxiBackup: false },
       pickup: false,
       walk: true,
+      courierPicked: true,
       foodTotalSom: 40_000,
       hasTaxiOptions: false,
     });
@@ -54,6 +57,7 @@ describe('DS Kuryer K4 Mini App checkout & tracking', () => {
       courierQuote: { modeEnabled: true, available: true, priceSom: 8_000, taxiBackup: false },
       pickup: true,
       walk: false,
+      courierPicked: true,
       foodTotalSom: 40_000,
       hasTaxiOptions: false,
     });
@@ -61,11 +65,22 @@ describe('DS Kuryer K4 Mini App checkout & tracking', () => {
     expect(pickup.grandTotalSom).toBe(40_000);
   });
 
+  it('adds no courier fee until the customer taps the courier tile', () => {
+    const s = courierCheckoutState({
+      courierQuote: { modeEnabled: true, available: true, priceSom: 8_000, taxiBackup: false },
+      pickup: false, walk: false, courierPicked: false, foodTotalSom: 40_000, hasTaxiOptions: false,
+    });
+    expect(s.useCourier).toBe(false);
+    expect(s.hideTaxi).toBe(true);
+    expect(s.grandTotalSom).toBe(40_000);
+  });
+
   it('blocks delivery when NO_COURIER while leaving pickup and walking open', () => {
     const blocked = courierCheckoutState({
       courierQuote: { modeEnabled: true, available: false, reason: 'NO_COURIER', taxiBackup: false },
       pickup: false,
       walk: false,
+      courierPicked: true,
       foodTotalSom: 35_000,
       hasTaxiOptions: false,
     });
@@ -77,6 +92,7 @@ describe('DS Kuryer K4 Mini App checkout & tracking', () => {
       courierQuote: { modeEnabled: true, available: false, reason: 'NO_COURIER', taxiBackup: false },
       pickup: true,
       walk: false,
+      courierPicked: true,
       foodTotalSom: 35_000,
       hasTaxiOptions: false,
     });

@@ -167,12 +167,12 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
         )}
         {pickup && !isTerminal(o.stage) && o.stage !== 'CANCELLATION_REQUESTED' && (
           <div className="banner notice" role="status">
-            <strong>{o.stage === 'PICKUP_READY' ? t('Buyurtmangiz tayyor. Restorandan olib keting.') : t('Tayyor bo‘lganda xabar beramiz. Taksi chaqirilmaydi.')}</strong>
+            <strong>{o.stage === 'PICKUP_READY' ? t('Buyurtmangiz tayyor. Restorandan olib keting.') : t('Tayyor bo‘lganda xabar beramiz. Kuryer chaqirilmaydi.')}</strong>
             {o.pickupAddress && <div>{rich('Manzil: {address}', { address: <strong>{o.pickupAddress}</strong> })}</div>}
             {o.restaurantPhone && <div>{rich('Restoran telefoni: {phone}', { phone: <a href={`tel:${o.restaurantPhone}`}>{o.restaurantPhone}</a> })}</div>}
           </div>
         )}
-        {o.stage === 'SELF_DELIVERY' && <div className="banner notice">{t('Restoran buyurtmani o‘zi olib boradi. Taksi chaqirilmaydi, yetkazish uchun alohida haq to‘lamaysiz.')}</div>}
+        {o.stage === 'SELF_DELIVERY' && <div className="banner notice">{t('Restoran buyurtmani o‘zi olib boradi. Kuryer chaqirilmaydi, yetkazish uchun alohida haq to‘lamaysiz.')}</div>}
         {!isTerminal(o.stage) && (o.courier || (courierDelivery && ['COURIER_SEARCHING', 'COURIER_ASSIGNED', 'COURIER_ON_WAY'].includes(o.stage))) && (
           o.courier?.name
             ? <CourierLiveCard courier={o.courier} />
@@ -217,14 +217,14 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
       {awaiting && pay && cash && (
         <div className="card stack" aria-label={t('Naqd to‘lov')}>
           <h2 style={{ fontSize: 17 }}>{t('Naqd to‘lov')}</h2>
-          <div className="row between"><span>{pickup ? t('Kassada to‘lanadigan summa') : courierDelivery ? t('Kuryerga beriladigan summa') : t('Haydovchiga beriladigan summa')}</span><span className="bold mono" style={{ fontSize: 20 }}>{som(pay.cash?.dueSom ?? pay.amountSom)}</span></div>
+          <div className="row between"><span>{pickup ? t('Kassada to‘lanadigan summa') : courierDelivery ? t('Kuryerga beriladigan summa') : t('Kuryerga beriladigan summa')}</span><span className="bold mono" style={{ fontSize: 20 }}>{som(pay.cash?.dueSom ?? pay.amountSom)}</span></div>
           <div className="banner" role="status"><strong>{t('Restoran buyurtmani tasdiqlashini kutyapmiz.')}</strong><br />{pay.cash?.acceptBy ? t('Tasdiqlangach taom tayyorlanadi. Javob muddati: {time} gacha. Karta yoki o‘tkazma kerak emas.', { time: clock(pay.cash.acceptBy) }) : t('Tasdiqlangach taom tayyorlanadi. Karta yoki o‘tkazma kerak emas.')}</div>
         </div>
       )}
       {!awaiting && cash && pay?.cash && !isTerminal(o.stage) && (
         <div className="card stack" aria-label={t('Naqd to‘lov')}>
           <div className="row between"><span className="bold">{t('Naqd to‘lov')}</span><span className="bold mono">{som(pay.cash.dueSom)}</span></div>
-          <p className="sub small">{pickup ? t('Taom narxini olib ketayotganda restoran kassasiga to‘laysiz.') : courierDelivery ? t('Taom va yetkazish haqini buyurtmani olganda kuryerga naqd berasiz.') : t('Taom narxini yetkazib berilganda haydovchiga bering. Yetkazish haqi taksi tarifi bo‘yicha alohida.')}</p>
+          <p className="sub small">{pickup ? t('Taom narxini olib ketayotganda restoran kassasiga to‘laysiz.') : courierDelivery ? t('Taom va yetkazish haqini buyurtmani olganda kuryerga naqd berasiz.') : t('Taom narxini yetkazib berilganda kuryerga bering. Yetkazish haqi alohida to‘lanadi.')}</p>
         </div>
       )}
 
@@ -283,7 +283,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
         {o.platformLine ? (<>
           <div className="row between"><span className="bold">{t('Taomlar')}</span><span className="bold mono">{som(o.foodTotalSom - o.platformLine.chargedSom)}</span></div>
           <PlatformLineRow chargedSom={o.platformLine.chargedSom} waivedSom={o.platformLine.waivedSom} />
-          <div className="row between"><span className="bold">{pickup || o.delivery.note === 'DS_COURIER' ? t('Jami') : t('Jami (taksidan tashqari)')}</span><span className="bold mono">{som(o.foodTotalSom)}</span></div>
+          <div className="row between"><span className="bold">{pickup || o.delivery.note === 'DS_COURIER' ? t('Jami') : t('Jami (yetkazishdan tashqari)')}</span><span className="bold mono">{som(o.foodTotalSom)}</span></div>
         </>) : <div className="row between"><span className="bold">{t('Taomlar jami')}</span><span className="bold mono">{som(o.foodTotalSom)}</span></div>}
         {o.delivery.note === 'DS_COURIER' && o.delivery.feeSom !== null ? (
           <>
@@ -291,7 +291,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
             <div className="row between"><span className="bold">{t('Jami (yetkazish bilan)')}</span><span className="bold mono">{som(o.foodTotalSom + o.delivery.feeSom)}</span></div>
             {o.delivery.payAtDoor && <div className="banner notice">{t('Yetkazish haqini ({sum}) eshik oldida kuryerga naqd berasiz.', { sum: som(o.delivery.feeSom) })}</div>}
           </>
-        ) : (!pickup && <TaxiFareBox selfDelivered={o.deliveryMode === 'SELF'} walk={o.deliveryPreference === 'WALK_OK' && ['PAYMENT_PENDING', 'PAYMENT_CHECKING', 'PREPARING'].includes(o.stage)} taxiName={o.taxiCompanyName ?? null} />)}
+        ) : (!pickup && <TaxiFareBox selfDelivered={o.deliveryMode === 'SELF'} walk={o.deliveryPreference === 'WALK_OK' && ['PAYMENT_PENDING', 'PAYMENT_CHECKING', 'PREPARING'].includes(o.stage)} />)}
         {pickup
           ? <div className="sub small row" style={{ alignItems: 'flex-start' }}><Icon as={ShoppingBag} size={16} className="shrink" /><span className="grow">{t('O‘zim olib ketaman')}{o.pickupAddress ? ` • ${o.pickupAddress}` : ''}</span></div>
           : <div className="sub small row" style={{ alignItems: 'flex-start' }}><Icon as={MapPin} size={16} className="shrink" /><span className="grow">{o.address}</span></div>}
