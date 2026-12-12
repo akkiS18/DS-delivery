@@ -3,14 +3,13 @@ package com.dsdelivery.courier.core
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
+import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.MediaPlayer
+import android.media.AudioTrack
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import com.dsdelivery.courier.R
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,15 +17,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.PI
+import kotlin.math.sin
 
-/** Loud new-offer alarm on STREAM_ALARM (silent mode does not mute it). */
+/**
+ * Loud new-offer alarm on STREAM_ALARM using the two-note car-horn "pip-piiip" synthesizer from DS Admin
+ * (no audio file, never muted by ringer/media silent mode).
+ */
 class AlarmPlayer(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var loop: Job? = null
-    private var player: MediaPlayer? = null
+    private var track: AudioTrack? = null
     private var focus: AudioFocusRequest? = null
 
     @Volatile private var wanted = false
@@ -41,7 +44,7 @@ class AlarmPlayer(private val context: Context) {
 
     fun beepOnce() {
         raiseToMaxVolume()
-        scope.launch { playHorn() }
+        scope.launch { play(hornPcm()) }
     }
 
     private fun raiseToMaxVolume() {
@@ -68,10 +71,11 @@ class AlarmPlayer(private val context: Context) {
         loop?.cancel()
         loop = scope.launch {
             requestFocus()
+            val pcm = hornPcm()
             while (isActive && wanted) {
                 raiseToMaxVolume()
                 vibrate()
-                playHorn()
+                play(pcm)
                 delay(REPEAT_MS)
             }
         }
@@ -81,35 +85,41 @@ class AlarmPlayer(private val context: Context) {
     private fun stop() {
         loop?.cancel()
         loop = null
-        releasePlayer()
+        releaseTrack()
         abandonFocus()
         vibrator()?.cancel()
     }
 
-    private suspend fun playHorn() {
-        val done = CompletableDeferred<Unit>()
+    private suspend fun play(pcm: ShortArray) {
+        val t = buildTrack(pcm) ?: return
+        synchronized(this) { releaseTrack(); track = t }
+        runCatching { t.play() }
+        try {
+            delay(pcm.size * 1000L / SAMPLE_RATE)
+        } finally {
+            releaseTrack()
+        }
+    }
+
+    private fun buildTrack(pcm: ShortArray): AudioTrack? = runCatching {
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        val p = runCatching {
-            MediaPlayer.create(context, R.raw.new_order, attrs, AudioManager.AUDIO_SESSION_ID_GENERATE)
-        }.getOrNull() ?: return
-        p.setOnCompletionListener { done.complete(Unit) }
-        p.setOnErrorListener { _, _, _ -> done.complete(Unit); true }
-        synchronized(this) { releasePlayer(); player = p }
-        runCatching { p.start() }.onFailure { return }
-        try {
-            withTimeoutOrNull(MAX_RING_MS) { done.await() }
-        } finally {
-            releasePlayer()
-        }
-    }
+        val format = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(SAMPLE_RATE)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+            .build()
+        val t = AudioTrack(attrs, format, pcm.size * 2, AudioTrack.MODE_STATIC, AudioManager.AUDIO_SESSION_ID_GENERATE)
+        t.write(pcm, 0, pcm.size)
+        t
+    }.getOrNull()
 
     @Synchronized
-    private fun releasePlayer() {
-        player?.let { runCatching { it.stop() }; runCatching { it.release() } }
-        player = null
+    private fun releaseTrack() {
+        track?.let { runCatching { it.stop() }; runCatching { it.release() } }
+        track = null
     }
 
     private fun requestFocus() {
@@ -138,11 +148,34 @@ class AlarmPlayer(private val context: Context) {
     private fun vibrate() {
         val v = vibrator() ?: return
         if (!v.hasVibrator()) return
-        runCatching { v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 300, 120, 300, 120, 300), -1)) }
+        runCatching { v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 180, 90, 380), -1)) }
     }
 
     companion object {
-        const val REPEAT_MS = 1_200L
-        private const val MAX_RING_MS = 15_000L
+        private const val SAMPLE_RATE = 22_050
+        const val REPEAT_MS = 2_600L
+
+        private fun envelope(i: Int, n: Int): Double {
+            val attack = minOf(1.0, i / (SAMPLE_RATE * 0.004))
+            val release = minOf(1.0, (n - i) / (SAMPLE_RATE * 0.03))
+            return attack * release
+        }
+
+        private fun toShorts(all: FloatArray, gain: Float): ShortArray =
+            ShortArray(all.size) { (all[it].coerceIn(-1f, 1f) * gain * Short.MAX_VALUE).toInt().toShort() }
+
+        /** Two detuned tones (like a two-note car horn): two short blasts, loud and unmistakable. */
+        internal fun hornPcm(): ShortArray {
+            fun blast(ms: Int): FloatArray {
+                val n = SAMPLE_RATE * ms / 1000
+                return FloatArray(n) { i ->
+                    val t = i.toDouble() / SAMPLE_RATE
+                    val tone = sin(2 * PI * 420 * t) + sin(2 * PI * 520 * t) + 0.35 * sin(2 * PI * 840 * t)
+                    (tone / 2.35 * envelope(i, n)).toFloat()
+                }
+            }
+            val gap = FloatArray(SAMPLE_RATE * 90 / 1000)
+            return toShorts(blast(200) + gap + blast(450), 0.95f)
+        }
     }
 }
