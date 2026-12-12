@@ -214,6 +214,9 @@ test('customer: can withdraw a cash order before the restaurant accepts; after a
   const r = await row(b!.id);
   assert.deepEqual([r.status, r.payment!.status], ['CANCELLED', 'CANCELLED']);
   assert.equal(await db.refundRequest.count({ where: { orderId: b!.id } }), 0, 'cash has no refund');
+  assert.equal(view2.closeReason, null);
+  const closed = customerOrderView((await loadCustomerOrder(customerTg, b!.id))!);
+  assert.deepEqual([closed.stage, closed.closeReason], ['CANCELLED', 'RESTAURANT_CLOSED']);
 });
 
 test('"card busy": a QUEUED card order can switch to cash exactly once; an AWAITING card order cannot', async () => {

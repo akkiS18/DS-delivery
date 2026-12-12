@@ -289,13 +289,33 @@ test('Android rejection reaches the customer exactly once and Telegram sees the 
   const mark = calls.length;
   await notifyOnce();
   await notifyOnce();
-  assert.equal(texts(customerTg, mark).filter(t => t.includes(`#${o.code}`) && t.includes('qabul qila olmadi')).length, 1);
+  assert.equal(texts(customerTg, mark).filter(t => t.includes(`#${o.code}`) && t.includes('qabul qila olmadi. Sabab: mahsulot tugagan. Pul yubormang.')).length, 1);
   assert.equal(texts(staffA, mark).filter(t => t.includes(`#${o.code}`)).length, 0, 'no staff action buttons for a rejected order');
   const mark2 = calls.length;
   await press(staffA, `staff:acc20:${o.id}`);
   assert.equal((await row(o.id)).status, 'RESTAURANT_REJECTED');
   assert.ok(texts(staffA, mark2).some(t => t.includes('avval bajarilgan')));
   assert.equal(await db.payment.count({ where: { orderId: o.id } }), 0);
+});
+
+test('a cash order the restaurant cancelled after accepting: the customer is told once, with the reason; old, paid and customer-closed ones are not announced here', async () => {
+  const cancelled = async (over: { cancelReason?: string; minutesAgo?: number; method?: string } = {}) => {
+    const o = await place();
+    await db.order.update({ where: { id: o.id }, data: { status: 'CANCELLED', cancelledAt: new Date(Date.now() - (over.minutesAgo ?? 0) * 60_000), cancelReason: over.cancelReason ?? 'RESTAURANT_CLOSED' } });
+    await db.payment.create({ data: { orderId: o.id, restaurantId: ids.a!, amountTiyin: BigInt(o.totalSom) * 100n, method: over.method ?? 'CASH', status: 'CANCELLED' } });
+    return o;
+  };
+  const fresh = await cancelled();
+  const other = await cancelled({ cancelReason: 'RESTAURANT_OTHER' });
+  const silent = [await cancelled({ minutesAgo: 60 }), await cancelled({ method: 'CARD' }), await cancelled({ cancelReason: 'CUSTOMER_UNPAID' })];
+  const mark = calls.length;
+  await notifyOnce();
+  await notifyOnce();
+  const about = (code: string) => texts(customerTg, mark).filter(t => t.includes(`#${code}`));
+  assert.deepEqual(about(fresh.code), [`❌ #${fresh.code}: restoran buyurtmani bekor qildi. Sabab: restoran yopiq. Hech narsa to‘lamaysiz.`]);
+  assert.deepEqual(about(other.code), [`❌ #${other.code}: restoran buyurtmani bekor qildi. Hech narsa to‘lamaysiz.`]);
+  for (const o of silent) assert.deepEqual(about(o.code), []);
+  assert.equal(texts(staffA, mark).filter(t => t.includes(`#${fresh.code}`)).length, 0, 'the restaurant cancelled it itself');
 });
 
 test('RESTAURANT_TELEGRAM_ENABLED=false: no staff notices, no staff panel, old buttons change nothing; customers still served', async () => {

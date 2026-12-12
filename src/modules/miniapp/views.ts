@@ -14,6 +14,7 @@ import { taxiStage, type TaxiStage } from '../taxi/workflow.js';
 import { publicRatings, ratingWindow, rankingEnabled, rankingScores } from '../ratings/service.js';
 import { getLiveLocation, LIVE_STALE_MS } from '../courier/live-location.js';
 import { courierPhotoUrl } from '../courier/photos.js';
+import { customerCloseReason } from '../restaurant/close-reason.js';
 
 /** What the Mini App is allowed to see. Built from real backend rows only; nothing here is demo data. */
 
@@ -283,6 +284,8 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
   return {
     serverNow: now.toISOString(),
     id: o.id, code: o.code, status: o.status, stage,
+    /** Why the restaurant refused / cancelled it (a code the app translates); null = not closed by the restaurant. */
+    closeReason: customerCloseReason(o),
     createdAt: o.createdAt.toISOString(),
     restaurantName: o.restaurant.name,
     /** The restaurant's photo (round logo on the order screen); null = none. */

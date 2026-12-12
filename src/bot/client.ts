@@ -1,6 +1,7 @@
 import { Telegraf, Markup, session } from 'telegraf';
 import { randomUUID } from 'node:crypto';
 import { CheckoutError, placeOrder, orderDetails, validateCheckout } from '../modules/orders/service.js';
+import { closeReasonNote } from '../modules/restaurant/close-reason.js';
 import { paymentMode, payeeNumber } from '../modules/payment/requisites.js';
 import { chatCheckoutEnabled, launcherKeyboard, LAUNCH_TEXT, miniAppUrl, registerMiniAppLauncher } from './miniapp-launch.js';
 import type { PaymentEngineV3 } from '../modules/payment/engine.js';
@@ -438,9 +439,9 @@ async function showOrder(ctx: ClientContext, orderId: string): Promise<void> {
   }
   if (order.status === 'WAITING_RESTAURANT') lines.push('⏳ Restoran buyurtmani tasdiqlashi kutilmoqda. To‘lov rekvizitlari tasdiqdan keyin yuboriladi. Hozir pul yubormang.');
   else if (order.status === 'CANCELLATION_REQUESTED') lines.push('⏳ Bekor qilish so‘rovi restoranga yuborilgan. Qaror kutilmoqda; buyurtma to‘xtatilgan.');
-  else if (order.status === 'CANCELLED') lines.push('❌ Buyurtma bekor qilingan.' + (refundLine ? ` ${refundLine}` : ''));
+  else if (order.status === 'CANCELLED') lines.push(`❌ Buyurtma bekor qilingan.${closeReasonNote(order.closeReason)}` + (refundLine ? ` ${refundLine}` : ''));
   else if (order.status === 'CUSTOMER_CANCELLED') lines.push('❌ Buyurtma bekor qilingan. Pul yubormang.');
-  else if (order.status === 'RESTAURANT_REJECTED') lines.push('🚫 Restoran buyurtmani qabul qila olmadi. Pul yubormang.');
+  else if (order.status === 'RESTAURANT_REJECTED') lines.push(`🚫 Restoran buyurtmani qabul qila olmadi.${closeReasonNote(order.closeReason)} Pul yubormang.`);
   else if (order.status === 'RESTAURANT_EXPIRED') lines.push('⌛ Restoran vaqtida javob bermadi. Pul yubormang; yangi buyurtma berishingiz mumkin.');
   else if (!pay) lines.push('To‘lov yaratilmagan.');
   else if (pay.status === 'QUEUED') {

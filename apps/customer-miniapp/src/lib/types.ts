@@ -182,6 +182,9 @@ export interface CourierLiveInfo {
   } | null;
 }
 
+/** Why the restaurant refused or cancelled an order (src/modules/restaurant/close-reason.ts). */
+export type CloseReason = 'OUT_OF_STOCK' | 'PRICE_CHANGED' | 'RESTAURANT_CLOSED' | 'CANNOT_FULFIL' | 'OTHER';
+
 export interface OrderView {
   serverNow: string;
   id: string;
@@ -189,6 +192,8 @@ export interface OrderView {
   code: string;
   status: string;
   stage: CustomerStage;
+  /** null = not closed by the restaurant; absent on an older backend. */
+  closeReason?: CloseReason | null;
   createdAt: string;
   restaurantName: string;
   /** The restaurant's photo (relative URL) for the round logo; null/absent = none (an older backend omits it). */

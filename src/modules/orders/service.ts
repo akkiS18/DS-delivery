@@ -5,6 +5,7 @@ import type { PaymentEngineV3 } from '../payment/engine.js';
 import { eligibleCompanyWhere } from '../taxi/assignment.js';
 import { openState } from '../restaurant-operations/hours.js';
 import { acceptanceRequired, responseTimeoutMs } from '../restaurant/acceptance.js';
+import { customerCloseReason } from '../restaurant/close-reason.js';
 import { realPaymentsGateActive, realPaymentsOpen } from '../platform/settings.js';
 import { CASH_ACCEPTED, CASH_ACTIVE_LIMIT, CASH_PENDING, cashEnabled, loadCashMaxOrderSom } from '../payment/method.js';
 import { usableCardCount } from '../payment/pool.js';
@@ -254,6 +255,7 @@ export async function orderDetails(orderId: string) {
     phone: order.phoneSnapshot, customerTelegramUserId: order.customer.telegramUserId,
     restaurantName: order.restaurant.name, taxiCompanyName: order.taxiCompany?.name ?? null,
     items: order.items, payment: paymentView(order.payment),
+    closeReason: customerCloseReason(order),
   };
 }
 

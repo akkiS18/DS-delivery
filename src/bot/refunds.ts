@@ -7,6 +7,7 @@ import {
   type StepResult,
 } from '../modules/refunds/service.js';
 import { CUSTOMER_REASONS, REJECT_REASONS, RESTAURANT_REASONS, isPlatformHeld } from '../modules/refunds/workflow.js';
+import { closeReasonNote, customerCloseReason } from '../modules/restaurant/close-reason.js';
 import { RESTAURANT_TELEGRAM_DISABLED_MESSAGE, restaurantTelegramEnabled } from '../lib/features.js';
 
 const fmt = new Intl.NumberFormat('uz-UZ');
@@ -208,7 +209,7 @@ export async function deliverRefundNotices<C extends Context>(bot: Telegraf<C>):
     }
     if (['APPROVED', 'REJECTED'].includes(r.status) && !r.customerDecisionNotifiedAt) {
       await send(`cdec:${r.id}`, r.order.customer.telegramUserId, r.status === 'APPROVED'
-        ? `✅ ${head}: buyurtma bekor qilindi. Qaytariladigan summa: ${amount}. Pulni DS Delivery qaytaradi; qaytarilgach sizdan tasdiq so‘raladi. Muddat va’da qilinmagan.`
+        ? `✅ ${head}: ${r.requestedByType === 'RESTAURANT_STAFF' ? `restoran buyurtmani bekor qildi.${closeReasonNote(customerCloseReason({ status: 'CANCELLED', rejectReason: null, cancelReason: `RESTAURANT_${r.reasonCode}` }))}` : 'buyurtma bekor qilindi.'} Qaytariladigan summa: ${amount}. Pulni DS Delivery qaytaradi; qaytarilgach sizdan tasdiq so‘raladi. Muddat va’da qilinmagan.`
         : `🚫 ${head}: restoran bekor qilish so‘rovini rad etdi (${REASON_LABEL[r.rejectReason ?? ''] ?? r.rejectReason}). Buyurtma davom etadi. Savol bo‘lsa /support.`,
         undefined, () => db.refundRequest.updateMany({ where: { id: r.id, customerDecisionNotifiedAt: null }, data: { customerDecisionNotifiedAt: new Date() } }), true);
     }

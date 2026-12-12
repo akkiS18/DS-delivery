@@ -11,7 +11,7 @@ import { StatusHero } from '../components/StatusHero';
 import { api, ApiError } from '../lib/api';
 import { describeCheckoutError } from '../lib/checkoutErrors';
 import { clock, som } from '../lib/format';
-import { anchorOf, isTerminal, paymentRemainingSeconds, pollIntervalMs, shouldAnnouncePaid, windowMinutes, type Anchor } from '../lib/order';
+import { anchorOf, closeReasonText, isTerminal, paymentRemainingSeconds, pollIntervalMs, shouldAnnouncePaid, windowMinutes, type Anchor } from '../lib/order';
 import { troubleHint } from '../lib/support';
 import { confirmDialog, haptic } from '../lib/telegram';
 import type { Route } from '../lib/router';
@@ -88,6 +88,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
   const awaiting = o.stage === 'PAYMENT_PENDING';
   const payLeft = awaiting && anchor ? paymentRemainingSeconds(ins?.expiresAt, anchor, perfNow) : null;
   const trouble = troubleHint(o, payLeft);
+  const closedWhy = closeReasonText(o);
   const writeAbout = () => go({ name: 'supportNew', orderId: o.id });
 
   const mockPay = async () => {
@@ -185,6 +186,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
           <div className="banner notice">{t('Siz “uyim yaqin, piyoda olib borsa bo‘ladi” deb belgilagansiz. Yakuniy qarorni restoran qiladi: rozi bo‘lmasa, yetkazib berish chaqiriladi.')}</div>
         )}
         {o.stage === 'NEEDS_HELP' && <div className="banner warn">{t('Yetkazishni tashkil qilishda yordam kerak. Jamoamiz hal qilmoqda — buyurtmangiz bekor bo‘lmaydi.')}</div>}
+        {closedWhy && <div className="banner bad" role="status">{closedWhy}</div>}
         {o.stage === 'EXPIRED' && <div className="banner bad">{cash ? t('Restoran buyurtmani vaqtida tasdiqlamadi.') : t('To‘lov muddati tugadi.')} {t('Yangi buyurtma bering.')}</div>}
         {trouble && (
           <div className="banner warn stack" role="alert">

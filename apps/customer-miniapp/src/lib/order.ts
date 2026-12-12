@@ -1,5 +1,5 @@
 import { t, T } from '../i18n';
-import type { CustomerStage, OrderView } from './types';
+import type { CloseReason, CustomerStage, OrderView } from './types';
 
 /**
  * Server-clock countdown. The backend sends `serverNow` and `estimatedReadyAt`; the phone contributes only the elapsed time since the
@@ -71,6 +71,20 @@ export const pollIntervalMs = (s: CustomerStage): number | null =>
 
 export type StepState = 'done' | 'current' | 'todo' | 'bad';
 export interface Step { key: string; label: string; state: StepState; note?: string }
+
+const CLOSE_REASON: Record<CloseReason, string> = {
+  OUT_OF_STOCK: T('Restoran buyurtmani bekor qildi: mahsulot tugagan.'),
+  PRICE_CHANGED: T('Restoran buyurtmani bekor qildi: taom narxi o‘zgargan.'),
+  RESTAURANT_CLOSED: T('Restoran buyurtmani bekor qildi: hozir yopiq.'),
+  CANNOT_FULFIL: T('Restoran buyurtmani bekor qildi: hozir tayyorlab bera olmaydi.'),
+  OTHER: T('Restoran buyurtmani bekor qildi.'),
+};
+
+/** One sentence under "Bekor qilingan": the restaurant closed the order, and why. null = nothing to say (customer cancelled, older backend, unknown code). */
+export function closeReasonText(o: Pick<OrderView, 'stage' | 'closeReason'>): string | null {
+  const key = o.stage === 'CANCELLED' && o.closeReason ? (CLOSE_REASON[o.closeReason] as string | undefined) : undefined;
+  return key ? t(key) : null;
+}
 
 const ORDER: CustomerStage[] = [
   'PAYMENT_PENDING', 'PAYMENT_CHECKING', 'PREPARING', 'READY', 'SELF_DELIVERY', 'PICKUP_READY',

@@ -11,6 +11,7 @@ import { autoConfirmReservations, expireReservations } from '../modules/reservat
 import { deliverReservationNotices } from './reservation-notify.js';
 import { sweepDemoOrders } from '../modules/restaurant-orders/demo.js';
 import { sweepTaxiDemoRequests } from '../modules/taxi-app/demo.js';
+import { CASH_CANCEL_NOTICE_MS, closeReasonNote, customerCloseReason } from '../modules/restaurant/close-reason.js';
 
 /** At-least-once delivery: Telegram sends can repeat after a process crash.
  *  Buttons are guarded with DB compare-and-swap and therefore safe on retry.
@@ -35,7 +36,11 @@ export function startRestaurantOrderNotifier(bot: Telegraf<any>): () => void {
       const rows = await db.order.findMany({
         where: {
           createdViaBot: true, isDemo: false,
-          status: { in: ['WAITING_RESTAURANT', 'WAITING_CUSTOMER_CONSENT', 'CUSTOMER_CANCELLED', 'RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'PAYMENT_MATCHED_UNVERIFIED', 'PAYMENT_CONFIRMED', 'PREPARING', 'READY'] },
+          OR: [
+            { status: { in: ['WAITING_RESTAURANT', 'WAITING_CUSTOMER_CONSENT', 'CUSTOMER_CANCELLED', 'RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'PAYMENT_MATCHED_UNVERIFIED', 'PAYMENT_CONFIRMED', 'PREPARING', 'READY'] } },
+            // A cash order the restaurant cancelled after accepting (a paid one is told by the refund notice). Fresh ones only: old rows are never announced.
+            { status: 'CANCELLED', cancelReason: { startsWith: 'RESTAURANT_' }, cancelledAt: { gte: new Date(Date.now() - CASH_CANCEL_NOTICE_MS) }, payment: { is: { method: 'CASH' } } },
+          ],
         },
         orderBy: { updatedAt: 'desc' }, take: 200,
         include: {
@@ -49,7 +54,7 @@ export function startRestaurantOrderNotifier(bot: Telegraf<any>): () => void {
         const staffId = order.restaurant.staffTelegramUserId;
         // Skip old unchanged orders from before account linking; notify newly matched orders.
         const linkedBeforeOrder = Boolean(staffId && order.restaurant.staffLinkedAt && order.updatedAt >= order.restaurant.staffLinkedAt);
-        if (restaurantTelegramEnabled() && linkedBeforeOrder && order.staffLastNotifiedStatus !== order.status && !['RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'WAITING_CUSTOMER_CONSENT', 'CUSTOMER_CANCELLED'].includes(order.status)) {
+        if (restaurantTelegramEnabled() && linkedBeforeOrder && order.staffLastNotifiedStatus !== order.status && !['RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'WAITING_CUSTOMER_CONSENT', 'CUSTOMER_CANCELLED', 'CANCELLED'].includes(order.status)) {
           try {
             const presentation = await staffOrderPresentation(staffId!, order.id);
             if (presentation) {
@@ -63,16 +68,18 @@ export function startRestaurantOrderNotifier(bot: Telegraf<any>): () => void {
         }
         const customerChat = order.customer.telegramUserId;
         // No Telegram link (Android guest): there is nobody to message. Settle the marker so the row is not retried every cycle; the app shows the status.
-        if (!customerChat && order.customerLastNotifiedStatus !== order.status && ['WAITING_CUSTOMER_CONSENT', 'CUSTOMER_CANCELLED', 'RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'PAYMENT_CONFIRMED', 'PREPARING', 'READY'].includes(order.status)) {
+        if (!customerChat && order.customerLastNotifiedStatus !== order.status && ['WAITING_CUSTOMER_CONSENT', 'CUSTOMER_CANCELLED', 'CANCELLED', 'RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'PAYMENT_CONFIRMED', 'PREPARING', 'READY'].includes(order.status)) {
           await db.order.updateMany({ where: { id: order.id, status: order.status }, data: { customerLastNotifiedStatus: order.status } });
           continue;
         }
         // Owner decision 2026-10-31: "being cooked" is told only after the restaurant accepted the order (its one-tap "Qabul qildim"). Not settled, so it goes out then.
         if (order.status === 'PREPARING' && order.prepChosenMinutes === null) continue;
-        if (customerChat && ['CUSTOMER_CANCELLED', 'RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'PAYMENT_CONFIRMED', 'PREPARING', 'READY'].includes(order.status) && order.customerLastNotifiedStatus !== order.status) {
+        if (customerChat && ['CUSTOMER_CANCELLED', 'CANCELLED', 'RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'PAYMENT_CONFIRMED', 'PREPARING', 'READY'].includes(order.status) && order.customerLastNotifiedStatus !== order.status) {
+          const why = closeReasonNote(customerCloseReason(order));
           const messages: Record<string, string> = {
+            CANCELLED: `❌ #${order.code}: restoran buyurtmani bekor qildi.${why} Hech narsa to‘lamaysiz.`,
             CUSTOMER_CANCELLED: `❌ #${order.code}: buyurtma bekor qilindi. Pul yubormang.`,
-            RESTAURANT_REJECTED: `🚫 #${order.code}: restoran buyurtmani qabul qila olmadi. Pul yubormang.`,
+            RESTAURANT_REJECTED: `🚫 #${order.code}: restoran buyurtmani qabul qila olmadi.${why} Pul yubormang.`,
             RESTAURANT_EXPIRED: `⌛ #${order.code}: restoran vaqtida javob bermadi, buyurtma bekor bo‘ldi. Pul yubormang.`,
             // Cash: nothing was paid yet, the restaurant only accepted the order; the customer pays the driver.
             PAYMENT_CONFIRMED: order.payment?.method === 'CASH' ? `✅ #${order.code}: buyurtmangiz restoran tomonidan qabul qilindi. ${order.deliveryMode === 'PICKUP' ? 'Pulni restoranda kassaga naqd to‘laysiz.' : 'Pulni haydovchiga naqd to‘laysiz.'}`
