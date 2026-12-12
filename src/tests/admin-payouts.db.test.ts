@@ -141,7 +141,7 @@ test('the report: delivered pool orders minus commission minus sent refunds, per
   assert.equal(report.days[0]!.date, dateKey(NOW));
   const today = report.days[0]!.restaurants.find(r => r.restaurantId === ids.pool)!;
   assert.deepEqual({ ...today, restaurantId: undefined, name: undefined }, {
-    restaurantId: undefined, name: undefined, orders: 2, collectedSom: 70_000, commissionSom: 10_000, refundsSom: 10_000, payableSom: 50_000, withOpenTicket: 1, paid: null,
+    restaurantId: undefined, name: undefined, orders: 2, collectedSom: 70_000, commissionSom: 10_000, refundsSom: 10_000, payableSom: 50_000, withOpenTicket: 1, paid: null, phone: null, cardsLast4: [], payoutCard: null,
   });
   assert.ok(!report.days[0]!.restaurants.some(r => r.restaurantId === ids.own), 'a restaurant that holds its own money is not in the payout');
   const yesterday = report.days[1]!.restaurants.find(r => r.restaurantId === ids.pool)!;
@@ -266,6 +266,54 @@ test('marking refuses a day with nothing due, a future day and an unknown restau
   const future = dateKey(new Date(Date.now() + 3 * 86_400_000));
   assert.equal((await post(`/payouts/${future}/${ids.pool}/paid`, { expectedSom: 1_000 })).statusCode, 400);
   assert.equal((await post(`/payouts/2026-13-45/${ids.pool}/paid`, { expectedSom: 1_000 })).statusCode, 400);
+});
+
+test('the report and the day detail carry whom to call and the last digits of the restaurant\'s own approved cards, never a full number', async () => {
+  const phone = '+998901112233';
+  await db.restaurant.update({ where: { id: ids.pool }, data: { pickupPhone: phone } });
+  const mk = (data: object) => db.card.create({ data: { restaurantId: ids.pool, last4: last4(), holderName: 'TEST', ...data } });
+  const tail = last4();
+  const good = await mk({ last4: tail, number: `860000000000${tail}` });
+  const others = [await mk({ approvalStatus: 'PENDING', active: false }), await mk({ active: false })];
+  try {
+    const row = (await todayRow()) as unknown as { phone: string | null; cardsLast4: string[] };
+    assert.equal(row.phone, phone);
+    assert.deepEqual(row.cardsLast4, [good.last4], 'a card that waits for approval or is switched off is not where the money goes');
+    const detail = await api(`/payouts/${dateKey(NOW)}/${ids.pool}`);
+    assert.equal(detail.json().phone, phone);
+    assert.deepEqual(detail.json().cardsLast4, [good.last4]);
+    assert.ok(!detail.body.includes(good.number!) && !(await api('/payouts')).body.includes(good.number!));
+  } finally {
+    await db.card.deleteMany({ where: { id: { in: [good.id, ...others.map(c => c.id)] } } });
+  }
+});
+
+test('the transfer card: only an administrator sets it, it is checked, replaced and audited, and customers never pay to it', async () => {
+  const url = `/payout-cards/${ids.pool}`;
+  const first = '8600123456789019', second = '9860123456789012';
+  const luhn = (n: string) => { const b = n.slice(0, 15); for (let d = 0; d < 10; d++) { const c = b + d; let s = 0; [...c].reverse().forEach((x, i) => { let v = Number(x); if (i % 2) { v *= 2; if (v > 9) v -= 9; } s += v; }); if (s % 10 === 0) return c; } throw new Error(); };
+  const [a, b] = [luhn(first), luhn(second)];
+  assert.equal((await post(url, { number: a }, {})).statusCode, 401);
+  assert.equal((await post(url, { number: a, extra: 1 })).statusCode, 400);
+  const bad = await post(url, { number: a.slice(0, 15) + String((Number(a[15]) + 1) % 10) });
+  assert.deepEqual([bad.statusCode, bad.json().error], [400, 'CARD_NUMBER_INVALID']);
+  assert.equal((await post(`/payout-cards/nope-${tag}`, { number: a })).statusCode, 404);
+  assert.equal(await db.restaurantPayoutCard.count({ where: { restaurantId: ids.pool } }), 0);
+
+  const set = await post(url, { number: a.replace(/(\d{4})(?=\d)/g, '$1 ') });
+  assert.equal(set.statusCode, 200);
+  assert.equal(set.json().number, a, 'spaces are dropped');
+  const card = async () => (await todayRow() as unknown as { payoutCard: string | null }).payoutCard;
+  assert.equal(await card(), a);
+  assert.equal((await api(`/payouts/${dateKey(NOW)}/${ids.pool}`)).json().payoutCard, a);
+  // the same card again writes nothing; a new one replaces it, also when both phones save at once
+  assert.equal((await post(url, { number: a })).statusCode, 200);
+  const both = await Promise.all([post(url, { number: b }), post(url, { number: b })]);
+  assert.deepEqual(both.map(r => r.statusCode), [200, 200]);
+  assert.equal(await card(), b);
+  const audit = await db.adminAuditEvent.findMany({ where: { actorId: adminId, action: 'PAYOUT_CARD_SET', targetId: ids.pool }, orderBy: { createdAt: 'asc' } });
+  assert.deepEqual(audit.map(e => e.details), [{ previousLast4: null, last4: a.slice(-4) }, { previousLast4: a.slice(-4), last4: b.slice(-4) }], 'no full number in the audit table');
+  assert.equal(await db.card.count({ where: { number: { in: [a, b] } } }), 0, 'it is not a card the checkout can offer');
 });
 
 test('the weekly commission statement skips platform-collected orders, so nothing is billed twice; own-card and cash orders stay', async () => {

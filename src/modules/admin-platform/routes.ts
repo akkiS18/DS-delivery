@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
+import { restaurantContacts } from '../admin-money/contacts.js';
 import { commissionStatements, settleRestaurant } from '../commission/settlement.js';
 import { setCashEnabled, setCashMaxOrderSom } from '../payment/method.js';
 import { setRealPaymentsOpen } from '../platform/settings.js';
@@ -132,7 +133,9 @@ export async function adminPlatformRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/commission', async request => {
     await requireAdminSession(request);
-    return { statements: await commissionStatements() };
+    const statements = await commissionStatements();
+    const contacts = await restaurantContacts(statements.map(s => s.restaurantId));
+    return { statements: statements.map(s => ({ ...s, phone: contacts.get(s.restaurantId)?.phone ?? null })) };
   });
 
   // The administrator confirmed `expectedCount` / `expectedSom` on screen after seeing the money in the bank; if the set changed since,

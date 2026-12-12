@@ -17,7 +17,7 @@ export interface MoneySnapshot {
     id: string; cardLast4: string; amountSom: number; occurredAt: string; emailReceivedAt: string | null;
     reason: string | null; reasonText: string; source: string; restaurantName: string | null;
   }>;
-  stale: Array<{ orderCode: string | null; restaurantName: string; amountSom: number; matchedAt: string }>;
+  stale: Array<{ orderCode: string | null; restaurantName: string; restaurantPhone: string | null; amountSom: number; matchedAt: string }>;
   actions: Array<{ action: string; label: string }>;
 }
 
@@ -28,17 +28,17 @@ export async function moneySnapshot(): Promise<MoneySnapshot> {
       id: r.id, cardLast4: r.cardLast4, amountSom: som(r.amountTiyin), occurredAt: r.occurredAt.toISOString(), emailReceivedAt: r.emailReceivedAt?.toISOString() ?? null,
       reason: r.reason, reasonText: explainReason(r.reason), source: r.source, restaurantName: r.restaurantName,
     })),
-    stale: stale.map(s => ({ orderCode: s.orderCode, restaurantName: s.restaurantName, amountSom: som(s.amountTiyin), matchedAt: s.matchedAt.toISOString() })),
+    stale: stale.map(s => ({ orderCode: s.orderCode, restaurantName: s.restaurantName, restaurantPhone: s.restaurantPhone, amountSom: som(s.amountTiyin), matchedAt: s.matchedAt.toISOString() })),
     actions: REVIEW_ACTIONS.map(a => ({ action: a, label: REVIEW_ACTION_LABEL[a] })),
   };
 }
 
-export interface CardRow { id: string; last4: string; masked: string; status: CardStatus; restaurant: string; platform: boolean }
+export interface CardRow { id: string; last4: string; masked: string; status: CardStatus; restaurant: string; platform: boolean; restaurantPhone: string | null }
 
 /** Every real card, newest first. Numbers are masked here; the full number is only in {@link cardDetail} and only while a card waits for approval. */
 export async function cardList(): Promise<CardRow[]> {
   const rows = await cardsForAdmin(60);
-  return rows.map(r => ({ id: r.id, last4: r.last4, masked: maskCard(r.last4), status: r.status, restaurant: r.restaurant, platform: r.restaurant === 'PLATFORMA' }));
+  return rows.map(r => ({ id: r.id, last4: r.last4, masked: maskCard(r.last4), status: r.status, restaurant: r.restaurant, platform: r.restaurant === 'PLATFORMA', restaurantPhone: r.restaurantPhone }));
 }
 
 export interface CardDetail {

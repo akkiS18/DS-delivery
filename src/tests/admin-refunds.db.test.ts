@@ -83,6 +83,8 @@ test('open refunds are listed with amounts in som, readable reasons and whether 
   const sent = await refund('SENT');
   const confirmed = await refund('CONFIRMED');
   const list = (await api('GET', '/refunds')).json() as { open: Array<{ id: string; status: string; paidSom: number; reason: string; canConfirm: boolean; restaurantName: string }>; recent: Array<{ id: string }> };
+  const row = list.open.find(r => r.id === sent.id) as unknown as { customerName: string; customerPhone: string; restaurantPhone: string; sentAt: string | null };
+  assert.deepEqual([row.customerName, row.customerPhone, row.restaurantPhone], [`Mijoz ${tag}`, '+998909998877', '+998901112233'], 'the card in the list can call both');
   const a = list.open.find(r => r.id === requested.id);
   const b = list.open.find(r => r.id === sent.id);
   assert.ok(a && b, 'both open ones are listed');
@@ -102,6 +104,8 @@ test('detail shows the timeline and the phones needed to check independently; un
   assert.equal(d.status, 'DISPUTED');
   assert.equal(d.restaurantPhone, '+998901112233');
   assert.equal(d.customerPhone, '+998909998877');
+  assert.equal(d.customerOnTelegram, true);
+  assert.equal(d.openTicketId, null);
   assert.equal(d.events.length, 1);
   assert.equal(d.events[0].action, 'DISPUTED');
   assert.equal((await api('GET', '/refunds/nope')).statusCode, 404);

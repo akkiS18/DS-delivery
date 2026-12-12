@@ -55,6 +55,7 @@ model Restaurant {
   ratings             OrderRating[]
   image               RestaurantImage?
   logo                RestaurantLogo?
+  payoutCard          RestaurantPayoutCard?
   promotions          Promotion[]
   banners             Banner[]
   // Company dispatch pickup site
@@ -1149,6 +1150,16 @@ model RestaurantLogo {
   data         Bytes
   sha256       String
   version      Int        @default(1)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+}
+
+/// Owner request 2026-12-12: where an administrator transfers this restaurant's money by hand. NOT a card customers pay to (that is Card): it is
+/// shown only in DS Admin. A table of its own, so no query that loads a Restaurant can carry the number out.
+model RestaurantPayoutCard {
+  restaurantId String     @id
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  number       String
+  setBy        String
   updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
 }
 

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
+import { collectNews } from './news.js';
 import { ATTENTION_KEY_RE, ackAttention, computeAttention, isHHMM, resolveAttention, setQuietHours } from './service.js';
 
 const ackSchema = z.object({
@@ -28,7 +29,8 @@ export async function adminAttentionRoutes(app: FastifyInstance): Promise<void> 
 
   app.get('/attention', async request => {
     await requireAdminSession(request);
-    return computeAttention();
+    const [snapshot, news] = await Promise.all([computeAttention(), collectNews()]);
+    return { ...snapshot, news };
   });
 
   app.post('/attention/ack', async request => {

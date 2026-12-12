@@ -200,3 +200,30 @@ test('"Hal qilindi": hides the item for good and is audited; money items are ref
   }
   await db.adminAttentionAck.deleteMany({ where: { key: { in: [cashKey, offlineKey, `ORDER_UNSEEN:${ids.unseen}`] } } });
 });
+
+test('news: a healthy new order, a new ticket and a customer reply are sent once each; administrator texts and unpaid card orders are not', async () => {
+  const unpaid = await db.order.create({ data: { restaurantId: ids.restaurant, customerId: ids.customer, addressText: 'test', totalSom: 30_000, createdViaBot: true, status: 'PAYMENT_PENDING' } as never });
+  await db.payment.create({ data: { orderId: unpaid.id, restaurantId: ids.restaurant, amountTiyin: 3_000_000n, method: 'CARD', status: 'QUEUED', isTest: true } });
+  const ticket = await db.supportTicket.create({ data: { orderId: ids.cash, customerId: ids.customer, message: 'Buyurtmam   qayerda?' } });
+  const started = await db.supportTicket.create({ data: { orderId: ids.unseen, customerId: ids.customer, message: '' } });
+  const say = (ticketId: string, senderType: string, text: string) =>
+    db.supportTicketMessage.create({ data: { ticketId, senderType, senderTelegramId: `app:${ids.customer}`, clientKey: randomUUID(), text } });
+  const reply = await say(ticket.id, 'CUSTOMER', 'Hali ham kutyapman');
+  const mineToo = await say(ticket.id, 'ADMIN', 'Tekshiryapmiz');
+  try {
+    const body = (await api('GET', '/attention')).json();
+    const byKey = new Map<string, { title: string; detail: string }>(body.news.map((n: any) => [n.key, n]));
+    assert.match(byKey.get(`NEW_ORDER:${ids.cash}`)!.detail, /55 000 söm · naqd/);
+    assert.equal(byKey.get(`NEW_ORDER:${ids.cash}`)!.title, `Yangi buyurtma · Diqqat ${tag}`);
+    assert.equal(byKey.has(`NEW_ORDER:${unpaid.id}`), false, 'nobody has paid yet');
+    assert.equal(byKey.get(`TICKET_NEW:${ticket.id}`)!.detail, 'Buyurtmam qayerda?');
+    assert.equal(byKey.has(`TICKET_NEW:${started.id}`), false, 'the administrator started it');
+    assert.equal(byKey.get(`TICKET_MESSAGE:${reply.id}`)!.detail, 'Hali ham kutyapman');
+    assert.equal(byKey.has(`TICKET_MESSAGE:${mineToo.id}`), false);
+    assert.ok(Array.isArray(body.items) && body.counts, 'the attention list itself is unchanged');
+  } finally {
+    await db.supportTicket.deleteMany({ where: { id: { in: [ticket.id, started.id] } } });
+    await db.payment.deleteMany({ where: { orderId: unpaid.id } });
+    await db.order.deleteMany({ where: { id: unpaid.id } });
+  }
+});

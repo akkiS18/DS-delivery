@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:admin-map": "vite build --mode admin-map",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "test": "vitest run",
