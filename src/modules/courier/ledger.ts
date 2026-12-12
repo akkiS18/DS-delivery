@@ -3,6 +3,7 @@ import { db } from '../../lib/db.js';
 import { dateKey, dayStart } from '../admin-payouts/service.js';
 import { isSupportAdmin } from '../support/service.js';
 import { loadCourierSettings } from './settings.js';
+import { isProdRealMode } from './test-order.js';
 import {
   deliveryLedgerDeltas,
   planCashHandover,
@@ -87,6 +88,7 @@ export async function loadBalancesForCouriers(
         courierId: { in: ids },
         status: { in: ['DELIVERED', 'NO_SHOW'] },
         OR: [{ deliveredAt: { gte: today } }, { noShowAt: { gte: today } }],
+        ...(isProdRealMode() ? { order: { paymentIsTest: false } } : {}),
       },
       select: { courierId: true, deliveryFeeSom: true, dsShareSom: true },
     }),

@@ -18,6 +18,7 @@ import { applyDemoAction, demoAllowedActions } from './demo.js';
 import { CARD_MANUAL, CASH_PENDING, RESTAURANT_CHECK, isPaymentCleared } from '../payment/status.js';
 import { acceptCashOrder, rejectCashOrder } from '../restaurant/cash.js';
 import { confirmRestaurantCheckedPayment, rejectRestaurantCheckedOrder } from '../restaurant/manual-payment.js';
+import { isProdRealMode } from '../courier/test-order.js';
 
 /** Same buckets the Android tabs use. */
 export const FILTERS = {
@@ -333,7 +334,11 @@ export async function getOrderView(restaurantId: string, orderId: string): Promi
 }
 
 export async function listOrders(restaurantId: string, q: z.output<typeof listQuerySchema>) {
-  const base: Prisma.OrderWhereInput = { restaurantId, createdViaBot: true };
+  const base: Prisma.OrderWhereInput = {
+    restaurantId,
+    createdViaBot: true,
+    ...(isProdRealMode() ? { NOT: { paymentIsTest: true, isDemo: false, deliveryMode: 'COURIER' } } : {}),
+  };
   // AND, not a spread: the tab filter and the page cursor both use OR.
   const where: Prisma.OrderWhereInput = {
     AND: [base, filterWhere(q.filter), ...(q.cursor ? [beforeCursor('createdAt', q.cursor)] : [])],

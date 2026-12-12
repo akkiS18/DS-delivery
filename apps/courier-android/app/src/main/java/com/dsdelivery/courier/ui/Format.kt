@@ -61,3 +61,15 @@ fun toneColor(t: Tone): Color = when (t) {
     Tone.OK -> OkColor
     Tone.NEUTRAL -> NeutralColor
 }
+
+fun routeDistance(meters: Int, s: CourierStrings): String {
+    if (meters < 1000) {
+        val rounded = maxOf(50, ((meters + 25) / 50) * 50)
+        return s.distMetersShort(rounded)
+    }
+    val km = String.format(Locale.US, "%.1f", meters / 1000.0)
+    return s.distKmShort(km)
+}
+
+fun routeSummary(stats: RouteStats, s: CourierStrings): String =
+    "${s.etaMinShort(stats.etaMin)} • ${routeDistance(stats.distanceM, s)}"

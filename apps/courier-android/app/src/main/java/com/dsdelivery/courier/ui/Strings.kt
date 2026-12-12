@@ -161,6 +161,20 @@ data class CourierStrings(
     val k8Strikes: (count: Int) -> String,
     val k8OfflineWithOrder: String,
     val k8MockGps: String,
+    // Offline route map
+    val mapRecenter: String,
+    val mapFitRoute: String,
+    val mapSatellite: String,
+    val mapOtherApps: String,
+    val mapLoading: String,
+    val mapRetry: String,
+    val mapRoutingToPickup: String,
+    val mapRoutingToDropoff: String,
+    val sheetExpand: String,
+    val sheetCollapse: String,
+    val etaMinShort: (min: Int) -> String,
+    val distMetersShort: (m: Int) -> String,
+    val distKmShort: (km: String) -> String,
 )
 
 private val STR_UZ_OLD = CourierStrings(
@@ -295,6 +309,19 @@ private val STR_UZ_OLD = CourierStrings(
     k8Strikes = { n -> "Oxirgi 30 kunda $n ta ogohlantirish. 2 ta — 24 soat blok, 3 ta — admin ochguncha blok." },
     k8OfflineWithOrder = "Internet yo‘q. Yo‘lingiz telefonda yozilyapti, internet kelganda yuboriladi. 3 daqiqadan ortiq aloqasiz qolsangiz admin xabar oladi.",
     k8MockGps = "Soxta joylashuv (Fake GPS) ilovasi aniqlandi. Uni o‘chiring — aks holda hisob bloklanadi.",
+    mapRecenter = "Mening joyim",
+    mapFitRoute = "Marshrut",
+    mapSatellite = "Sun’iy yo‘ldosh",
+    mapOtherApps = "Boshqa xarita",
+    mapLoading = "Xarita yuklanmoqda…",
+    mapRetry = "Xaritani qayta yuklash",
+    mapRoutingToPickup = "Restoranga yo‘l",
+    mapRoutingToDropoff = "Mijozga yo‘l",
+    sheetExpand = "Batafsil ▴",
+    sheetCollapse = "Yig‘ish ▾",
+    etaMinShort = { min -> "~$min daq" },
+    distMetersShort = { m -> "$m m" },
+    distKmShort = { km -> "$km km" },
 )
 
 private val STR_UZ_NEW = CourierStrings(
@@ -429,6 +456,19 @@ private val STR_UZ_NEW = CourierStrings(
     k8Strikes = { n -> "Oxirgi 30 kunda $n ta ogohlantiriş. 2 ta — 24 soat blok, 3 ta — admin oçgunça blok." },
     k8OfflineWithOrder = "Internet yöq. Yölingiz telefonda yozilyapti, internet kelganda yuboriladi. 3 daqiqadan ortiq aloqasiz qolsangiz admin xabar oladi.",
     k8MockGps = "Soxta joylaşuv (Fake GPS) ilovasi aniqlandi. Uni öçiring — aks holda hisob bloklanadi.",
+    mapRecenter = "Mening joyim",
+    mapFitRoute = "Marşrut",
+    mapSatellite = "Sun’iy yöldoş",
+    mapOtherApps = "Boşqa xarita",
+    mapLoading = "Xarita yuklanmoqda…",
+    mapRetry = "Xaritani qayta yuklaş",
+    mapRoutingToPickup = "Restoranga yöl",
+    mapRoutingToDropoff = "Mijozga yöl",
+    sheetExpand = "Batafsil ▴",
+    sheetCollapse = "Yiğiş ▾",
+    etaMinShort = { min -> "~$min daq" },
+    distMetersShort = { m -> "$m m" },
+    distKmShort = { km -> "$km km" },
 )
 
 private val STR_UZ_CYR = CourierStrings(
@@ -563,6 +603,19 @@ private val STR_UZ_CYR = CourierStrings(
     k8Strikes = { n -> "Охирги 30 кунда $n та огоҳлантириш. 2 та — 24 соат блок, 3 та — админ очгунча блок." },
     k8OfflineWithOrder = "Интернет йўқ. Йўлингиз телефонда ёзиляпти, интернет келганда юборилади. 3 дақиқадан ортиқ алоқасиз қолсангиз админ хабар олади.",
     k8MockGps = "Сохта жойлашув (Fake GPS) иловаси аниқланди. Уни ўчиринг — акс ҳолда ҳисоб блокланади.",
+    mapRecenter = "Менинг жойим",
+    mapFitRoute = "Маршрут",
+    mapSatellite = "Сунъий йўлдош",
+    mapOtherApps = "Бошқа харита",
+    mapLoading = "Харита юкланмоқда…",
+    mapRetry = "Харитани қайта юклаш",
+    mapRoutingToPickup = "Ресторанга йўл",
+    mapRoutingToDropoff = "Мижозга йўл",
+    sheetExpand = "Батафсил ▴",
+    sheetCollapse = "Йиғиш ▾",
+    etaMinShort = { min -> "~$min дақ" },
+    distMetersShort = { m -> "$m м" },
+    distKmShort = { km -> "$km км" },
 )
 
 private val STR_RU = CourierStrings(
@@ -697,6 +750,19 @@ private val STR_RU = CourierStrings(
     k8Strikes = { n -> "Предупреждений за 30 дней: $n. 2 — блок на 24 часа, 3 — блок до решения администратора." },
     k8OfflineWithOrder = "Нет интернета. Маршрут записывается в телефоне и отправится, когда появится связь. Если связи нет больше 3 минут, администратор получит сигнал.",
     k8MockGps = "Обнаружено приложение подмены GPS (Fake GPS). Отключите его, иначе аккаунт будет заблокирован.",
+    mapRecenter = "Моё место",
+    mapFitRoute = "Маршрут",
+    mapSatellite = "Спутник",
+    mapOtherApps = "Другие карты",
+    mapLoading = "Загрузка карты…",
+    mapRetry = "Обновить карту",
+    mapRoutingToPickup = "Путь в ресторан",
+    mapRoutingToDropoff = "Путь к клиенту",
+    sheetExpand = "Подробнее ▴",
+    sheetCollapse = "Свернуть ▾",
+    etaMinShort = { min -> "~$min мин" },
+    distMetersShort = { m -> "$m м" },
+    distKmShort = { km -> "$km км" },
 )
 
 fun stringsFor(lang: AppLang): CourierStrings = when (lang) {

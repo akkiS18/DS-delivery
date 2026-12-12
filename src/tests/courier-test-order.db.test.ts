@@ -7,8 +7,12 @@ import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { hashToken } from '../modules/admin-auth/service.js';
 import { setAdminMessenger } from '../modules/admin-auth/messenger.js';
 import { createCourier, listAdminCourierDeliveries } from '../modules/courier/admin.js';
+import { runCourierDispatchCycle } from '../modules/courier/dispatch.js';
+import { loadBalancesForCouriers } from '../modules/courier/ledger.js';
 import { acceptCourierOffer, completeCourierDelivery, markCourierPickedUp, setCourierDuty } from '../modules/courier/runtime.js';
+import { loadCourierSettings, setCourierSettings } from '../modules/courier/settings.js';
 import { createCourierTestOrder } from '../modules/courier/test-order.js';
+import { listOrders } from '../modules/restaurant-orders/service.js';
 import { stagingAutoLoginEnabled } from '../modules/admin-auth/service.js';
 
 const ADMIN = String(randomInt(500000000001, 600000000000));
@@ -16,6 +20,7 @@ const savedAdmin = process.env.SUPPORT_ADMIN_1_TELEGRAM_ID;
 const savedAdminApp = process.env.ADMIN_APP_ENABLED;
 const savedNodeEnv = process.env.NODE_ENV;
 const savedPayMode = process.env.BOT_PAYMENT_MODE;
+const savedCourierApp = process.env.COURIER_APP_ENABLED;
 const savedAutoLogin = process.env.STAGING_ADMIN_AUTO_LOGIN;
 process.env.SUPPORT_ADMIN_1_TELEGRAM_ID = ADMIN;
 process.env.NODE_ENV = 'staging';
@@ -45,6 +50,7 @@ after(async () => {
   if (savedAdminApp === undefined) delete process.env.ADMIN_APP_ENABLED; else process.env.ADMIN_APP_ENABLED = savedAdminApp;
   if (savedNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = savedNodeEnv;
   if (savedPayMode === undefined) delete process.env.BOT_PAYMENT_MODE; else process.env.BOT_PAYMENT_MODE = savedPayMode;
+  if (savedCourierApp === undefined) delete process.env.COURIER_APP_ENABLED; else process.env.COURIER_APP_ENABLED = savedCourierApp;
   if (savedAutoLogin === undefined) delete process.env.STAGING_ADMIN_AUTO_LOGIN; else process.env.STAGING_ADMIN_AUTO_LOGIN = savedAutoLogin;
 
   await db.adminSession.deleteMany({ where: { telegramUserId: ADMIN } });
@@ -196,5 +202,107 @@ test('staging courier test-order generator blocks production/REAL and runs end-t
     assert.equal(meRes.statusCode, 200);
   } finally {
     await app.close();
+  }
+});
+
+test('production/REAL with COURIER_APP_ENABLED=true allows admin test order even when modeEnabled=false, isolated from money/taxi/kitchen', async () => {
+  const prevSettings = await loadCourierSettings();
+  const prevNodeEnv = process.env.NODE_ENV;
+  const prevPayMode = process.env.BOT_PAYMENT_MODE;
+  const prevCourierApp = process.env.COURIER_APP_ENABLED;
+
+  const r = await db.restaurant.create({
+    data: {
+      slug: `prod-test-rest-${nonce}`,
+      name: `Prod Test Oshxona ${nonce}`,
+      isActive: true,
+      pickupLat: 40.0304,
+      pickupLng: 65.6672,
+    },
+  });
+  restaurantIds.push(r.id);
+
+  const c = await createCourier({ adminId: ADMIN, name: `Prod Sinov Kuryer ${nonce}`, phone: phone(), transport: 'MOTO' });
+  courierIds.push(c.id);
+  const now = new Date();
+  await setCourierDuty({ courierId: c.id, online: true, lat: 40.0305, lng: 65.6673, now });
+
+  process.env.ADMIN_APP_ENABLED = 'true';
+  process.env.NODE_ENV = 'production';
+  process.env.BOT_PAYMENT_MODE = 'REAL';
+  process.env.COURIER_APP_ENABLED = 'true';
+
+  const app = buildApp(new PaymentEngineV3(db, defaultOptions, () => {}));
+  await app.ready();
+
+  try {
+    await setCourierSettings({ adminId: ADMIN, patch: { modeEnabled: false, taxiBackup: true } });
+
+    const couriersRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/admin/couriers',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(couriersRes.statusCode, 200);
+    assert.equal(couriersRes.json().testOrdersEnabled, true);
+
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/admin/courier-test-orders',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { paymentMethod: 'CARD', restaurantId: r.id, totalSom: 60_000, deliveryFeeSom: 10_000 },
+    });
+    assert.equal(createRes.statusCode, 201, createRes.body);
+    const body = createRes.json();
+    orderIds.push(body.orderId);
+    assert.equal(body.deliveryStatus, 'OFFERED');
+
+    const ord = await db.order.findUniqueOrThrow({ where: { id: body.orderId }, select: { customerId: true } });
+    customerIds.push(ord.customerId);
+
+    // Restaurant kitchen list must NOT show admin test orders on production
+    const kitchen = await listOrders(r.id, { filter: 'all', limit: 20 });
+    assert.equal(kitchen.orders.some(o => o.id === body.orderId), false);
+
+    // Complete delivery -> 0 ledger entries, 0 commission entries, 0 earnedTodaySom
+    const offer = await db.courierOffer.findFirstOrThrow({
+      where: { deliveryId: body.deliveryId, courierId: c.id, status: 'PENDING' },
+    });
+    await acceptCourierOffer({ courierId: c.id, offerId: offer.id, now });
+    await markCourierPickedUp({ courierId: c.id, deliveryId: body.deliveryId, lat: 40.0304, lng: 65.6672, now });
+    const done = await completeCourierDelivery({ courierId: c.id, deliveryId: body.deliveryId, lat: 40.0332, lng: 65.67, now });
+    assert.equal(done.changed, true);
+
+    assert.equal(await db.courierLedgerEntry.count({ where: { deliveryId: body.deliveryId } }), 0);
+    assert.equal(await db.commissionEntry.count({ where: { orderId: body.orderId } }), 0);
+
+    const bals = await loadBalancesForCouriers(db, [{ id: c.id, cashLimitSom: 300_000 }], now);
+    const bal = bals.get(c.id)!;
+    assert.equal(bal.earnedTodaySom, 0);
+    assert.equal(bal.netPayoutDueSom, 0);
+
+    // Unaccepted test order with no online courier and taxiBackup=true must NOT fall back to taxi
+    await setCourierDuty({ courierId: c.id, online: false, now });
+    const unaccepted = await createCourierTestOrder({
+      adminId: ADMIN,
+      paymentMethod: 'CARD',
+      restaurantId: r.id,
+      totalSom: 40_000,
+      deliveryFeeSom: 10_000,
+      now,
+    });
+    orderIds.push(unaccepted.orderId);
+    await runCourierDispatchCycle(now, { onlyOrderId: unaccepted.orderId });
+    const d2 = await db.courierDelivery.findUniqueOrThrow({ where: { id: unaccepted.deliveryId } });
+    assert.notEqual(d2.status, 'FALLBACK_TAXI');
+  } finally {
+    await app.close();
+    await setCourierSettings({
+      adminId: ADMIN,
+      patch: { modeEnabled: prevSettings.modeEnabled, taxiBackup: prevSettings.taxiBackup },
+    }).catch(() => undefined);
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = prevNodeEnv;
+    if (prevPayMode === undefined) delete process.env.BOT_PAYMENT_MODE; else process.env.BOT_PAYMENT_MODE = prevPayMode;
+    if (prevCourierApp === undefined) delete process.env.COURIER_APP_ENABLED; else process.env.COURIER_APP_ENABLED = prevCourierApp;
   }
 });

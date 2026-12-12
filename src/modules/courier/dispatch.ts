@@ -289,6 +289,7 @@ export async function runCourierDispatchCycle(
               restaurantId: true,
               taxiCompanyId: true,
               createdViaBot: true,
+              paymentIsTest: true,
               payment: { select: { method: true, status: true } },
               restaurant: { select: { name: true, pickupLat: true, pickupLng: true } },
             },
@@ -404,7 +405,7 @@ export async function runCourierDispatchCycle(
       }
 
       // No eligible untried courier left in this round.
-      if (settings.taxiBackup) {
+      if (settings.taxiBackup && !ord.paymentIsTest) {
         const dsPaysTaxi = ord.payment?.method !== 'CASH';
         await tx.courierDelivery.update({ where: { id: delivery.id }, data: { status: 'FALLBACK_TAXI', courierId: null } });
         if (dsPaysTaxi) {

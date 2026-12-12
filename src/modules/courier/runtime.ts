@@ -13,6 +13,7 @@ import { isValidPoint, type LatLng } from './geo.js';
 import { loadCourierBalanceFromLedger, recordDeliveryLedgerTx } from './ledger.js';
 import { clearLiveLocation, recordLiveLocation } from './live-location.js';
 import { loadCourierSettings } from './settings.js';
+import { isProdRealMode } from './test-order.js';
 import { noteMockLocation } from './track.js';
 import { isBlocked, STRIKE_WINDOW_MS } from './watchdog-rules.js';
 import {
@@ -587,17 +588,19 @@ export async function completeCourierDelivery(input: {
       },
     });
     const commission = await accrueCommissionTx(tx, order.id, { id: 'courier-delivery-confirmation', type: 'SYSTEM' });
-    await recordDeliveryLedgerTx(tx, {
-      courierId: input.courierId,
-      deliveryId: delivery.id,
-      orderId: order.id,
-      status: 'DELIVERED',
-      deliveryFeeSom: delivery.deliveryFeeSom,
-      dsShareSom: delivery.dsShareSom,
-      foodCashSom: delivery.foodCashSom,
-      feeCashSom: delivery.feeCashSom,
-      actorId: input.courierId,
-    });
+    if (!(order.paymentIsTest && isProdRealMode())) {
+      await recordDeliveryLedgerTx(tx, {
+        courierId: input.courierId,
+        deliveryId: delivery.id,
+        orderId: order.id,
+        status: 'DELIVERED',
+        deliveryFeeSom: delivery.deliveryFeeSom,
+        dsShareSom: delivery.dsShareSom,
+        foodCashSom: delivery.foodCashSom,
+        feeCashSom: delivery.feeCashSom,
+        actorId: input.courierId,
+      });
+    }
     return {
       changed: true as const,
       orderCode: order.code,
@@ -688,29 +691,33 @@ export async function reportCourierNoShow(input: { courierId: string; deliveryId
         details: { deliveryId: delivery.id, distanceM: check.distanceM, noShowAt: now.toISOString() },
       },
     });
-    const strike = await recordStrikeTx(tx, {
-      customerId: order.customerId,
-      orderId: order.id,
-      source: 'COURIER',
-      reportedBy: input.courierId,
-      note: 'Mijoz kuryer buyurtmasini olmadi (10 daqiqa kutildi)',
-    });
-    await recordDeliveryLedgerTx(tx, {
-      courierId: input.courierId,
-      deliveryId: delivery.id,
-      orderId: order.id,
-      status: 'NO_SHOW',
-      deliveryFeeSom: delivery.deliveryFeeSom,
-      dsShareSom: delivery.dsShareSom,
-      foodCashSom: 0,
-      feeCashSom: 0,
-      actorId: input.courierId,
-    });
+    const strike = order.paymentIsTest
+      ? null
+      : await recordStrikeTx(tx, {
+          customerId: order.customerId,
+          orderId: order.id,
+          source: 'COURIER',
+          reportedBy: input.courierId,
+          note: 'Mijoz kuryer buyurtmasini olmadi (10 daqiqa kutildi)',
+        });
+    if (!(order.paymentIsTest && isProdRealMode())) {
+      await recordDeliveryLedgerTx(tx, {
+        courierId: input.courierId,
+        deliveryId: delivery.id,
+        orderId: order.id,
+        status: 'NO_SHOW',
+        deliveryFeeSom: delivery.deliveryFeeSom,
+        dsShareSom: delivery.dsShareSom,
+        foodCashSom: 0,
+        feeCashSom: 0,
+        actorId: input.courierId,
+      });
+    }
     return {
       changed: true as const,
       orderCode: order.code,
       distanceM: check.distanceM,
-      strikes: 'standing' in strike ? strike.standing.strikes : null,
+      strikes: strike && 'standing' in strike ? strike.standing.strikes : null,
       courierName: delivery.courier?.name ?? '',
       cashOrder: delivery.foodCashSom > 0 || order.payment?.method === 'CASH',
     };

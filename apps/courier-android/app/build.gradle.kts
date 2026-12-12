@@ -43,7 +43,8 @@ android {
             val releaseBaseUrl = (project.findProperty("dsApiBaseUrl") as String?) ?: "https://ds-delivery.invalid/"
             require(releaseBaseUrl.startsWith("https://")) { "dsApiBaseUrl must be an https:// URL for release builds" }
             buildConfigField("String", "API_BASE_URL", "\"$releaseBaseUrl\"")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
@@ -77,6 +78,18 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(file("../../customer-miniapp/public"))
+            // Bundled courier route map page (npm run build:courier-map).
+            assets.srcDir(file("build/ds-map-web"))
+        }
+    }
+
+    androidResources {
+        noCompress += "pmtiles"
     }
 
     testOptions {

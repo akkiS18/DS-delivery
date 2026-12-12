@@ -17,8 +17,13 @@ const TOTAL_MAX_SOM = 5_000_000;
 const FEE_MIN_SOM = 1_000;
 const FEE_MAX_SOM = 200_000;
 
+export function isProdRealMode(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.NODE_ENV === 'production' || (env.BOT_PAYMENT_MODE?.trim() || 'MOCK') === 'REAL';
+}
+
 export function courierTestOrdersEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.NODE_ENV !== 'production' && (env.BOT_PAYMENT_MODE?.trim() || 'MOCK') === 'MOCK';
+  if (!isProdRealMode(env)) return true;
+  return env.COURIER_APP_ENABLED === 'true';
 }
 
 export interface CreateCourierTestOrderInput {
@@ -48,9 +53,9 @@ export interface CreateCourierTestOrderResult {
 }
 
 /**
- * Staging-only helper: creates a READY test COURIER order (no customer checkout or restaurant app needed)
- * so the owner can test DS Kuryer flows with only DS Admin + DS Kuryer apps.
- * Refuses to run when NODE_ENV=production or BOT_PAYMENT_MODE!=MOCK.
+ * Admin helper: creates a READY test COURIER order (no customer checkout or restaurant app needed)
+ * so the owner can test DS Kuryer flows with only DS Admin + DS Kuryer apps (even while customer courier mode is OFF).
+ * On production/REAL it requires COURIER_APP_ENABLED=true and stays strictly isolated from real money, taxi, and kitchens.
  */
 export async function createCourierTestOrder(
   input: CreateCourierTestOrderInput,

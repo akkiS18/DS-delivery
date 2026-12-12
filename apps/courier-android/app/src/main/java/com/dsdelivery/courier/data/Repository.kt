@@ -18,6 +18,7 @@ interface CourierApi {
     @POST("api/v1/courier/auth/login") suspend fun login(@Body body: LoginRequest): Response<LoginResponse>
     @POST("api/v1/courier/auth/logout") suspend fun logout(): Response<Unit>
     @GET("api/v1/courier/state") suspend fun state(): Response<CourierStateResponse>
+    @GET("api/v1/courier/landmarks") suspend fun landmarks(): Response<LandmarksResponse>
     @POST("api/v1/courier/duty") suspend fun duty(@Body body: DutyRequest): Response<DutyResponse>
     @POST("api/v1/courier/location") suspend fun location(@Body body: LocationRequest): Response<DutyResponse>
     @POST("api/v1/courier/track") suspend fun track(@Body body: TrackRequest): Response<TrackResponse>
@@ -98,6 +99,7 @@ class Repository(private val session: SessionStore) {
 
     suspend fun logout(): ApiResult<Unit> = call { api.logout() }
     suspend fun state(): ApiResult<CourierStateResponse> = call { api.state() }
+    suspend fun landmarks(): ApiResult<LandmarksResponse> = call { api.landmarks() }
     suspend fun duty(online: Boolean, lat: Double? = null, lng: Double? = null): ApiResult<DutyResponse> = call { api.duty(DutyRequest(online, lat, lng)) }
     suspend fun location(lat: Double, lng: Double, heading: Float? = null, mock: Boolean = false): ApiResult<DutyResponse> =
         call { api.location(LocationRequest(lat, lng, heading, mock.orNull())) }

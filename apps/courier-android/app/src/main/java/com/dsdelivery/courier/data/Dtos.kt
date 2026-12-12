@@ -180,6 +180,18 @@ data class TrackResponse(
     @SerializedName("mock") val mock: Boolean,
 )
 
+data class LandmarkDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("name") val name: String,
+    @SerializedName("kind") val kind: String,
+    @SerializedName("lat") val lat: Double,
+    @SerializedName("lng") val lng: Double,
+)
+
+data class LandmarksResponse(
+    @SerializedName("landmarks") val landmarks: List<LandmarkDto>,
+)
+
 data class ApiErrorBody(
     @SerializedName("error") val error: String?,
     @SerializedName("message") val message: String?,

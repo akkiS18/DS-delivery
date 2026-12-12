@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="uz">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>DS Kuryer xaritasi</title>
+  </head>
+  <body>
+    <!-- DS Kuryer: offline route map rendered inside Courier Android WebView; ?demo=1 runs in a browser. -->
+    <div id="map" aria-label="Kuryer marshrut xaritasi"></div>
+    <div id="place-labels" class="place-labels" aria-hidden="true"></div>
+    <div id="demo-bar" class="demo-bar" hidden>
+      <button type="button" data-demo="idle">Bo‘sh</button>
+      <button type="button" data-demo="offer">Taklif</button>
+      <button type="button" data-demo="assigned">Restoranga</button>
+      <button type="button" data-demo="batch">2 ta buyurtma</button>
+      <button type="button" id="demo-sat" aria-pressed="false">Sputnik</button>
+    </div>
+    <script type="module" src="/src/courier-route/main.ts"></script>
+  </body>
+</html>

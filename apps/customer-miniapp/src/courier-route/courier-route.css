@@ -1,0 +1,298 @@
+:root {
+  --emerald: #087F5B;
+  --emerald-dark: #064E3B;
+  --obsidian: #0F172A;
+  --urgent: #DC2626;
+  --amber: #D97706;
+  --surface: #EDF1F5;
+  --ink: #1E293B;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--surface);
+  color: var(--ink);
+  font: 14px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  overflow: hidden;
+}
+
+#map {
+  position: absolute;
+  inset: 0;
+}
+
+/* Cartographic haloed place labels (zero boxy sticker borders) */
+.place-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.pl-label {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 168px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.pl-txt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow:
+    -1.5px -1.5px 0 #ffffff,
+     1.5px -1.5px 0 #ffffff,
+    -1.5px  1.5px 0 #ffffff,
+     1.5px  1.5px 0 #ffffff,
+     0     -2px   0 #ffffff,
+     0      2px   0 #ffffff,
+    -2px    0     0 #ffffff,
+     2px    0     0 #ffffff;
+}
+
+.pl-label.town .pl-txt {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #334155;
+}
+
+.pl-label.ds .pl-txt {
+  font-size: 11px;
+  font-weight: 700;
+  color: #1E293B;
+}
+
+.pl-label.poi .pl-txt {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.pl-label.street .pl-txt {
+  font-size: 10px;
+  font-weight: 600;
+  color: #64748B;
+}
+
+.pl-badge {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.25);
+}
+
+.pl-dot {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.8px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.22);
+}
+
+html[data-sat="1"] .pl-label.town .pl-txt,
+html[data-sat="1"] .pl-label.ds .pl-txt,
+html[data-sat="1"] .pl-label.poi .pl-txt,
+html[data-sat="1"] .pl-label.street .pl-txt {
+  color: #F8FAFC;
+  text-shadow:
+    -1.5px -1.5px 0 #0F172A,
+     1.5px -1.5px 0 #0F172A,
+    -1.5px  1.5px 0 #0F172A,
+     1.5px  1.5px 0 #0F172A,
+     0     -2px   0 #0F172A,
+     0      2px   0 #0F172A,
+    -2px    0     0 #0F172A,
+     2px    0     0 #0F172A;
+}
+
+html[data-sat="1"] .pl-label.street .pl-txt {
+  color: #E2E8F0;
+}
+
+/* Courier Navigation Chevron Puck (Uber / Yandex style) */
+.cr-puck {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.cr-puck-cone {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 72px;
+  height: 72px;
+  margin-left: -36px;
+  margin-top: -36px;
+  pointer-events: none;
+}
+
+.cr-puck-pulse {
+  position: absolute;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: rgba(8, 127, 91, 0.26);
+  animation: crPulse 2.3s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.cr-puck-disc {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.2px solid #087F5B;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cr-puck-arrow {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@keyframes crPulse {
+  0% {
+    transform: scale(0.8);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+/* High-contrast teardrop pins */
+.cr-pin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.cr-pin-tag {
+  margin-bottom: 3px;
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  box-shadow: 0 2px 7px rgba(15, 23, 42, 0.24);
+}
+
+.cr-pin.restaurant .cr-pin-tag {
+  background: rgba(15, 23, 42, 0.94);
+  color: #ffffff;
+}
+
+.cr-pin.customer .cr-pin-tag {
+  background: #ffffff;
+  color: #0F172A;
+  border: 1px solid #E2E8F0;
+}
+
+.cr-pin.customer-secondary .cr-pin-tag {
+  background: rgba(255, 255, 255, 0.94);
+  color: #334155;
+  border: 1px solid #CBD5E1;
+}
+
+.cr-pin-drop {
+  filter: drop-shadow(0 3px 5px rgba(15, 23, 42, 0.3));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cr-pin-ground {
+  width: 9px;
+  height: 4px;
+  border-radius: 50%;
+  margin-top: -2px;
+  background: rgba(15, 23, 42, 0.28);
+}
+
+/* Mid-route floating ETA callout bubble */
+.cr-eta-bubble {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #0F172A;
+  color: #ffffff;
+  border: 1.8px solid #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.3);
+  pointer-events: none;
+}
+
+/* Browser ?demo=1 bar */
+.demo-bar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.demo-bar[hidden] {
+  display: none;
+}
+
+.demo-bar button {
+  padding: 7px 11px;
+  border-radius: 10px;
+  border: 1px solid #D5E6DE;
+  background: #ffffff;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.demo-bar button[aria-pressed="true"] {
+  background: var(--emerald);
+  color: #ffffff;
+  border-color: var(--emerald);
+}

@@ -63,7 +63,7 @@ class CourierEngine(
     private var failures = 0
     private var lastLocationPushAtMs = 0L
     private var latestOffer: OfferDto? = null
-    @Volatile private var activeCount = 0
+    @Volatile private var activeCount = if (session.hasActiveDelivery) 1 else 0
     private var lastTrackPushAtMs = 0L
     private var dutyChangedAtMs = 0L
 
@@ -75,6 +75,8 @@ class CourierEngine(
     @Synchronized
     fun start() {
         if (job?.isActive == true || !session.isLoggedIn) return
+        activeCount = if (session.hasActiveDelivery) maxOf(activeCount, 1) else 0
+        location.setHighFrequency(activeCount > 0)
         if (session.duty.value) location.startUpdates()
         job = scope.launch {
             while (isActive) {
@@ -244,6 +246,7 @@ class CourierEngine(
                 val server = runCatching { java.time.Instant.parse(r.data.serverNow).toEpochMilli() }.getOrDefault(now)
                 latestOffer = r.data.offer
                 activeCount = r.data.activeDeliveries.size
+                session.setHasActiveDelivery(activeCount > 0)
                 location.setHighFrequency(activeCount > 0)
                 val duty = r.data.duty
                 // K8: the server switched duty off (3 missed offers, silence, block). Follow it, unless the courier

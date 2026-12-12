@@ -17,6 +17,7 @@ import {
 import { loadCourierSettings } from './settings.js';
 import { noteMockLocation, recordCourierTrack } from './track.js';
 import { TRACK_BATCH_MAX } from './track-stats.js';
+import { activeLandmarks } from '../landmarks/service.js';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const idParams = z.object({ id }).strict();
@@ -124,6 +125,12 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
   app.get('/state', async (request, reply) => {
     const s = await requireCourierSession(request);
     return guarded(reply, () => getCourierState(s.courier.id));
+  });
+
+  app.get('/landmarks', async request => {
+    await requireCourierSession(request);
+    const landmarks = await activeLandmarks();
+    return { landmarks };
   });
 
   app.post('/duty', async (request, reply) => {

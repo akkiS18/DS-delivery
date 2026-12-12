@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:admin-map": "vite build --mode admin-map",
+    "build:courier-map": "vite build --mode courier-map",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "test": "vitest run",

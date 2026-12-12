@@ -7,6 +7,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,9 +29,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,11 +48,139 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.courier.data.DeliveryAction
 import com.dsdelivery.courier.data.DeliveryDto
 import com.dsdelivery.courier.data.MapLinksDto
 import kotlinx.coroutines.delay
+
+/** Compact Yandex Pro-style peek card for the active target delivery above the map. */
+@Composable
+fun DeliveryPeekCard(
+    d: DeliveryDto,
+    allDeliveries: List<DeliveryDto>,
+    routeStats: RouteStats?,
+    busy: Boolean,
+    onSelectDelivery: (String) -> Unit,
+    onExpand: () -> Unit,
+    onAction: (String) -> Unit,
+) {
+    val s = LocalStrings.current
+    val look = statusLook(d.status, s)
+    val tone = toneColor(look.tone)
+    val context = LocalContext.current
+    var confirm by remember { mutableStateOf<String?>(null) }
+
+    val isPickup = d.status == "ASSIGNED"
+    val targetLabel = if (isPickup) s.mapRoutingToPickup else s.mapRoutingToDropoff
+    val targetAddress = if (isPickup) (d.restaurant.name + " — " + (d.restaurant.address ?: s.addressMissing)) else d.delivery.address
+    val targetPhone = if (isPickup) d.restaurant.phone else d.delivery.customerPhone
+    val targetMap = if (isPickup) d.restaurant.map else d.delivery.map
+    val targetLat = if (isPickup) d.restaurant.lat else d.delivery.lat
+    val targetLng = if (isPickup) d.restaurant.lng else d.delivery.lng
+    val primaryAction = d.actions.firstOrNull { it != DeliveryAction.NO_SHOW }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (allDeliveries.size > 1) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                allDeliveries.forEachIndexed { idx, item ->
+                    val active = item.id == d.id
+                    Surface(
+                        onClick = { onSelectDelivery(item.id) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            if (active) 1.5.dp else 1.dp,
+                            if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            "${idx + 1} · #${item.orderCode}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("#${d.orderCode}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Chip(look.label, tone)
+            Spacer(Modifier.weight(1f))
+            if (routeStats != null) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFF0F172A),
+                ) {
+                    Text(
+                        routeSummary(routeStats, s),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            Text(
+                s.sheetExpand,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable(onClick = onExpand).padding(vertical = 4.dp),
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(targetLabel, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(targetAddress, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!targetPhone.isNullOrBlank()) {
+                OutlinedButton(onClick = { dial(context, targetPhone) }, shape = RoundedCornerShape(10.dp)) {
+                    Icon(Icons.Filled.Call, null, Modifier.size(17.dp))
+                    Spacer(Modifier.size(5.dp))
+                    Text(targetPhone, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                }
+            }
+            OtherMapButton(map = targetMap, lat = targetLat, lng = targetLng, s = s, context = context)
+        }
+
+        if (primaryAction != null) {
+            val enabled = !busy && (primaryAction != DeliveryAction.DELIVERED || d.deliverBlockedReason == null)
+            Button(
+                onClick = {
+                    if (primaryAction == DeliveryAction.DELIVERED) confirm = primaryAction
+                    else onAction(primaryAction)
+                },
+                enabled = enabled,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+            ) {
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White)
+                else Text(actionLabel(primaryAction, s), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+
+    confirm?.let { action ->
+        DeliveryConfirmDialog(
+            action = action,
+            isCash = d.payment.method == "CASH",
+            s = s,
+            onConfirm = { confirm = null; onAction(action) },
+            onDismiss = { confirm = null },
+        )
+    }
+}
 
 /** Active delivery card: 3-step flow (Picked up -> Arrived -> Delivered / No-show). */
 @Composable
@@ -56,6 +188,8 @@ fun DeliveryCard(
     d: DeliveryDto,
     clockOffsetMs: Long,
     busy: Boolean,
+    selected: Boolean = false,
+    onSelect: (() -> Unit)? = null,
     onAction: (String) -> Unit,
 ) {
     val s = LocalStrings.current
@@ -78,12 +212,14 @@ fun DeliveryCard(
         }
     }
 
+    val cardModifier = if (onSelect != null) Modifier.fillMaxWidth().clickable { onSelect() } else Modifier.fillMaxWidth()
+
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = cardModifier,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -229,23 +365,40 @@ fun DeliveryCard(
     }
 
     confirm?.let { action ->
-        val (title, body, okText) = if (action == DeliveryAction.DELIVERED) {
-            Triple(s.confirmDeliveredTitle, s.confirmDeliveredBody, s.confirmDeliveredOk)
-        } else {
-            Triple(
-                s.confirmNoShowTitle,
-                if (d.payment.method == "CASH") s.confirmNoShowCashBody else s.confirmNoShowCardBody,
-                s.confirmNoShowOk,
-            )
-        }
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text(title) },
-            text = { Text(body) },
-            confirmButton = { TextButton(onClick = { confirm = null; onAction(action) }) { Text(okText) } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text(s.cancelBack) } },
+        DeliveryConfirmDialog(
+            action = action,
+            isCash = d.payment.method == "CASH",
+            s = s,
+            onConfirm = { confirm = null; onAction(action) },
+            onDismiss = { confirm = null },
         )
     }
+}
+
+@Composable
+private fun DeliveryConfirmDialog(
+    action: String,
+    isCash: Boolean,
+    s: CourierStrings,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val (title, body, okText) = if (action == DeliveryAction.DELIVERED) {
+        Triple(s.confirmDeliveredTitle, s.confirmDeliveredBody, s.confirmDeliveredOk)
+    } else {
+        Triple(
+            s.confirmNoShowTitle,
+            if (isCash) s.confirmNoShowCashBody else s.confirmNoShowCardBody,
+            s.confirmNoShowOk,
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(body) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(okText) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancelBack) } },
+    )
 }
 
 @Composable
@@ -280,23 +433,43 @@ private fun PlaceBlock(
                     Text(phone, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (map != null) {
-                OutlinedButton(onClick = { openUrl(context, map.yandex, s) }, shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Filled.Map, null, Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text(s.yandexMap, style = MaterialTheme.typography.bodyMedium)
-                }
-                OutlinedButton(onClick = { openUrl(context, map.google, s) }, shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Filled.Map, null, Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text(s.googleMap, style = MaterialTheme.typography.bodyMedium)
-                }
-            } else if (lat != null && lng != null) {
-                OutlinedButton(onClick = { openUrl(context, "geo:$lat,$lng?q=$lat,$lng", s) }, shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Filled.Map, null, Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text(s.genericMap, style = MaterialTheme.typography.bodyMedium)
-                }
+            OtherMapButton(map = map, lat = lat, lng = lng, s = s, context = context)
+        }
+    }
+}
+
+@Composable
+private fun OtherMapButton(
+    map: MapLinksDto?,
+    lat: Double?,
+    lng: Double?,
+    s: CourierStrings,
+    context: Context,
+) {
+    if (map == null && (lat == null || lng == null)) return
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(
+            onClick = {
+                if (map != null) menuOpen = true
+                else openUrl(context, "geo:$lat,$lng?q=$lat,$lng", s)
+            },
+            shape = RoundedCornerShape(10.dp),
+        ) {
+            Icon(Icons.Filled.Map, null, Modifier.size(17.dp))
+            Spacer(Modifier.size(5.dp))
+            Text(if (map != null) s.mapOtherApps else s.genericMap, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+        }
+        if (map != null) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(s.yandexMap) },
+                    onClick = { menuOpen = false; openUrl(context, map.yandex, s) },
+                )
+                DropdownMenuItem(
+                    text = { Text(s.googleMap) },
+                    onClick = { menuOpen = false; openUrl(context, map.google, s) },
+                )
             }
         }
     }

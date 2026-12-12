@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => {
   const release = mode === 'android-release';
   // Only the two map pages of the DS Admin app, bundled into its APK (scripts/build-release-apks.ps1) so its maps open without a download.
   const adminMap = mode === 'admin-map';
+  const courierMap = mode === 'courier-map';
+  const mapOnly = adminMap || courierMap;
   const apiBase = (process.env.DS_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
   if (android) {
     if (!/^https?:\/\/[^\s/]+/.test(apiBase)) throw new Error('DS_API_BASE_URL must be set to the backend origin, e.g. https://api.example.com (http://10.0.2.2:4000 is allowed for debug builds only)');
@@ -25,8 +27,8 @@ export default defineConfig(({ mode }) => {
   }
   return {
     base: './',
-    // The map file itself is already in the admin APK (its assets include public/).
-    ...(adminMap ? { publicDir: false as const } : {}),
+    // The map files themselves are already in the admin/courier APK (their assets include public/).
+    ...(mapOnly ? { publicDir: false as const } : {}),
     plugins: [react(), ...(android ? [dropTelegramSdk()] : [])],
     define: {
       __DS_TARGET__: JSON.stringify(android ? 'android' : 'web'),
@@ -40,6 +42,9 @@ export default defineConfig(({ mode }) => {
       ...(android ? { outDir: 'dist-android', emptyOutDir: true } : adminMap ? {
         outDir: '../admin-android/app/build/ds-map-web/mapweb', emptyOutDir: true,
         rollupOptions: { input: { zoneEditor: fileURLToPath(new URL('./zone-editor.html', import.meta.url)), courierMap: fileURLToPath(new URL('./courier-map.html', import.meta.url)) } as Record<string, string> },
+      } : courierMap ? {
+        outDir: '../courier-android/app/build/ds-map-web/mapweb', emptyOutDir: true,
+        rollupOptions: { input: { courierRoute: fileURLToPath(new URL('./courier-route.html', import.meta.url)) } as Record<string, string> },
       } : {
         rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), zoneEditor: fileURLToPath(new URL('./zone-editor.html', import.meta.url)),
           courierMap: fileURLToPath(new URL('./courier-map.html', import.meta.url)) } },

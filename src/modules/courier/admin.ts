@@ -10,6 +10,7 @@ import { quoteCourier, type CourierQuote, type PriceRow } from './pricing.js';
 import { isCourierOnline } from './runtime-rules.js';
 import { CASH_LIMIT_MAX_SOM, loadCourierSettings } from './settings.js';
 import { addCourierStrikeTx, strikeSummaryText } from './strikes.js';
+import { isProdRealMode } from './test-order.js';
 import { BLOCK_FOREVER, defaultLostDebtSom, isBlocked, STRIKE_WINDOW_MS } from './watchdog-rules.js';
 import { escapeHtml } from '../legal/pages.js';
 
@@ -573,7 +574,7 @@ export async function adminMarkCourierLost(input: {
       where: { id: input.deliveryId },
       include: {
         courier: { select: { id: true, name: true } },
-        order: { select: { id: true, code: true, status: true, totalSom: true, payment: { select: { method: true } } } },
+        order: { select: { id: true, code: true, status: true, totalSom: true, paymentIsTest: true, payment: { select: { method: true } } } },
       },
     });
     if (d.status === 'LOST') {
@@ -599,7 +600,8 @@ export async function adminMarkCourierLost(input: {
     }
 
     const isCash = d.foodCashSom > 0 || d.feeCashSom > 0 || d.order.payment?.method === 'CASH';
-    const debtSom = input.debtSom ?? defaultLostDebtSom({ isCash, foodTotalSom: d.order.totalSom });
+    const rawDebtSom = input.debtSom ?? defaultLostDebtSom({ isCash, foodTotalSom: d.order.totalSom });
+    const debtSom = d.order.paymentIsTest && isProdRealMode() ? 0 : rawDebtSom;
     const moved = await tx.courierDelivery.updateMany({
       where: { id: d.id, status: 'PICKED_UP' },
       data: { status: 'LOST', lostAt: now, lostBy: input.adminId, lostNote: note, lostDebtSom: debtSom },

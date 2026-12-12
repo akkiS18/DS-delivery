@@ -5,7 +5,7 @@ prompt and lives only in this process's environment while Gradle runs.
   powershell -ExecutionPolicy Bypass -File scripts\build-release-apks.ps1 -ApiUrl https://api.example.uz -VersionCode 1 -VersionName 1.0.0
 
 Output: <OutDir>\ds-customer-release-<versionName>.apk, ds-restaurant-release-<versionName>.apk, ds-taxi-release-<versionName>.apk,
-ds-admin-release-<versionName>.apk and ds-courier-release-<versionName>.apk with SHA-256 files. Add -CustomerAab to build ONLY the customer app as a Google Play bundle (.aab, signed with the upload key; the other apps are skipped). Add -OnlyAdmin to build just the DS Admin app, -OnlyCourier for just the DS Courier app, -OnlyRestaurant for just the restaurant app (the restaurant and courier apps need no Node; the admin app builds its two map pages with it), or -OnlyCustomer for just the customer APK, or -TestInstall for a customer APK with its own id (com.dsdelivery.customer.test, name "DS Test") that installs NEXT TO the Play app.
+ds-admin-release-<versionName>.apk and ds-courier-release-<versionName>.apk with SHA-256 files. Add -CustomerAab to build ONLY the customer app as a Google Play bundle (.aab, signed with the upload key; the other apps are skipped). Add -OnlyAdmin to build just the DS Admin app, -OnlyCourier for just the DS Courier app, -OnlyRestaurant for just the restaurant app (the restaurant app needs no Node; the admin and courier apps build their offline map pages with it), or -OnlyCustomer for just the customer APK, or -TestInstall for a customer APK with its own id (com.dsdelivery.customer.test, name "DS Test") that installs NEXT TO the Play app.
 Needs Node (customer web build), the Android SDK and a JDK (Android Studio's is found automatically). The keystore comes from
 scripts\create-release-keystore.ps1. It does not install anything on a phone and never uses the debug key.
 #>
@@ -96,6 +96,9 @@ try {
   }
 
   if (-not $OnlyAdmin -and -not $OnlyRestaurant -and -not $OnlyCustomer) {
+    Write-Host '== courier: route map page (bundled, so the route map opens without a download)'
+    Push-Location (Join-Path $root 'apps\customer-miniapp')
+    try { npm run build:courier-map; if ($LASTEXITCODE -ne 0) { throw 'courier map page build failed' } } finally { Pop-Location }
     Write-Host '== courier: signed release APK'
     & $gradle -p (Join-Path $root 'apps\courier-android') :app:assembleRelease "-PdsApiBaseUrl=$ApiUrl/" "-PdsVersionCode=$VersionCode" "-PdsVersionName=$VersionName" --console=plain -q
     if ($LASTEXITCODE -ne 0) { throw 'courier APK build failed' }

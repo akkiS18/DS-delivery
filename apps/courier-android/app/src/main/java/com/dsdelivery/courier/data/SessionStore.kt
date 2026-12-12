@@ -28,6 +28,7 @@ class SessionStore(private val context: Context) {
 
     val token: String? get() = prefs.getString(KEY_TOKEN, null)
     val isLoggedIn: Boolean get() = _account.value != null && !token.isNullOrBlank()
+    val hasActiveDelivery: Boolean get() = prefs.getBoolean(KEY_HAS_ACTIVE, false)
 
     private fun createPrefs(): SharedPreferences = try {
         val key = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
@@ -72,8 +73,15 @@ class SessionStore(private val context: Context) {
             .remove(KEY_NAME)
             .remove(KEY_PHONE)
             .remove(KEY_TRANSPORT)
+            .remove(KEY_HAS_ACTIVE)
             .apply()
         _account.value = null
+    }
+
+    fun setHasActiveDelivery(active: Boolean) {
+        if (prefs.getBoolean(KEY_HAS_ACTIVE, false) != active) {
+            prefs.edit().putBoolean(KEY_HAS_ACTIVE, active).apply()
+        }
     }
 
     fun setDuty(on: Boolean) {
@@ -95,5 +103,6 @@ class SessionStore(private val context: Context) {
         const val KEY_TRANSPORT = "courier_transport"
         const val KEY_DUTY = "duty"
         const val KEY_LANG = "app_lang"
+        const val KEY_HAS_ACTIVE = "has_active_delivery"
     }
 }
