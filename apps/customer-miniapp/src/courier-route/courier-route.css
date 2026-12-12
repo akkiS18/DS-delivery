@@ -25,6 +25,7 @@ body {
 #map {
   position: absolute;
   inset: 0;
+  touch-action: none;
 }
 
 /* Cartographic haloed place labels (zero boxy sticker borders) */

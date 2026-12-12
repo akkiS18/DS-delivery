@@ -8,6 +8,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -106,12 +107,20 @@ class LocationTracker(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun seedLastKnown() {
-        if (!hasPermission()) return
+    private fun bestLastKnown(maxAgeMs: Long = SEED_WINDOW_MS): Location? {
+        if (!hasPermission()) return null
         val gps = runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull()
         val net = runCatching { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull()
-        val best = listOfNotNull(gps, net).maxByOrNull { it.time }
-        if (best != null && System.currentTimeMillis() - best.time <= FRESH_WINDOW_MS) {
+        val now = System.currentTimeMillis()
+        return listOfNotNull(gps, net)
+            .filter { now - it.time <= maxAgeMs }
+            .maxByOrNull { it.time }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun seedLastKnown() {
+        val best = bestLastKnown(SEED_WINDOW_MS)
+        if (best != null) {
             record(best)
         }
     }
@@ -134,7 +143,7 @@ class LocationTracker(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) loc.isMock
         else @Suppress("DEPRECATION") loc.isFromMockProvider
 
-    /** Uses a very recent fix (<= 20 s) if available, otherwise asks the OS for one current location fix. */
+    /** Uses a very recent fix (<= 20 s) if available, otherwise queries all enabled providers in parallel. */
     @SuppressLint("MissingPermission")
     suspend fun freshFix(timeoutMs: Long = 10_000L): Pair<GeoFix?, LocationProblem?> {
         if (!hasPermission()) return null to LocationProblem.NO_PERMISSION
@@ -142,46 +151,87 @@ class LocationTracker(private val context: Context) {
         if (cur != null && System.currentTimeMillis() - cur.atMs <= FRESH_WINDOW_MS) {
             return cur to null
         }
-        val provider = when {
-            runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) -> LocationManager.GPS_PROVIDER
-            runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) -> LocationManager.NETWORK_PROVIDER
-            else -> return null to LocationProblem.NO_PROVIDER
+        val providers = buildList {
+            if (runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) add(LocationManager.GPS_PROVIDER)
+            if (runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false)) add(LocationManager.NETWORK_PROVIDER)
         }
+        if (providers.isEmpty()) return null to LocationProblem.NO_PROVIDER
+
         return suspendCancellableCoroutine { cont ->
             var done = false
+            val signals = mutableListOf<CancellationSignal>()
+            val singles = mutableListOf<LocationListener>()
+
+            fun cleanup() {
+                signals.forEach { runCatching { it.cancel() } }
+                singles.forEach { runCatching { lm.removeUpdates(it) } }
+            }
+
             fun finish(fix: GeoFix?, problem: LocationProblem?) {
                 if (done) return
                 done = true
+                cleanup()
                 if (cont.isActive) cont.resume(fix to problem)
             }
+
+            cont.invokeOnCancellation {
+                done = true
+                mainHandler.post { cleanup() }
+            }
+
             mainHandler.post {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    runCatching {
-                        lm.getCurrentLocation(provider, null, context.mainExecutor) { loc ->
-                            if (loc != null) {
-                                record(loc, live = true)
-                                finish(_latest.value, null)
-                            } else {
-                                finish(_latest.value, if (_latest.value != null) null else LocationProblem.TIMEOUT)
-                            }
+                if (done) return@post
+                var failedCount = 0
+                fun onProviderMiss() {
+                    failedCount++
+                    if (failedCount >= providers.size) {
+                        val fallback = _latest.value ?: bestLastKnown(SEED_WINDOW_MS)?.let { loc ->
+                            record(loc, live = false)
+                            _latest.value
                         }
-                    }.onFailure { finish(null, LocationProblem.TIMEOUT) }
-                } else {
-                    val single = LocationListener { loc ->
-                        record(loc, live = true)
-                        finish(_latest.value, null)
+                        finish(fallback, if (fallback != null) null else LocationProblem.TIMEOUT)
                     }
-                    runCatching {
-                        @Suppress("DEPRECATION")
-                        lm.requestSingleUpdate(provider, single, Looper.getMainLooper())
-                    }.onFailure { finish(null, LocationProblem.TIMEOUT) }
-                    mainHandler.postDelayed({
-                        runCatching { lm.removeUpdates(single) }
-                        finish(_latest.value, if (_latest.value != null) null else LocationProblem.TIMEOUT)
-                    }, timeoutMs)
                 }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    for (provider in providers) {
+                        val cs = CancellationSignal()
+                        signals.add(cs)
+                        val started = runCatching {
+                            lm.getCurrentLocation(provider, cs, context.mainExecutor) { loc ->
+                                if (done) return@getCurrentLocation
+                                if (loc != null) {
+                                    record(loc, live = true)
+                                    finish(_latest.value, null)
+                                } else {
+                                    onProviderMiss()
+                                }
+                            }
+                        }.isSuccess
+                        if (!started) onProviderMiss()
+                    }
+                } else {
+                    for (provider in providers) {
+                        val single = LocationListener { loc ->
+                            if (done) return@LocationListener
+                            record(loc, live = true)
+                            finish(_latest.value, null)
+                        }
+                        singles.add(single)
+                        val started = runCatching {
+                            @Suppress("DEPRECATION")
+                            lm.requestSingleUpdate(provider, single, Looper.getMainLooper())
+                        }.isSuccess
+                        if (!started) onProviderMiss()
+                    }
+                }
+
                 mainHandler.postDelayed({
-                    finish(_latest.value, if (_latest.value != null) null else LocationProblem.TIMEOUT)
+                    val fallback = _latest.value ?: bestLastKnown(SEED_WINDOW_MS)?.let { loc ->
+                        record(loc, live = false)
+                        _latest.value
+                    }
+                    finish(fallback, if (fallback != null) null else LocationProblem.TIMEOUT)
                 }, timeoutMs)
             }
         }
@@ -190,5 +240,6 @@ class LocationTracker(private val context: Context) {
     companion object {
         val PERMISSIONS = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         private const val FRESH_WINDOW_MS = 20_000L
+        private const val SEED_WINDOW_MS = 60_000L
     }
 }

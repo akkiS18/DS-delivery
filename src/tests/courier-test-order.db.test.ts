@@ -150,7 +150,7 @@ test('staging courier test-order generator blocks production/REAL and runs end-t
     assert.equal(cardRow.isTest, true);
     assert.equal(cardRow.status, 'DELIVERED');
 
-    // 2. CASH test order with explicit courier assignment -> immediately ASSIGNED
+    // 2. CASH test order with explicit courier selection -> sends a 40s PENDING offer first (not auto-assigned)
     const resCash = await app.inject({
       method: 'POST',
       url: '/api/v1/admin/courier-test-orders',
@@ -160,8 +160,12 @@ test('staging courier test-order generator blocks production/REAL and runs end-t
     assert.equal(resCash.statusCode, 201, resCash.body);
     const cashBody = resCash.json();
     orderIds.push(cashBody.orderId);
-    assert.equal(cashBody.deliveryStatus, 'ASSIGNED');
+    assert.equal(cashBody.deliveryStatus, 'OFFERED');
     assert.equal(cashBody.offeredToName, c.name);
+    const cashOffer = await db.courierOffer.findFirstOrThrow({
+      where: { deliveryId: cashBody.deliveryId, courierId: c.id, status: 'PENDING' },
+    });
+    await acceptCourierOffer({ courierId: c.id, offerId: cashOffer.id, now });
 
     const resList = await app.inject({
       method: 'GET',

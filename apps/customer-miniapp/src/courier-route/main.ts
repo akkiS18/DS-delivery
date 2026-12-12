@@ -76,6 +76,8 @@ let following = true;
 let satellite = false;
 let lastTargetKey = '';
 let lastModeKey = '';
+let lastCenteredCourier: LatLng | null = null;
+let lastCenteredInsetPx = -1;
 
 let basePlaces: MapPlace[] = [];
 let liveLandmarks: ServerLandmarkInput[] = [];
@@ -560,9 +562,19 @@ function fitToRoute(plan: ResolvedRoutePlan, input: CourierRouteInput, duration 
   }
 }
 
-function centerOnCourier(input: CourierRouteInput, duration = 380): void {
+function centerOnCourier(input: CourierRouteInput, duration = 380, force = false): void {
   const m = map;
   if (!m || !input.courier) return;
+  if (
+    !force &&
+    lastCenteredCourier &&
+    lastCenteredInsetPx === input.bottomInsetPx &&
+    haversineMeters(lastCenteredCourier, input.courier) < 3
+  ) {
+    return;
+  }
+  lastCenteredCourier = { lat: input.courier.lat, lng: input.courier.lng };
+  lastCenteredInsetPx = input.bottomInsetPx;
   m.easeTo({
     center: [input.courier.lng, input.courier.lat],
     zoom: Math.max(m.getZoom(), 15.6),
@@ -652,9 +664,10 @@ window.dsCourierRoute = {
   },
   recenter() {
     following = true;
+    lastCenteredCourier = null;
     bridge?.followChanged(true);
     if (latestInput) {
-      if (latestInput.courier) centerOnCourier(latestInput, 400);
+      if (latestInput.courier) centerOnCourier(latestInput, 400, true);
       else fitToRoute(resolveRoutePlan(latestInput), latestInput, 400);
     }
   },
@@ -806,6 +819,7 @@ async function start(): Promise<void> {
         bridge?.followChanged(false);
       }
     };
+    map.on('movestart', pauseFollow);
     map.on('dragstart', pauseFollow);
     map.on('zoomstart', pauseFollow);
     map.on('move', schedulePlaceLabels);

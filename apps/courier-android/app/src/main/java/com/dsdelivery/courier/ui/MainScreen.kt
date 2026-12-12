@@ -3,9 +3,12 @@ package com.dsdelivery.courier.ui
 import android.content.Context
 import android.os.PowerManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +17,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.DeliveryDining
@@ -29,7 +36,6 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ZoomOutMap
-import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,7 +47,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -50,8 +55,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberBottomSheetScaffoldState
-import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -64,12 +67,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dsdelivery.courier.CourierApp
 import com.dsdelivery.courier.R
 import com.dsdelivery.courier.core.CourierEngine
@@ -165,12 +171,15 @@ fun MainScreen(
     }
 
     val density = LocalDensity.current
-    val peekDp = when {
-        state.offer != null -> 340.dp
-        state.activeDeliveries.isNotEmpty() -> 248.dp
-        else -> 154.dp
+    var sheetHeightPx by remember { mutableIntStateOf(0) }
+    val defaultInsetPx = with(density) {
+        when {
+            state.offer != null -> 310.dp
+            state.activeDeliveries.isNotEmpty() -> 280.dp
+            else -> 130.dp
+        }.roundToPx()
     }
-    val bottomInsetPx = with(density) { peekDp.roundToPx() }
+    val bottomInsetPx = if (sheetHeightPx > 0) sheetHeightPx.coerceAtMost(with(density) { 400.dp.roundToPx() }) else defaultInsetPx
     val payloadJson = remember(liveFix, account?.transport, state.offer, state.activeDeliveries, selectedDeliveryId, bottomInsetPx) {
         buildCourierRoutePayload(
             fix = liveFix,
@@ -349,12 +358,12 @@ fun MainScreen(
                             duty = duty,
                             readiness = readiness,
                             busyId = busyId,
-                            peekDp = peekDp,
                             mapReady = mapReady,
                             mapFollowing = mapFollowing,
                             satellite = satellite,
                             routeStats = routeStats,
                             selectedDeliveryId = selectedDeliveryId,
+                            onSheetHeightChanged = { sheetHeightPx = it },
                             onSelectDelivery = { selectedDeliveryId = it },
                             onToggleSatellite = { satellite = !satellite },
                             onRecenter = { mapController.recenter() },
@@ -386,19 +395,18 @@ fun MainScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OrdersMapSheet(
     state: CourierUiState,
     duty: Boolean,
     readiness: Readiness,
     busyId: String?,
-    peekDp: androidx.compose.ui.unit.Dp,
     mapReady: Boolean,
     mapFollowing: Boolean,
     satellite: Boolean,
     routeStats: RouteStats?,
     selectedDeliveryId: String?,
+    onSheetHeightChanged: (Int) -> Unit,
     onSelectDelivery: (String) -> Unit,
     onToggleSatellite: () -> Unit,
     onRecenter: () -> Unit,
@@ -411,14 +419,6 @@ private fun OrdersMapSheet(
     onDeliveryAction: (String, String) -> Unit,
 ) {
     val s = LocalStrings.current
-    val scope = rememberCoroutineScope()
-    val sheetState = rememberStandardBottomSheetState(initialValue = SheetValue.PartiallyExpanded, skipHiddenState = true)
-    val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = sheetState)
-
-    BackHandler(enabled = sheetState.currentValue == SheetValue.Expanded) {
-        scope.launch { sheetState.partialExpand() }
-    }
-
     val banners = k8Banners(state, s)
     val activeTarget = remember(state.activeDeliveries, selectedDeliveryId, routeStats?.deliveryId) {
         state.activeDeliveries.firstOrNull { it.id == selectedDeliveryId }
@@ -426,148 +426,190 @@ private fun OrdersMapSheet(
             ?: state.activeDeliveries.firstOrNull()
     }
     val hasRouteTarget = state.offer != null || state.activeDeliveries.isNotEmpty()
-    val showCompactPeek =
-        sheetState.currentValue == SheetValue.PartiallyExpanded &&
-            state.offer == null &&
-            activeTarget != null &&
-            banners.isEmpty() &&
-            readiness.allGood
+    var sheetExpanded by remember { mutableStateOf(false) }
 
-    BottomSheetScaffold(
-        scaffoldState = scaffoldState,
-        sheetPeekHeight = peekDp,
-        sheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        sheetContainerColor = MaterialTheme.colorScheme.surface,
-        sheetShadowElevation = 10.dp,
-        containerColor = Color.Transparent,
-        sheetContent = {
-            if (showCompactPeek && activeTarget != null) {
-                Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 18.dp)) {
-                    DeliveryPeekCard(
-                        d = activeTarget,
-                        allDeliveries = state.activeDeliveries,
-                        routeStats = routeStats,
-                        busy = busyId == activeTarget.id,
-                        onSelectDelivery = onSelectDelivery,
-                        onExpand = { scope.launch { sheetState.expand() } },
-                        onAction = { action -> onDeliveryAction(activeTarget.id, action) },
+    LaunchedEffect(activeTarget?.id, activeTarget?.status) {
+        sheetExpanded = activeTarget != null
+    }
+
+    BackHandler(enabled = sheetExpanded && activeTarget != null) {
+        sheetExpanded = false
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        // Top-left status + ETA pills (only wrap content — never block map touch/pan events)
+        Column(
+            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FloatingStatusPill(
+                offline = state.offline,
+                duty = duty,
+                effectiveOnline = state.effectiveOnline,
+                offerCode = state.offer?.orderCode,
+                activeStatus = activeTarget?.status,
+                s = s,
+            )
+            if (hasRouteTarget && routeStats != null) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xFF0F172A),
+                    shadowElevation = 5.dp,
+                ) {
+                    Text(
+                        routeSummary(routeStats, s),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
-            } else {
-                LazyColumn(
-                    Modifier.fillMaxWidth().heightIn(max = 560.dp),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+            }
+        }
+
+        // Right-edge 42dp map control buttons
+        Column(
+            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MapIconButton(onClick = onToggleSatellite, highlighted = satellite) {
+                Icon(Icons.Filled.Layers, contentDescription = s.mapSatellite, modifier = Modifier.size(20.dp))
+            }
+            MapIconButton(onClick = onRecenter, highlighted = !mapFollowing) {
+                Icon(Icons.Filled.MyLocation, contentDescription = s.mapRecenter, modifier = Modifier.size(20.dp))
+            }
+            if (hasRouteTarget) {
+                MapIconButton(onClick = onFitRoute, highlighted = false) {
+                    Icon(Icons.Filled.ZoomOutMap, contentDescription = s.mapFitRoute, modifier = Modifier.size(20.dp))
+                }
+            }
+            MapIconButton(onClick = onRefresh, highlighted = false) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+        }
+
+        if (!mapReady) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                shadowElevation = 4.dp,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    state.offer?.let { offer ->
-                        item(key = "offer_${offer.id}") {
-                            OfferCard(
-                                offer = offer,
+                    CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
+                    Text(s.mapLoading, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+
+        // Mockup-faithful bottom sheet overlaid only at BottomCenter, keeping the map fully pan/zoom interactive above it.
+        Surface(
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            color = Color.White,
+            shadowElevation = 14.dp,
+            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .onSizeChanged { onSheetHeightChanged(it.height) }
+                .animateContentSize(),
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { if (activeTarget != null) sheetExpanded = !sheetExpanded }
+                        .pointerInput(activeTarget?.id) {
+                            detectVerticalDragGestures { _, dragAmount ->
+                                if (activeTarget != null) {
+                                    if (dragAmount < -14f) sheetExpanded = true
+                                    else if (dragAmount > 14f) sheetExpanded = false
+                                }
+                            }
+                        }
+                        .padding(top = 10.dp, bottom = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.width(40.dp).height(4.dp).background(Color(0xFFCBD5E1), RoundedCornerShape(50)))
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 460.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    banners.forEach { (text, color) ->
+                        NoticeBanner(text, color)
+                    }
+
+                    when {
+                        state.offer != null -> {
+                            OfferSheetContent(
+                                offer = state.offer,
                                 clockOffsetMs = state.clockOffsetMs,
                                 ringing = state.ringing,
-                                busy = busyId == offer.id,
-                                onAccept = { onAcceptOffer(offer.id) },
-                                onDecline = { onDeclineOffer(offer.id) },
+                                busy = busyId == state.offer.id,
+                                onAccept = { onAcceptOffer(state.offer.id) },
+                                onDecline = { onDeclineOffer(state.offer.id) },
                                 onSilence = onSilence,
                             )
                         }
-                    }
-
-                    item { StatusStrip(state.offline, duty, state.effectiveOnline, s) }
-                    banners.forEachIndexed { i, (text, color) -> item(key = "k8_$i") { NoticeBanner(text, color) } }
-                    if (!readiness.allGood) item { ReadinessBanner(readiness, s, onFix) }
-
-                    if (state.offer == null && state.activeDeliveries.isEmpty()) {
-                        item { EmptyOrdersCard(state.loaded, duty, s) }
-                    }
-
-                    items(state.activeDeliveries, key = { it.id }) { d ->
-                        DeliveryCard(
-                            d = d,
-                            clockOffsetMs = state.clockOffsetMs,
-                            busy = busyId == d.id,
-                            selected = state.activeDeliveries.size > 1 && d.id == activeTarget?.id,
-                            onSelect = if (state.activeDeliveries.size > 1) {
-                                { onSelectDelivery(d.id) }
-                            } else null,
-                            onAction = { action -> onDeliveryAction(d.id, action) },
-                        )
-                    }
-                }
-            }
-        },
-    ) { _ ->
-        Box(Modifier.fillMaxSize()) {
-            // Top map overlay: status / ETA pill on left, recenter + fit route + refresh buttons on right
-            Row(
-                Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f, fill = false)) {
-                    FloatingStatusPill(state.offline, duty, state.effectiveOnline, s)
-                    if (hasRouteTarget && routeStats != null) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color(0xFF0F172A),
-                            shadowElevation = 5.dp,
-                        ) {
-                            Text(
-                                routeSummary(routeStats, s),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        activeTarget != null -> {
+                            DeliveryPeekCard(
+                                d = activeTarget,
+                                allDeliveries = state.activeDeliveries,
+                                routeStats = routeStats,
+                                clockOffsetMs = state.clockOffsetMs,
+                                expanded = sheetExpanded,
+                                busy = busyId == activeTarget.id,
+                                onSelectDelivery = onSelectDelivery,
+                                onToggleExpand = { sheetExpanded = !sheetExpanded },
+                                onAction = { action -> onDeliveryAction(activeTarget.id, action) },
                             )
                         }
-                    }
-                }
-
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MapIconButton(
-                        onClick = onToggleSatellite,
-                        highlighted = satellite,
-                    ) {
-                        Icon(Icons.Filled.Layers, contentDescription = s.mapSatellite, modifier = Modifier.size(20.dp))
-                    }
-                    MapIconButton(
-                        onClick = onRecenter,
-                        highlighted = !mapFollowing,
-                    ) {
-                        Icon(Icons.Filled.MyLocation, contentDescription = s.mapRecenter, modifier = Modifier.size(20.dp))
-                    }
-                    if (hasRouteTarget) {
-                        MapIconButton(
-                            onClick = onFitRoute,
-                            highlighted = false,
-                        ) {
-                            Icon(Icons.Filled.ZoomOutMap, contentDescription = s.mapFitRoute, modifier = Modifier.size(20.dp))
+                        else -> {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        if (!state.loaded) s.loading else s.noOrdersTitle,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF0F172A),
+                                    )
+                                    Text(
+                                        if (duty) s.noOrdersOnDutyHint else s.noOrdersOffDutyHint,
+                                        fontSize = 12.5.sp,
+                                        color = Color(0xFF526B6C),
+                                    )
+                                }
+                                Spacer(Modifier.size(12.dp))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(s.todayShort, fontSize = 11.5.sp, color = Color(0xFF526B6C))
+                                    Text(
+                                        som(state.balance?.earnedTodaySom ?: 0, s.somSuffix),
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF087F5B),
+                                    )
+                                }
+                            }
+                            if (!readiness.allGood) {
+                                ReadinessBanner(readiness, s, onFix)
+                            }
                         }
-                    }
-                    MapIconButton(
-                        onClick = onRefresh,
-                        highlighted = false,
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
-                    }
-                }
-            }
-
-            if (!mapReady) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp),
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
-                        Text(s.mapLoading, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
@@ -595,10 +637,20 @@ private fun MapIconButton(
 }
 
 @Composable
-private fun FloatingStatusPill(offline: Boolean, duty: Boolean, effectiveOnline: Boolean, s: CourierStrings) {
+private fun FloatingStatusPill(
+    offline: Boolean,
+    duty: Boolean,
+    effectiveOnline: Boolean,
+    offerCode: String?,
+    activeStatus: String?,
+    s: CourierStrings,
+) {
     val (text, color) = when {
         offline -> s.statusOffline to UrgentColor
         !duty -> s.dutyOffShort to NeutralColor
+        offerCode != null -> "${s.newOfferTitle} • #$offerCode" to OkColor
+        activeStatus == "ASSIGNED" -> s.mapRoutingToPickup to OkColor
+        activeStatus != null -> s.mapRoutingToDropoff to OkColor
         !effectiveOnline -> s.statusGpsWaiting to WarnColor
         else -> s.statusOnlineGps to OkColor
     }

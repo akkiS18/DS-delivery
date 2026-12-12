@@ -1,8 +1,9 @@
 import { db } from '../../lib/db.js';
 import { isSupportAdmin } from '../support/service.js';
-import { adminAssignCourier, loadZoneData } from './admin.js';
+import { loadZoneData } from './admin.js';
 import { runCourierDispatchCycle } from './dispatch.js';
-import type { LatLng } from './geo.js';
+import { OFFER_TIMEOUT_MS } from './dispatch-rules.js';
+import { distanceMeters, type LatLng } from './geo.js';
 import { dsShareSom, quoteCourier } from './pricing.js';
 import { loadCourierSettings } from './settings.js';
 
@@ -89,10 +90,14 @@ export async function createCourierTestOrder(
       })();
   if (!restaurant) throw new Error('RESTORAN_TOPILMADI');
 
+  let targetCourier: { id: string; isActive: boolean; lastLat: number | null; lastLng: number | null } | null = null;
   if (input.courierId) {
-    const target = await db.courier.findUnique({ where: { id: input.courierId }, select: { id: true, isActive: true } });
-    if (!target) throw new Error('KURYER_TOPILMADI');
-    if (!target.isActive) throw new Error('KURYER_FAOL_EMAS');
+    targetCourier = await db.courier.findUnique({
+      where: { id: input.courierId },
+      select: { id: true, isActive: true, lastLat: true, lastLng: true },
+    });
+    if (!targetCourier) throw new Error('KURYER_TOPILMADI');
+    if (!targetCourier.isActive) throw new Error('KURYER_FAOL_EMAS');
   }
 
   const [deliveryLat, deliveryLng]: LatLng =
@@ -174,7 +179,7 @@ export async function createCourierTestOrder(
     const delivery = await tx.courierDelivery.create({
       data: {
         orderId: order.id,
-        status: 'SEARCHING',
+        status: targetCourier ? 'OFFERED' : 'SEARCHING',
         deliveryFeeSom: feeSom,
         dsShareSom: shareSom,
         foodCashSom: isCash ? totalSom : 0,
@@ -183,6 +188,39 @@ export async function createCourierTestOrder(
       },
       select: { id: true },
     });
+
+    if (targetCourier) {
+      const distanceM =
+        targetCourier.lastLat !== null &&
+        targetCourier.lastLng !== null &&
+        restaurant.pickupLat !== null &&
+        restaurant.pickupLng !== null
+          ? Math.round(distanceMeters([targetCourier.lastLat, targetCourier.lastLng], [restaurant.pickupLat, restaurant.pickupLng]))
+          : null;
+      await tx.courierOffer.create({
+        data: {
+          deliveryId: delivery.id,
+          courierId: targetCourier.id,
+          roundNo: 1,
+          attemptNo: 1,
+          status: 'PENDING',
+          distanceM,
+          offeredAt: now,
+          expiresAt: new Date(now.getTime() + OFFER_TIMEOUT_MS),
+        },
+      });
+      await tx.orderEvent.create({
+        data: {
+          orderId: order.id,
+          actorTelegramId: targetCourier.id,
+          actorType: 'SYSTEM',
+          action: 'COURIER_OFFERED',
+          fromStatus: 'READY',
+          toStatus: 'READY',
+          details: { deliveryId: delivery.id, roundNo: 1, attemptNo: 1, distanceM, directTestOffer: true },
+        },
+      });
+    }
 
     await tx.adminAuditEvent.create({
       data: {
@@ -203,9 +241,7 @@ export async function createCourierTestOrder(
     return { orderId: order.id, orderCode: order.code, deliveryId: delivery.id };
   });
 
-  if (input.courierId) {
-    await adminAssignCourier({ adminId: input.adminId, deliveryId: created.deliveryId, courierId: input.courierId, now });
-  } else {
+  if (!targetCourier) {
     await runCourierDispatchCycle(now, { onlyOrderId: created.orderId });
   }
 

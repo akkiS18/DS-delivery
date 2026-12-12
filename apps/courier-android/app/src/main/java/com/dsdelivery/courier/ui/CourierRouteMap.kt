@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.view.MotionEvent
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -169,7 +170,7 @@ internal fun buildLandmarksPayload(landmarks: List<LandmarkDto>): String {
 private fun courierRouteUrl(): String = BuildConfig.API_BASE_URL.trimEnd('/') + "/app/courier-route.html"
 private fun courierRouteOrigin(): String = BuildConfig.API_BASE_URL.trimEnd('/') + "/app/"
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 internal fun CourierRouteMap(
     visible: Boolean,
@@ -255,6 +256,13 @@ internal fun CourierRouteMap(
         factory = { ctx ->
             WebView(ctx).apply {
                 fillParent()
+                setOnTouchListener { v, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    false
+                }
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false

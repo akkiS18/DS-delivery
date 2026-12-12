@@ -66,10 +66,20 @@ class CourierEngine(
     @Volatile private var activeCount = if (session.hasActiveDelivery) 1 else 0
     private var lastTrackPushAtMs = 0L
     private var dutyChangedAtMs = 0L
+    @Volatile private var lastQuickFixPushAtMs = 0L
 
     init {
         // K8: the route is recorded only while carrying an order (also without internet) and sent later.
-        location.onLiveFix = { fix -> if (session.isLoggedIn && activeCount > 0) track.add(fix) }
+        location.onLiveFix = { fix ->
+            if (session.isLoggedIn && activeCount > 0) track.add(fix)
+            if (session.isLoggedIn && session.duty.value && _state.value.serverOnline && !_state.value.effectiveOnline) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastQuickFixPushAtMs >= 2_000L) {
+                    lastQuickFixPushAtMs = now
+                    scope.launch { maybePushLocation(force = true) }
+                }
+            }
+        }
     }
 
     @Synchronized
@@ -119,26 +129,39 @@ class CourierEngine(
     }
 
     suspend fun setDuty(online: Boolean): String? {
+        val prevDuty = session.duty.value
         dutyChangedAtMs = SystemClock.elapsedRealtime()
         session.setDuty(online)
         if (online) location.startUpdates() else location.stopUpdates()
         val fix = if (online) location.freshFix(5_000L).first else null
+        fun rollbackDuty() {
+            session.setDuty(prevDuty)
+            if (prevDuty) location.startUpdates() else {
+                location.stopUpdates()
+                onDutyForcedOff()
+            }
+            publish()
+        }
         return when (val r = repo.duty(online, fix?.lat, fix?.lng)) {
             is ApiResult.Ok -> {
                 if (online && fix != null) lastLocationPushAtMs = SystemClock.elapsedRealtime()
+                _state.update { it.copy(serverOnline = r.data.online, effectiveOnline = r.data.effectiveOnline) }
                 pollOnce()
                 publish()
                 null
             }
             is ApiResult.Unauthorized -> { signedOut(); "Sessiya tugagan. Qayta kiring." }
-            is ApiResult.Offline -> "Internet yöq. Qayta urinib köring."
-            is ApiResult.Locked -> "Biroz kuting."
+            is ApiResult.Offline -> { rollbackDuty(); "Internet yöq. Qayta urinib köring." }
+            is ApiResult.Locked -> { rollbackDuty(); "Biroz kuting." }
             is ApiResult.Failed -> {
                 if (online && r.error == "COURIER_BLOCKED") {
                     forceDutyOff()
                     _state.update { it.copy(dutyOffReason = "BLOCKED", blockedUntil = r.blockedUntil) }
                     formatError(r)
-                } else r.message ?: "Holatni özgartirib bölmadi."
+                } else {
+                    rollbackDuty()
+                    r.message ?: "Holatni özgartirib bölmadi."
+                }
             }
         }
     }
@@ -249,12 +272,18 @@ class CourierEngine(
                 session.setHasActiveDelivery(activeCount > 0)
                 location.setHighFrequency(activeCount > 0)
                 val duty = r.data.duty
-                // K8: the server switched duty off (3 missed offers, silence, block). Follow it, unless the courier
-                // just toggled (a poll in flight may still carry the old answer) or still carries an order (GPS must stay on).
-                if (!r.data.online && duty?.offReason != null && session.duty.value && activeCount == 0 &&
-                    SystemClock.elapsedRealtime() - dutyChangedAtMs > DUTY_SYNC_GRACE_MS
-                ) {
-                    forceDutyOff()
+                // K8 + split-brain sync: keep phone duty aligned with server `online` outside the toggle grace window.
+                if (SystemClock.elapsedRealtime() - dutyChangedAtMs > DUTY_SYNC_GRACE_MS) {
+                    if (!r.data.online && session.duty.value && activeCount == 0) {
+                        forceDutyOff()
+                    } else if (r.data.online && !session.duty.value) {
+                        session.setDuty(true)
+                        location.startUpdates()
+                        publish()
+                    }
+                }
+                if (r.data.online && !r.data.effectiveOnline && location.latest.value != null) {
+                    lastLocationPushAtMs = 0L
                 }
                 _state.update {
                     it.copy(
@@ -288,8 +317,11 @@ class CourierEngine(
         val intervalMs = if (activeCount > 0) ACTIVE_LOCATION_PUSH_MS else LOCATION_PUSH_MS
         if (!force && nowElapsed - lastLocationPushAtMs < intervalMs) return
         val fix = location.latest.value ?: location.freshFix(5_000L).first ?: return
-        when (repo.location(fix.lat, fix.lng, fix.bearing, fix.mock)) {
-            is ApiResult.Ok -> lastLocationPushAtMs = SystemClock.elapsedRealtime()
+        when (val r = repo.location(fix.lat, fix.lng, fix.bearing, fix.mock)) {
+            is ApiResult.Ok -> {
+                lastLocationPushAtMs = SystemClock.elapsedRealtime()
+                _state.update { it.copy(serverOnline = r.data.online, effectiveOnline = r.data.effectiveOnline) }
+            }
             is ApiResult.Unauthorized -> signedOut()
             else -> {}
         }

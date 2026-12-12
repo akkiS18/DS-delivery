@@ -11,7 +11,7 @@ import { isPaymentCleared } from '../payment/status.js';
 import { mapLinks } from '../taxi/map-links.js';
 import { isValidPoint, type LatLng } from './geo.js';
 import { loadCourierBalanceFromLedger, recordDeliveryLedgerTx } from './ledger.js';
-import { clearLiveLocation, recordLiveLocation } from './live-location.js';
+import { clearLiveLocation, getLiveLocation, recordLiveLocation } from './live-location.js';
 import { loadCourierSettings } from './settings.js';
 import { isProdRealMode } from './test-order.js';
 import { noteMockLocation } from './track.js';
@@ -275,14 +275,18 @@ export async function getCourierState(courierId: string, now = new Date()) {
     }),
   ]);
   if (!courier) throw new Error('KURYER_TOPILMADI');
+  const live = getLiveLocation(courierId, now.getTime());
+  const liveAt = live ? new Date(live.updatedAt) : null;
+  const freshestLocationAt =
+    liveAt && (!courier.lastLocationAt || liveAt > courier.lastLocationAt) ? liveAt : courier.lastLocationAt;
   const cashLimitSom = courier.cashLimitSom ?? settings.defaultCashLimitSom;
   const balance = await loadBalanceForCourier(db, courierId, cashLimitSom, now);
   return {
     serverNow: now.toISOString(),
     courier: { id: courier.id, name: courier.name, phone: courier.phone, transport: courier.transport },
     online: courier.isOnline,
-    effectiveOnline: isCourierOnline(courier, now),
-    lastLocationAt: iso(courier.lastLocationAt),
+    effectiveOnline: isCourierOnline({ ...courier, lastLocationAt: freshestLocationAt }, now),
+    lastLocationAt: iso(freshestLocationAt),
     /** K8: why the system switched duty off (MISSED_OFFERS | SILENT | BLOCKED), the block, and active strikes of the last 30 days. */
     duty: {
       offReason: courier.isOnline ? null : courier.dutyOffReason,
