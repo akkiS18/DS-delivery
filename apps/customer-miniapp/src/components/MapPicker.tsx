@@ -8,6 +8,7 @@ import { t } from '../i18n';
 import { api } from '../lib/api';
 import { filterLandmarks, landmarkMeta } from '../lib/landmarkKinds';
 import { addressHint, CHIP_COUNT, CHIP_RADIUS_METERS, NOTE_RADIUS_METERS, nearbyLandmarks, roundedMeters, type Landmark } from '../lib/landmarks';
+import { locateBest, ROUGH_METERS } from '../lib/locate';
 import { insideBounds, MAP_BOUNDS, roundPoint, TOWN_CENTER, type LatLng, type MapState } from '../lib/mapConfig';
 import { computeLabelLayout, type LabelLayout } from '../lib/mapLabels';
 import { buildVectorStyle, isDarkTheme, loadPaxtachiArchive } from '../lib/pmtilesMap';
@@ -56,6 +57,10 @@ export default function MapPicker({ value, onPick, onState }: Props) {
   const report = useRef(onState); report.current = onState;
 
   const [note, setNote] = useState('');
+  const [locating, setLocating] = useState(false);
+  const stopLocate = useRef<(() => void) | null>(null);
+  /** The customer took over (moved the map, chose a place) or left: a later GPS answer must not move the pin again. */
+  const endLocate = useRef(() => { stopLocate.current?.(); stopLocate.current = null; setLocating(false); });
   const [chosen, setChosen] = useState(value !== null);
   const [landmarks, setLandmarks] = useState<Landmark[]>([]);
   const [center, setCenter] = useState<LatLng>(value ?? TOWN_CENTER);
@@ -115,6 +120,7 @@ export default function MapPicker({ value, onPick, onState }: Props) {
   }, [recomputeLabels]);
 
   const chooseLandmark = useCallback((l: Landmark) => {
+    endLocate.current();
     const map = mapRef.current;
     map?.easeTo({ center: [l.lng, l.lat], zoom: Math.max(map.getZoom(), 16.8), duration: 400 });
     pick.current(roundPoint(l), l.name);
@@ -169,6 +175,7 @@ export default function MapPicker({ value, onPick, onState }: Props) {
         map.on('error', e => console.warn('[map] error', e.error));
         map.on('movestart', e => {
           if ((e as { originalEvent?: unknown }).originalEvent) {
+            endLocate.current();
             setDragging(true);
             setSearchOpen(false);
           }
@@ -196,6 +203,7 @@ export default function MapPicker({ value, onPick, onState }: Props) {
 
     return () => {
       cancelled = true;
+      stopLocate.current?.();
       window.clearTimeout(timer);
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
@@ -275,10 +283,13 @@ export default function MapPicker({ value, onPick, onState }: Props) {
 
   const locate = () => {
     if (!navigator.geolocation) { setNote(t('Joylashuvni aniqlab bo‘lmadi')); return; }
-    navigator.geolocation.getCurrentPosition(
-      p => {
-        const here = roundPoint({ lat: p.coords.latitude, lng: p.coords.longitude });
-        if (!insideBounds(here)) { setNote(t('Siz xarita hududidan tashqaridasiz — pinni qo‘lda qo‘ying')); return; }
+    endLocate.current();
+    setLocating(true);
+    stopLocate.current = locateBest({
+      onFix: (fix, last) => {
+        if (last) setLocating(false);
+        const here = roundPoint(fix);
+        if (!insideBounds(here)) { endLocate.current(); setNote(t('Siz xarita hududidan tashqaridasiz — pinni qo‘lda qo‘ying')); return; }
         const map = mapRef.current;
         if (map) {
           if (!userMarkerRef.current) {
@@ -295,12 +306,11 @@ export default function MapPicker({ value, onPick, onState }: Props) {
         }
         pick.current(here);
         setChosen(true);
-        setNote('');
+        setNote(last && fix.accuracy > ROUGH_METERS ? t('Joylashuv taxminiy (±{n} m): xaritani surib, belgini uyingiz ustiga qo‘ying', { n: Number.isFinite(fix.accuracy) ? Math.round(fix.accuracy) : '?' }) : '');
         setRippleKey(k => k + 1);
       },
-      () => setNote(t('Joylashuvga ruxsat berilmadi')),
-      { timeout: 8000, maximumAge: 60_000 },
-    );
+      onProblem: p => { setLocating(false); setNote(p === 'denied' ? t('Joylashuvga ruxsat berilmadi') : t('Joylashuvni aniqlab bo‘lmadi')); },
+    });
   };
 
   return (
@@ -453,7 +463,9 @@ export default function MapPicker({ value, onPick, onState }: Props) {
             <Icon as={MapPin} size={20} />
           </div>
           <div className="map-near-body">
-            {note ? (
+            {locating ? (
+              <div className="map-near-sub">{t('Aniq joylashuv olinmoqda…')}</div>
+            ) : note ? (
               <div className="small err">{note}</div>
             ) : nearest ? (
               <>

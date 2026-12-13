@@ -164,6 +164,8 @@ export const RU: Record<string, string> = {
   'Joylashuvni qo‘shish (ixtiyoriy)': 'Добавить местоположение (необязательно)',
   'Joylashuvni aniqlab bo‘lmadi': 'Не удалось определить местоположение',
   'Joylashuvga ruxsat berilmadi': 'Нет доступа к местоположению',
+  'Aniq joylashuv olinmoqda…': 'Уточняем местоположение…',
+  'Joylashuv taxminiy (±{n} m): xaritani surib, belgini uyingiz ustiga qo‘ying': 'Местоположение примерное (±{n} м): сдвиньте карту, чтобы метка встала на ваш дом',
   'Xarita': 'Карта',
   'Joylashuvim': 'Моё местоположение',
   'Yaqin joylar': 'Рядом',

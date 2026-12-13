@@ -87,8 +87,14 @@ body {
   color: #64748B;
 }
 
+/* The icon stands exactly on the place; its name stands beside it, or is left out where there is no room. */
+.pl-badge,
+.pl-dot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+
 .pl-badge {
-  flex: none;
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -101,7 +107,6 @@ body {
 }
 
 .pl-dot {
-  flex: none;
   width: 11px;
   height: 11px;
   border-radius: 50%;
@@ -129,9 +134,10 @@ html[data-sat="1"] .pl-label.street .pl-txt {
   color: #E2E8F0;
 }
 
+/* Map markers (.cr-puck, .cr-pin) must not set `position`: MapLibre places them absolutely. With `relative` every marker stood lower than its
+   real point by the height of the markers before it: 44-114 px, up to a few hundred metres (2026-12-13, tests/map-markers.test.ts). */
 /* Courier Navigation Chevron Puck (Uber / Yandex style) */
 .cr-puck {
-  position: relative;
   width: 44px;
   height: 44px;
   display: flex;
@@ -194,7 +200,6 @@ html[data-sat="1"] .pl-label.street .pl-txt {
 
 /* High-contrast teardrop pins */
 .cr-pin {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;

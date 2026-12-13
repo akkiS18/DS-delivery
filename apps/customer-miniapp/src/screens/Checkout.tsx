@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Banknote, ChevronLeft, ChevronRight, CircleCheck, CreditCard, Footprints, MapPin, ShoppingBag, ShoppingBasket, Smartphone, Truck } from 'lucide-react';
 import { Fold, PayTile, Tile } from '../components/Choice';
 import { LocationPicker } from '../components/LocationPicker';
-import type { MapState } from '../lib/mapConfig';
+import { roundPoint, type MapState } from '../lib/mapConfig';
+import { locateBest } from '../lib/locate';
 import { PlatformLine, TaxiFareBox } from '../components/PriceLines';
 import { Button, Empty, Icon, Sheet, Spinner, StickyAction } from '../components/ui';
 import { api, ApiError, type CheckoutBody } from '../lib/api';
@@ -164,9 +165,10 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
 
   const locate = () => {
     if (!navigator.geolocation) { toast(t('Joylashuvni aniqlab bo‘lmadi')); return; }
-    navigator.geolocation.getCurrentPosition(
-      p => { setCoords({ lat: Number(p.coords.latitude.toFixed(6)), lng: Number(p.coords.longitude.toFixed(6)) }); toast(t('Joylashuv qo‘shildi')); },
-      () => toast(t('Joylashuvga ruxsat berilmadi')), { timeout: 8000, maximumAge: 60_000 });
+    locateBest({
+      onFix: (fix, last) => { setCoords(roundPoint(fix)); if (last) toast(t('Joylashuv qo‘shildi')); },
+      onProblem: p => toast(p === 'denied' ? t('Joylashuvga ruxsat berilmadi') : t('Joylashuvni aniqlab bo‘lmadi')),
+    });
   };
 
   const goToDelivery = () => window.setTimeout(() => document.getElementById('co-delivery')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);

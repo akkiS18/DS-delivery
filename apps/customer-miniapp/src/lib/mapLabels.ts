@@ -56,6 +56,10 @@ export function estimateLabelWidth(text: string): number {
   return Math.min(138, Math.max(46, Math.ceil(text.length * 6.8) + 16));
 }
 
+/** A name more than this many pixels away from its place is better not shown: it would seem to belong to something else. */
+export const NAME_MAX_PX = 24;
+export const nameStaysNear = (p: PlacedLabel): boolean => Math.hypot(p.anchorX - p.x, p.anchorY - p.y) <= NAME_MAX_PX;
+
 function insideViewport(r: Rect, vp: { width: number; height: number }): boolean {
   return r.left >= MARGIN && r.top >= MARGIN && r.right <= vp.width - MARGIN && r.bottom <= vp.height - MARGIN;
 }

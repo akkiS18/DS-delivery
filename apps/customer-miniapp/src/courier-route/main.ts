@@ -5,7 +5,7 @@ import { layers, namedFlavor } from '@protomaps/basemaps';
 import { PMTiles, Protocol } from 'pmtiles';
 import type { Feature, FeatureCollection, LineString } from 'geojson';
 import { MAP_BOUNDS, MAP_FILE, TOWN_CENTER } from '../lib/mapConfig';
-import { computeLabelLayout } from '../lib/mapLabels';
+import { computeLabelLayout, nameStaysNear } from '../lib/mapLabels';
 import { BufferSource, loadWholeFile } from '../lib/mapSource';
 import {
   mergePlaces,
@@ -227,6 +227,15 @@ function makeBadgeSvg(pathD: string): SVGSVGElement {
   return svg;
 }
 
+function placeIconEl(place: MapPlace): HTMLElement | null {
+  if (place.tier !== 'ds' && place.tier !== 'poi') return null;
+  const el = document.createElement(place.tier === 'ds' ? 'span' : 'i');
+  el.className = place.tier === 'ds' ? 'pl-badge' : 'pl-dot';
+  el.style.background = placeColor(place.kind);
+  if (place.tier === 'ds') el.appendChild(makeBadgeSvg(placeIconPath(place.kind)));
+  return el;
+}
+
 function renderPlaceLabels(): void {
   const m = map;
   if (!m || !mapLoaded || mergedPlaces.length === 0) {
@@ -270,26 +279,23 @@ function renderPlaceLabels(): void {
 
   const layout = computeLabelLayout(inputs, Math.max(zoom, 15.3), { width, height });
   const frag = document.createDocumentFragment();
+  const eta = etaEl?.getBoundingClientRect(); // the minutes and kilometres stay readable
   for (const placed of layout.placed) {
     const place = byId.get(placed.id);
     if (!place) continue;
+    // The icon never leaves its point. A name without room beside it would seem to belong to another building, so it is left out (zoom in to see it).
+    if (eta && placed.x > eta.left - 9 && placed.x < eta.right + 9 && placed.y > eta.top - 9 && placed.y < eta.bottom + 9) continue;
+    const icon = placeIconEl(place);
+    if (icon) {
+      icon.style.left = `${placed.x}px`;
+      icon.style.top = `${placed.y}px`;
+      frag.appendChild(icon);
+    }
+    if (!nameStaysNear(placed)) continue;
     const el = document.createElement('div');
     el.className = `pl-label ${place.tier}`;
     el.style.left = `${placed.left}px`;
     el.style.top = `${placed.top}px`;
-
-    if (place.tier === 'ds') {
-      const badge = document.createElement('span');
-      badge.className = 'pl-badge';
-      badge.style.background = placeColor(place.kind);
-      badge.appendChild(makeBadgeSvg(placeIconPath(place.kind)));
-      el.appendChild(badge);
-    } else if (place.tier === 'poi') {
-      const dot = document.createElement('i');
-      dot.className = 'pl-dot';
-      dot.style.background = placeColor(place.kind);
-      el.appendChild(dot);
-    }
 
     const span = document.createElement('span');
     span.className = 'pl-txt';

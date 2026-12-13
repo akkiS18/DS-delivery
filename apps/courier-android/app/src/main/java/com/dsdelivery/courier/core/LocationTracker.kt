@@ -28,6 +28,8 @@ data class GeoFix(
     val speedMps: Float? = null,
     /** K8: the OS marks this fix as coming from a mock (fake) location app. */
     val mock: Boolean = false,
+    /** When this point was really measured; [atMs] also moves on when a rougher point only confirms it. */
+    val measuredAtMs: Long = atMs,
 )
 
 enum class LocationProblem { NO_PERMISSION, NO_PROVIDER, TIMEOUT }
@@ -114,7 +116,7 @@ class LocationTracker(private val context: Context) {
         val now = System.currentTimeMillis()
         return listOfNotNull(gps, net)
             .filter { now - it.time <= maxAgeMs }
-            .maxByOrNull { it.time }
+            .minByOrNull { if (it.hasAccuracy()) it.accuracy else Float.MAX_VALUE }
     }
 
     @SuppressLint("MissingPermission")
@@ -135,6 +137,11 @@ class LocationTracker(private val context: Context) {
             speedMps = if (loc.hasSpeed()) loc.speed else null,
             mock = isMock(loc),
         )
+        val cur = _latest.value
+        if (FixChoice.keepCurrent(cur, fix)) {
+            _latest.value = cur!!.copy(atMs = fix.atMs)
+            return
+        }
         _latest.value = fix
         if (live) runCatching { onLiveFix?.invoke(fix) }
     }
@@ -143,12 +150,12 @@ class LocationTracker(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) loc.isMock
         else @Suppress("DEPRECATION") loc.isFromMockProvider
 
-    /** Uses a very recent fix (<= 20 s) if available, otherwise queries all enabled providers in parallel. */
+    /** Uses a very recent exact fix (<= 20 s) if available, otherwise asks all enabled providers; a rough network answer waits a little for GPS. */
     @SuppressLint("MissingPermission")
     suspend fun freshFix(timeoutMs: Long = 10_000L): Pair<GeoFix?, LocationProblem?> {
         if (!hasPermission()) return null to LocationProblem.NO_PERMISSION
         val cur = _latest.value
-        if (cur != null && System.currentTimeMillis() - cur.atMs <= FRESH_WINDOW_MS) {
+        if (cur != null && System.currentTimeMillis() - cur.atMs <= FRESH_WINDOW_MS && cur.accuracyM <= FixChoice.EXACT_M) {
             return cur to null
         }
         val providers = buildList {
@@ -182,9 +189,23 @@ class LocationTracker(private val context: Context) {
             mainHandler.post {
                 if (done) return@post
                 var failedCount = 0
+                var waitingForGps = false
+                /** The network answers first, but 50-200 m off: give GPS a few seconds before settling for it. */
+                fun onProviderFix(provider: String, loc: Location) {
+                    record(loc, live = true)
+                    val gotExact = (_latest.value?.accuracyM ?: Float.MAX_VALUE) <= FixChoice.EXACT_M
+                    if (gotExact || provider == LocationManager.GPS_PROVIDER || LocationManager.GPS_PROVIDER !in providers || failedCount > 0) {
+                        finish(_latest.value, null)
+                    } else if (!waitingForGps) {
+                        waitingForGps = true
+                        mainHandler.postDelayed({ finish(_latest.value, null) }, GPS_WAIT_MS)
+                    }
+                }
                 fun onProviderMiss() {
                     failedCount++
-                    if (failedCount >= providers.size) {
+                    if (waitingForGps) {
+                        finish(_latest.value, null)
+                    } else if (failedCount >= providers.size) {
                         val fallback = _latest.value ?: bestLastKnown(SEED_WINDOW_MS)?.let { loc ->
                             record(loc, live = false)
                             _latest.value
@@ -201,8 +222,7 @@ class LocationTracker(private val context: Context) {
                             lm.getCurrentLocation(provider, cs, context.mainExecutor) { loc ->
                                 if (done) return@getCurrentLocation
                                 if (loc != null) {
-                                    record(loc, live = true)
-                                    finish(_latest.value, null)
+                                    onProviderFix(provider, loc)
                                 } else {
                                     onProviderMiss()
                                 }
@@ -214,8 +234,7 @@ class LocationTracker(private val context: Context) {
                     for (provider in providers) {
                         val single = LocationListener { loc ->
                             if (done) return@LocationListener
-                            record(loc, live = true)
-                            finish(_latest.value, null)
+                            onProviderFix(provider, loc)
                         }
                         singles.add(single)
                         val started = runCatching {
@@ -241,5 +260,6 @@ class LocationTracker(private val context: Context) {
         val PERMISSIONS = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         private const val FRESH_WINDOW_MS = 20_000L
         private const val SEED_WINDOW_MS = 60_000L
+        private const val GPS_WAIT_MS = 4_000L
     }
 }
