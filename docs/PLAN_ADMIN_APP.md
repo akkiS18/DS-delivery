@@ -17,7 +17,7 @@ Kommit qilinmagan `admin-routes.ts` (x-admin-id sarlavhasi, zaif autentifikatsiy
 - Server qurilmaga bog'langan uzoq muddatli sessiya beradi (token faqat xesh ko'rinishida saqlanadi; `AdminSession` jadvali, bekor qilish mumkin: Telegramda `/logoutall`).
 - Kodda urinishlar cheklangan (rate limit), kod 5 daqiqa amal qiladi, bir marta ishlaydi.
 - Ilovada qo'shimcha **PIN yoki barmoq izi** qulfi; xavfli amallarda qayta so'raladi.
-- Karta raqamlari ekranda faqat tasdiqlash oynasida to'liq ko'rinadi; ekran tasviri olish (FLAG_SECURE) o'chiriladi.
+- Karta raqamlari ekranda faqat tasdiqlash oynasida to'liq ko'rinadi; ekran tasviri olishga ruxsat bor (egasi 2026-12-15: FLAG_SECURE olib tashlandi).
 
 ## 4. "Diqqat" tizimi (asosiy qiymat)
 Server har 10–15 soniyada qoidalarni tekshiradi va ochiq **diqqat elementlari** ro'yxatini beradi (`GET /admin/attention`). Ilovadagi fon xizmati (foreground service, restoran ilovasidagi `WatchService` kabi) shuni so'rab turadi va yangi element chiqsa **alarm** chaladi. Har bir element: kimga (restoran, telefon), nima bo'ldi, qancha vaqt, "Qo'ng'iroq" va "Qo'ng'iroq qildim / Hal qilindi" tugmalari. Tasdiqlangunga qadar har 2–3 daqiqada qayta ovoz chiqadi. Bir vaqtda Telegramga ham xabar ketadi (zaxira kanal).

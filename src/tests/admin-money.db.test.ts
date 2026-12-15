@@ -72,6 +72,7 @@ test('every money route needs an admin session and the switch', async () => {
     assert.equal((await api(m, u, undefined, { authorization: `Bearer ${'x'.repeat(43)}` })).statusCode, 401, u);
   }
   assert.equal((await api('POST', '/money/reviews/x/handle', { action: 'OTHER', note: 'x'.repeat(12) }, {})).statusCode, 401);
+  assert.equal((await api('POST', '/money/reviews/x/link', { orderId: 'y' }, {})).statusCode, 401);
   assert.equal((await api('POST', '/cards/x/decision', { decision: 'APPROVE' }, {})).statusCode, 401);
   assert.equal((await api('POST', '/pool/cards', { number: '1', holderName: 'x' }, {})).statusCode, 401);
   assert.equal((await api('POST', '/pool/collect', { slug: 'ab', on: true }, {})).statusCode, 401);

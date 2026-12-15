@@ -2,6 +2,7 @@ import type { Prisma, TaxiDispatchStatus } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import type { LandmarkPoint } from '../landmarks/geo.js';
 import { activeLandmarks, landmarkNote } from '../landmarks/service.js';
+import { distanceText, drivingMeters } from '../orders/driving.js';
 import { completeDelivery, respondToTaxi, taxiDispatchDetails } from '../taxi/service.js';
 import type { OperatorAction } from '../taxi/workflow.js';
 import { actOnTaxiDemo, demoRequestView, getTaxiDemoRequest, listTaxiDemoRequests } from './demo.js';
@@ -37,7 +38,7 @@ const include = {
   order: { select: {
     code: true, status: true, addressText: true, deliveryLat: true, deliveryLng: true, phoneSnapshot: true, totalSom: true,
     prepMinutes: true, preparingStartedAt: true, readyAt: true, paymentIsTest: true,
-    restaurant: { select: { name: true, pickupAddress: true, pickupPhone: true } },
+    restaurant: { select: { name: true, pickupAddress: true, pickupPhone: true, pickupLat: true, pickupLng: true } },
     payment: { select: { method: true } },
     courierDeliveries: { where: { status: 'FALLBACK_TAXI' }, select: { id: true }, take: 1 },
   } },
@@ -50,14 +51,15 @@ type Row = Omit<Prisma.TaxiDispatchGetPayload<{ include: typeof include }>, 'ord
 
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 
-export function toRequestView(d: Row, landmarks?: readonly LandmarkPoint[]) {
+export async function toRequestView(d: Row, landmarks?: readonly LandmarkPoint[]) {
   const o = d.order;
-  // The nearest landmark is added to the address text, so the installed taxi apps show it without any change.
+  // The distance and the nearest landmark are added to the address text, so the installed taxi apps (phone and Windows) show them without any change.
+  const roadM = await drivingMeters(o.restaurant.pickupLat, o.restaurant.pickupLng, o.deliveryLat, o.deliveryLng);
   const note = landmarkNote(o.deliveryLat, o.deliveryLng, landmarks);
   const dsPaysTaxi = (o.courierDeliveries?.length ?? 0) > 0 && o.payment?.method !== 'CASH';
   const estimatedReadyAt: Date | null = null; // no preparation time is promised any more (2026-10-27): the driver goes by the "Tayyor" signal
   const ready = o.status === 'READY';
-  const baseAddress = note ? `${o.addressText}\n${note}` : o.addressText;
+  const baseAddress = [o.addressText, roadM === null ? null : `🚗 Restorandan mashina yo‘li: ${distanceText(roadM)}`, note].filter(Boolean).join('\n');
   const address = dsPaysTaxi ? `${baseAddress}\n💳 Yo‘l haqini DS to‘laydi — mijozdan pul olmang` : baseAddress;
   return {
     id: d.id,
@@ -82,7 +84,7 @@ export function toRequestView(d: Row, landmarks?: readonly LandmarkPoint[]) {
     deliverBlockedReason: d.status === 'ASSIGNED' && !ready ? ERRORS.BUYURTMA_HALI_TAYYOR_EMAS! : null,
   };
 }
-export type TaxiRequestView = ReturnType<typeof toRequestView>;
+export type TaxiRequestView = Awaited<ReturnType<typeof toRequestView>>;
 
 export async function listRequests(companyId: string, now = new Date()) {
   const [active, history] = await Promise.all([
@@ -95,8 +97,9 @@ export async function listRequests(companyId: string, now = new Date()) {
   // An admin "sinov" request (taxi-app/demo.ts) is shown next to the real ones, oldest first, and never reaches the history list.
   const demo = (await listTaxiDemoRequests(companyId, now)).map(d => demoRequestView(d, now));
   const landmarks = await activeLandmarks().catch(() => []); // a failure to read landmarks must never hide the requests
-  const shown = [...active.map(d => toRequestView(d, landmarks)), ...demo].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  return { serverNow: now.toISOString(), active: shown, history: history.map(d => toRequestView(d, landmarks)) };
+  const [open, closed] = await Promise.all([active, history].map(list => Promise.all(list.map(d => toRequestView(d, landmarks)))));
+  const shown = [...open!, ...demo].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return { serverNow: now.toISOString(), active: shown, history: closed! };
 }
 
 export async function getRequest(companyId: string, dispatchId: string): Promise<TaxiRequestView | null> {

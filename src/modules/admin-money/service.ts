@@ -1,6 +1,7 @@
 import { db } from '../../lib/db.js';
 import { cardForAdmin, cardsForAdmin, groupCard, maskCard, statusOf, type CardStatus } from '../restaurant-cards/service.js';
 import { cardTurnoverSom, poolCapSom, POOL_TURNOVER_DAYS } from '../payment/pool.js';
+import { linkCandidates, type LinkCandidate } from '../payment/late-link.js';
 import { REVIEW_ACTIONS, REVIEW_ACTION_LABEL, explainReason } from '../payment/review-reasons.js';
 import { listStaleUnverified, listUnhandledReviews } from '../payment/review.js';
 import { TURNOVER_HIGH, TURNOVER_MID } from '../admin-attention/service.js';
@@ -16,6 +17,8 @@ export interface MoneySnapshot {
   reviews: Array<{
     id: string; cardLast4: string; amountSom: number; occurredAt: string; emailReceivedAt: string | null;
     reason: string | null; reasonText: string; source: string; restaurantName: string | null;
+    /** Expired orders this money can be joined to (payment/late-link.ts); empty for most items. */
+    candidates: LinkCandidate[];
   }>;
   stale: Array<{ orderCode: string | null; restaurantName: string; restaurantPhone: string | null; amountSom: number; matchedAt: string }>;
   actions: Array<{ action: string; label: string }>;
@@ -23,10 +26,11 @@ export interface MoneySnapshot {
 
 export async function moneySnapshot(): Promise<MoneySnapshot> {
   const [reviews, stale] = await Promise.all([listUnhandledReviews(50), listStaleUnverified(10)]);
+  const candidates = await Promise.all(reviews.map(r => linkCandidates(r.id)));
   return {
-    reviews: reviews.map(r => ({
+    reviews: reviews.map((r, i) => ({
       id: r.id, cardLast4: r.cardLast4, amountSom: som(r.amountTiyin), occurredAt: r.occurredAt.toISOString(), emailReceivedAt: r.emailReceivedAt?.toISOString() ?? null,
-      reason: r.reason, reasonText: explainReason(r.reason), source: r.source, restaurantName: r.restaurantName,
+      reason: r.reason, reasonText: explainReason(r.reason), source: r.source, restaurantName: r.restaurantName, candidates: candidates[i]!,
     })),
     stale: stale.map(s => ({ orderCode: s.orderCode, restaurantName: s.restaurantName, restaurantPhone: s.restaurantPhone, amountSom: som(s.amountTiyin), matchedAt: s.matchedAt.toISOString() })),
     actions: REVIEW_ACTIONS.map(a => ({ action: a, label: REVIEW_ACTION_LABEL[a] })),

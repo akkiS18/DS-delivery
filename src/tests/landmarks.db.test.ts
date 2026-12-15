@@ -139,8 +139,8 @@ test('the taxi app request shows the landmark under the address (so installed ap
       preparingStartedAt: null, readyAt: null, paymentIsTest: false, restaurant: { name: 'R', pickupAddress: null, pickupPhone: null }, payment: { method: 'CARD' } },
   });
   const { toRequestView } = await import('../modules/taxi-app/service.js');
-  const withNote = toRequestView(row(T.lat + 0.001, T.lng) as never, [lm]);
+  const withNote = await toRequestView(row(T.lat + 0.001, T.lng) as never, [lm]);
   assert.match(withNote.delivery.address, /^Ko‘cha 5\nMo‘ljal: .*Bank.* \(~\d+ m\)$/);
-  assert.equal(toRequestView(row(null, null) as never, [lm]).delivery.address, 'Ko‘cha 5', 'no point, no note');
-  assert.equal(toRequestView(row(T.lat + 0.1, T.lng) as never, [lm]).delivery.address, 'Ko‘cha 5', 'too far to help');
+  assert.equal((await toRequestView(row(null, null) as never, [lm])).delivery.address, 'Ko‘cha 5', 'no point, no note');
+  assert.equal((await toRequestView(row(T.lat + 0.1, T.lng) as never, [lm])).delivery.address, 'Ko‘cha 5', 'too far to help');
 });

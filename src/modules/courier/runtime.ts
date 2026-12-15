@@ -7,6 +7,7 @@ import { recordStrikeTx } from '../customer-strikes/service.js';
 import type { LandmarkPoint } from '../landmarks/geo.js';
 import { activeLandmarks, landmarkNote } from '../landmarks/service.js';
 import { escapeHtml } from '../legal/pages.js';
+import { drivingMeters } from '../orders/driving.js';
 import { isPaymentCleared } from '../payment/status.js';
 import { mapLinks } from '../taxi/map-links.js';
 import { isValidPoint, type LatLng } from './geo.js';
@@ -89,10 +90,11 @@ function addressWithLandmark(addressText: string, lat: number | null, lng: numbe
   return note ? `${addressText}\n${note}` : addressText;
 }
 
-function toOfferView(o: OfferRow, landmarks: readonly LandmarkPoint[]) {
+async function toOfferView(o: OfferRow, landmarks: readonly LandmarkPoint[]) {
   const d = o.delivery;
   const ord = d.order;
   const r = ord.restaurant;
+  const roadM = await drivingMeters(r.pickupLat, r.pickupLng, ord.deliveryLat, ord.deliveryLng);
   return {
     id: o.id,
     deliveryId: d.id,
@@ -119,6 +121,8 @@ function toOfferView(o: OfferRow, landmarks: readonly LandmarkPoint[]) {
       address: addressWithLandmark(ord.addressText, ord.deliveryLat, ord.deliveryLng, landmarks),
       lat: ord.deliveryLat,
       lng: ord.deliveryLng,
+      /** Metres by car from the restaurant (orders/driving.ts); null when it cannot be measured. */
+      roadM,
       map: mapLinks(ord.deliveryLat, ord.deliveryLng),
     },
     food: {
@@ -130,9 +134,10 @@ function toOfferView(o: OfferRow, landmarks: readonly LandmarkPoint[]) {
   };
 }
 
-function toDeliveryView(d: DeliveryRow, landmarks: readonly LandmarkPoint[]) {
+async function toDeliveryView(d: DeliveryRow, landmarks: readonly LandmarkPoint[]) {
   const ord = d.order;
   const r = ord.restaurant;
+  const roadM = await drivingMeters(r.pickupLat, r.pickupLng, ord.deliveryLat, ord.deliveryLng);
   const ready = ord.status === 'READY';
   const actions: CourierDeliveryAction[] =
     d.status === 'ASSIGNED'
@@ -173,6 +178,8 @@ function toDeliveryView(d: DeliveryRow, landmarks: readonly LandmarkPoint[]) {
       address: addressWithLandmark(ord.addressText, ord.deliveryLat, ord.deliveryLng, landmarks),
       lat: ord.deliveryLat,
       lng: ord.deliveryLng,
+      /** Metres by car from the restaurant (orders/driving.ts); null when it cannot be measured. */
+      roadM,
       customerPhone: ord.phoneSnapshot ?? null,
       map: mapLinks(ord.deliveryLat, ord.deliveryLng),
     },
@@ -187,8 +194,8 @@ function toDeliveryView(d: DeliveryRow, landmarks: readonly LandmarkPoint[]) {
   };
 }
 
-export type CourierOfferView = ReturnType<typeof toOfferView>;
-export type CourierDeliveryView = ReturnType<typeof toDeliveryView>;
+export type CourierOfferView = Awaited<ReturnType<typeof toOfferView>>;
+export type CourierDeliveryView = Awaited<ReturnType<typeof toDeliveryView>>;
 
 async function loadBalanceForCourier(tx: Prisma.TransactionClient | typeof db, courierId: string, cashLimitSom: number, now: Date): Promise<CourierBalanceSummary> {
   return loadCourierBalanceFromLedger(tx, courierId, cashLimitSom, now);
@@ -293,9 +300,9 @@ export async function getCourierState(courierId: string, now = new Date()) {
       blockedUntil: isBlocked(courier.blockedUntil, now) ? iso(courier.blockedUntil) : null,
       activeStrikes: courier._count.strikes,
     },
-    offer: pendingOffers[0] ? toOfferView(pendingOffers[0], landmarks) : null,
-    activeDeliveries: active.map(d => toDeliveryView(d, landmarks)),
-    history: history.map(d => toDeliveryView(d, landmarks)),
+    offer: pendingOffers[0] ? await toOfferView(pendingOffers[0], landmarks) : null,
+    activeDeliveries: await Promise.all(active.map(d => toDeliveryView(d, landmarks))),
+    history: await Promise.all(history.map(d => toDeliveryView(d, landmarks))),
     balance,
   };
 }

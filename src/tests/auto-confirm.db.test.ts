@@ -7,6 +7,7 @@ import { placeOrder } from '../modules/orders/service.js';
 import { requestCancellation } from '../modules/refunds/service.js';
 import { takeStaffAction } from '../modules/restaurant/service.js';
 import { advanceGmailMatchedOrder, autoConfirmRealOrders } from '../modules/restaurant-orders/auto.js';
+import { LINK_MAX_AGE_MS, linkCandidates, linkLatePayment } from '../modules/payment/late-link.js';
 import { AUTO_GRACE_MS, deliverAutoConfirmRefusals, deliverPaidOrderAlerts } from '../bot/restaurant-alert.js';
 
 // Stage 8D: a trusted Gmail match of a REAL payment confirms itself and starts cooking; everything doubtful stays with people.
@@ -191,4 +192,63 @@ test('restaurant alerts: no "please confirm" while it confirms itself; "new paid
   const mineB = mine().filter(s => s.text.includes(`#${numB}`) && !s.text.startsWith('⏰'));
   assert.equal(mineB.length, 1);
   assert.match(mineB[0]!.text, /avtomatik tasdiqlanmadi/);
+});
+
+/** An order paid in time whose bank message came after the window had closed (order 37DNJ, 2026-12-15). */
+async function paidButExpired(minutesAgo = 57) {
+  const { id, pay } = await realOrder();
+  const opened = new Date(Date.now() - minutesAgo * 60_000);
+  await db.payment.update({ where: { id: pay.id }, data: { assignedAt: opened, expiresAt: new Date(opened.getTime() + 600_000) } });
+  await engine.maintenance();
+  assert.equal((await order(id)).status, 'PAYMENT_EXPIRED');
+  const sourceId = `ac-${randomUUID()}`;
+  const r = await engine.ingestGmail(sourceId, {
+    cardLast4: last4, amountTiyin: pay.amountTiyin, occurredAt: new Date(opened.getTime() + 60_000), emailReceivedAt: new Date(opened.getTime() + 32 * 60_000), minutePrecision: true, trustedSender: true,
+  });
+  assert.equal(r.status, 'REVIEW_REQUIRED');
+  return { id, pay, money: await db.incomingTransaction.findUniqueOrThrow({ where: { sourceId: `gmail:${sourceId}` } }) };
+}
+
+test('late bank message: an administrator joins it to the expired order once, and it goes to the kitchen the usual way', async () => {
+  const { id, pay, money } = await paidButExpired();
+  assert.equal(money.reason, 'DELAYED_NOTIFICATION');
+  const offered = await linkCandidates(money.id);
+  assert.deepEqual(offered.map(c => c.orderId), [id]);
+  assert.equal(offered[0]!.laterOrderCode, null);
+  await assert.rejects(linkLatePayment({ incomingId: money.id, orderId: id, adminId: customerTg }), /ADMIN_RUXSAT_YOQ/);
+  const taps = await Promise.all([1, 2, 3].map(() => linkLatePayment({ incomingId: money.id, orderId: id, adminId: adminTg })));
+  assert.deepEqual(taps.map(t => t.result).sort(), ['ALREADY_HANDLED', 'ALREADY_HANDLED', 'LINKED']);
+  assert.ok((await autoConfirmRealOrders(50)).confirmed.includes(id));
+  assert.equal((await order(id)).status, 'PREPARING');
+  const p = await payment(pay.id);
+  assert.equal(p.status, 'CONFIRMED_MANUAL');
+  assert.equal(p.matchedTransactionId, money.id);
+  assert.equal(await db.orderEvent.count({ where: { orderId: id, action: 'LATE_PAYMENT_LINKED', actorTelegramId: adminTg } }), 1);
+  assert.equal(await db.taxiDispatch.count({ where: { orderId: id } }), 1);
+  assert.deepEqual(await linkCandidates(money.id), []);
+});
+
+test('late money is never joined to a wrong, cancelled, refunded or old order, nor when the message itself is doubtful', async () => {
+  const a = await paidButExpired();
+  const b = await paidButExpired();
+  assert.equal((await linkLatePayment({ incomingId: a.money.id, orderId: b.id, adminId: adminTg })).result, 'CHANGED', 'another amount');
+  assert.equal((await linkLatePayment({ incomingId: 'nope', orderId: a.id, adminId: adminTg })).result, 'NOT_FOUND');
+  await db.order.update({ where: { id: a.id }, data: { status: 'CANCELLED' } });
+  assert.deepEqual(await linkCandidates(a.money.id), []);
+  assert.equal((await linkLatePayment({ incomingId: a.money.id, orderId: a.id, adminId: adminTg })).result, 'CHANGED');
+  for (const data of [{ reason: 'POSSIBLE_DUPLICATE_NOTIFICATION' }, { reason: 'DELAYED_NOTIFICATION', trustedSender: false }]) {
+    await db.incomingTransaction.update({ where: { id: b.money.id }, data });
+    assert.deepEqual(await linkCandidates(b.money.id), []);
+    assert.equal((await linkLatePayment({ incomingId: b.money.id, orderId: b.id, adminId: adminTg })).result, 'ALREADY_HANDLED');
+  }
+  assert.equal((await order(b.id)).status, 'PAYMENT_EXPIRED');
+  const old = await paidButExpired(LINK_MAX_AGE_MS / 60_000 + 5);
+  assert.deepEqual(await linkCandidates(old.money.id), []);
+});
+
+test('the administrator is told when the customer has ordered again since', async () => {
+  const { money } = await paidButExpired();
+  const again = await realOrder();
+  // the order rows are seconds apart here, as in life the second one is newer
+  assert.equal((await linkCandidates(money.id))[0]!.laterOrderCode, (await order(again.id)).code);
 });

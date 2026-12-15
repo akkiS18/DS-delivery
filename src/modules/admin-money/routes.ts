@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { db } from '../../lib/db.js';
 import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
+import { linkLatePayment } from '../payment/late-link.js';
 import { addPlatformCard, setCollectsToPlatform } from '../payment/pool-admin.js';
 import { REVIEW_ACTIONS } from '../payment/review-reasons.js';
 import { handleReview } from '../payment/review.js';
@@ -12,6 +13,7 @@ import { cardDetail, cardList, moneySnapshot, poolSnapshot } from './service.js'
 const idRe = /^[A-Za-z0-9_-]{1,40}$/;
 const idParams = z.object({ id: z.string().regex(idRe) }).strict();
 const handleSchema = z.object({ action: z.enum(REVIEW_ACTIONS), note: z.string().max(1000) }).strict();
+const linkSchema = z.object({ orderId: z.string().regex(idRe) }).strict();
 const decisionSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']) }).strict();
 // The number is validated (length, Luhn) by addPlatformCard; here only its shape, so a huge body never reaches the service.
 const platformCardSchema = z.object({ number: z.string().max(40), holderName: z.string().max(60) }).strict();
@@ -44,6 +46,18 @@ export async function adminMoneyRoutes(app: FastifyInstance): Promise<void> {
       if (code === 'AMAL_NOTOGRI') return reply.code(400).send({ error: 'ACTION_INVALID' });
       throw e;
     }
+  });
+
+  // The money belongs to an order that expired before the bank message came: the order is restored and goes to the restaurant.
+  app.post('/money/reviews/:id/link', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id } = idParams.parse(request.params);
+    const body = linkSchema.parse(request.body);
+    const r = await linkLatePayment({ incomingId: id, orderId: body.orderId, adminId: s.telegramUserId });
+    if (r.result === 'NOT_FOUND') return reply.code(404).send({ error: 'NOT_FOUND' });
+    if (r.result !== 'LINKED') return reply.code(409).send({ error: r.result === 'CHANGED' ? 'ORDER_NOT_LINKABLE' : 'MONEY_ALREADY_HANDLED' });
+    await db.adminAuditEvent.create({ data: { actorId: s.telegramUserId, action: 'LATE_PAYMENT_LINKED', targetType: 'IncomingTransaction', targetId: id, details: { orderCode: r.orderCode } } });
+    return { ok: true, result: r.result, orderCode: r.orderCode };
   });
 
   app.get('/cards', async request => {
