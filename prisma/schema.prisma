@@ -765,6 +765,13 @@ model SupportTicketMessage {
   nextAttemptAt     DateTime      @default(now()) @db.Timestamptz(3)
   failedAt          DateTime?     @db.Timestamptz(3)
   lastError         String?
+  // Owner decision 2026-12-16: an administrator's words are read only in the app chats. Telegram gets one short "open the chat" ping
+  // per unread run (notifyMessageId = that bot message). An administrator may delete his message: the row stays (audit), customers stop seeing it.
+  notifyMessageId   Int?
+  notifiedAt        DateTime?     @db.Timestamptz(3)
+  notifyRemovedAt   DateTime?     @db.Timestamptz(3)
+  deletedAt         DateTime?     @db.Timestamptz(3)
+  deletedBy         String?
 
   @@unique([senderTelegramId, telegramMessageId])
   @@unique([senderTelegramId, clientKey])

@@ -28,12 +28,12 @@ export async function listAppTickets(customerId: string): Promise<AppTicketSumma
     select: {
       id: true, number: true, orderId: true, message: true, status: true, createdAt: true, resolvedAt: true, customerSeenAt: true,
       order: { select: { code: true, restaurant: { select: { name: true } } } },
-      messages: { orderBy: { createdAt: 'desc' }, take: 1, select: { senderType: true, text: true, createdAt: true } },
+      messages: { where: { deletedAt: null }, orderBy: { createdAt: 'desc' }, take: 1, select: { senderType: true, text: true, createdAt: true } },
     },
   });
   if (!tickets.length) return [];
   const admin = await db.supportTicketMessage.groupBy({
-    by: ['ticketId'], where: { ticketId: { in: tickets.map(t => t.id) }, senderType: 'ADMIN' }, _max: { createdAt: true },
+    by: ['ticketId'], where: { ticketId: { in: tickets.map(t => t.id) }, senderType: 'ADMIN', deletedAt: null }, _max: { createdAt: true },
   });
   const lastAdmin = new Map(admin.map(g => [g.ticketId, g._max.createdAt]));
   return tickets.map(t => {
@@ -66,7 +66,8 @@ export async function appTicketThread(customerId: string, ticketId: string): Pro
     select: {
       id: true, number: true, orderId: true, message: true, status: true, createdAt: true,
       order: { select: { code: true, restaurant: { select: { name: true } } } },
-      messages: { orderBy: { createdAt: 'asc' }, take: 300, select: { id: true, senderType: true, text: true, createdAt: true } },
+      // A message an administrator deleted is gone for the customer (the row stays for the audit trail).
+      messages: { where: { deletedAt: null }, orderBy: { createdAt: 'asc' }, take: 300, select: { id: true, senderType: true, text: true, createdAt: true } },
     },
   });
   if (!t) return null;

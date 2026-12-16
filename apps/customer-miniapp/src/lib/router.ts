@@ -43,10 +43,13 @@ export function parseRoute(hash: string): Route {
 }
 
 /**
- * A t.me link's startapp value -> the first screen. Only `m_<restaurantId>` (that restaurant's menu) is known; anything else -> null (home).
+ * A t.me link's startapp value -> the first screen: `m_<restaurantId>` (that restaurant's menu) or `s_<ticketId>` (a support conversation,
+ * opened by the bot's "DS yordam sizga yozdi" ping; the server still shows it only to its owner); anything else -> null (home).
  * Used for ads and QR codes: the link opens the Mini App straight in one shop.
  */
 export function routeFromStartParam(p: string | null | undefined): Route | null {
+  const s = /^s_([A-Za-z0-9_-]{1,64})$/.exec(p ?? '');
+  if (s && s[1]) return { name: 'ticket', id: s[1] };
   const m = /^m_([A-Za-z0-9_-]{1,64})$/.exec(p ?? '');
   return m && m[1] ? { name: 'menu', id: m[1] } : null;
 }

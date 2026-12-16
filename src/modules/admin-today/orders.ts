@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
+import { drivingMeters } from '../orders/driving.js';
 
 /**
  * DS Admin "Bugun": each of today's real orders with who ordered, what, from which channel, who delivered it and when each step happened.
@@ -62,6 +63,8 @@ export interface TodayOrderView {
     deliveredAt: string | null;
     /** The customer pressed "Oldim" in the app. */
     customerReceivedAt: string | null;
+    /** Restaurant -> customer along car roads (same router as the taxi and courier apps); null = no car road near one of the points. */
+    roadM: number | null;
   };
   rating: number | null;
   tickets: number;
@@ -102,7 +105,7 @@ export const ORDER_SELECT = {
   addressText: true, deliveryLat: true, deliveryLng: true, deliveryMode: true,
   acceptedAt: true, paymentVerifiedAt: true, readyAt: true, selfDeliveredAt: true, pickedUpAt: true, customerReceivedAt: true,
   cancelledAt: true, cancelReason: true, rejectedAt: true, rejectReason: true,
-  restaurant: { select: { name: true, pickupPhone: true } },
+  restaurant: { select: { name: true, pickupPhone: true, pickupLat: true, pickupLng: true } },
   taxiCompany: { select: { name: true } },
   payment: { select: { method: true, status: true } },
   items: { where: { supersededAt: null }, orderBy: { id: 'asc' }, select: { name: true, quantity: true, subtotalSom: true } },
@@ -223,7 +226,9 @@ export async function mapOrderRows(rows: Row[]): Promise<TodayOrderView[]> {
     where: { customerId: { in: customerIds }, createdViaBot: true, paymentIsTest: false, isDemo: false },
     select: { customerId: true, createdAt: true },
   });
-  return rows.map(o => {
+  // Never throws and is cached, so a list of 30 cards costs a few milliseconds.
+  const roads = await Promise.all(rows.map(o => drivingMeters(o.restaurant.pickupLat, o.restaurant.pickupLng, o.deliveryLat, o.deliveryLng)));
+  return rows.map((o, i) => {
     const lastDispatch = o.taxiDispatches[o.taxiDispatches.length - 1];
     const taxiDelivered = o.taxiDispatches.find(d => d.deliveredAt);
     const restaurantDone = o.selfDeliveredAt ?? o.pickedUpAt;
@@ -261,6 +266,7 @@ export async function mapOrderRows(rows: Row[]): Promise<TodayOrderView[]> {
         confirmedBy: taxiDelivered ? 'TAXI' : o.courierDeliveredAt ?? courier?.deliveredAt ? 'COURIER' : restaurantDone ? 'RESTAURANT' : null,
         deliveredAt: iso(deliveredAtOf(o)),
         customerReceivedAt: iso(o.customerReceivedAt),
+        roadM: roads[i] ?? null,
       },
       rating: o.rating?.stars ?? null,
       tickets: o._count.supportTickets,

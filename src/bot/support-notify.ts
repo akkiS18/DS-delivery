@@ -1,5 +1,6 @@
 import { Markup, type Telegraf, type Context } from 'telegraf';
 import { db } from '../lib/db.js';
+import { pingCustomerForAdminMessage, removeStalePings } from './support-ping.js';
 import { supportAdminIds, ticketForAdmin, statusLabel, type AdminTicket } from '../modules/support/service.js';
 import { MAX_DELIVERY_ATTEMPTS, SEND_LEASE_MS, retryDelayMs } from '../modules/support/conversation.js';
 
@@ -131,6 +132,7 @@ function telegramCode(err: unknown): number | undefined {
  *  overlapping workers do not both send it; failures back off exponentially and end in failedAt (dead letter).
  *  `onlyTicketIds` restricts the run (used by tests so they never touch real rows). */
 export async function deliverSupportMessages<C extends Context>(bot: Telegraf<C>, onlyTicketIds?: string[]): Promise<void> {
+  await removeStalePings(bot, onlyTicketIds).catch(err => console.error('[SUPPORT PING]', err instanceof Error ? err.message : err));
   const due = await db.supportTicketMessage.findMany({
     where: { deliveredAt: null, failedAt: null, nextAttemptAt: { lte: new Date() },
       ...(onlyTicketIds ? { ticketId: { in: onlyTicketIds } } : {}) },
@@ -150,6 +152,10 @@ export async function deliverSupportMessages<C extends Context>(bot: Telegraf<C>
     if (toCustomer && !t.customer.telegramUserId) {
       // An app-only customer (no linked Telegram): the reply is read in the app's chat, there is nobody to message.
       await db.supportTicketMessage.update({ where: { id: m.id }, data: { deliveredAt: new Date(), deliveryAttempts: m.deliveryAttempts + 1, lastError: null } });
+      continue;
+    }
+    if (toCustomer) { // owner decision 2026-12-16: the text stays in the app chat; Telegram gets a short ping (support-ping.ts)
+      await pingCustomerForAdminMessage(bot, m.id);
       continue;
     }
     // Customer follow-ups go to the owner; an unclaimed ticket's follow-ups go to every admin.

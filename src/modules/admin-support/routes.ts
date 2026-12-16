@@ -4,6 +4,7 @@ import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import { claimTicket, isSupportAdmin, resolveTicket } from '../support/service.js';
 import { addAdminReply, reassignTicket, reopenTicket, startAdminChat, MAX_FOLLOWUP } from '../support/conversation.js';
+import { deleteAdminMessage } from '../support/message-delete.js';
 import { adminDisplayName, listInbox, syncSupport, ticketThread } from './service.js';
 
 const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/) }).strict();
@@ -14,6 +15,7 @@ const reassignSchema = z.object({ clientKey, targetTelegramId: z.string().regex(
 const replySchema = z.object({ clientKey, text: z.string().max(MAX_FOLLOWUP + 200) }).strict();
 
 const codeParams = z.object({ code: z.string().regex(/^[A-Za-z0-9]{3,16}$/) }).strict();
+const messageParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/), messageId: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/) }).strict();
 
 type AnyResult = { result: string; [k: string]: unknown };
 
@@ -112,6 +114,15 @@ export async function adminSupportRoutes(app: FastifyInstance): Promise<void> {
     }
     const r = await addAdminReply({ actorTelegramId: s.telegramUserId, actorName: name, ticketId: id, text, clientKey: body.clientKey });
     if (r.result === 'SENT') await syncSupport(id);
+    return respond(reply, r);
+  });
+
+  // Long press on our own message -> "O'chirish": the customer no longer sees it; the administrators see it struck through.
+  app.post('/tickets/:id/messages/:messageId/delete', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id, messageId } = messageParams.parse(request.params);
+    const r = await deleteAdminMessage({ actorTelegramId: s.telegramUserId, ticketId: id, messageId });
+    if (r.result === 'DONE') await syncSupport(id);
     return respond(reply, r);
   });
 }

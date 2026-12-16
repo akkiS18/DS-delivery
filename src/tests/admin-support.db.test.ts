@@ -69,7 +69,7 @@ after(async () => {
 test('every support route needs an admin session and the switch', async () => {
   for (const [m, u, body] of [
     ['GET', '/tickets', undefined], ['GET', '/tickets/x', undefined], ['POST', '/tickets/x/claim', { clientKey: key() }], ['POST', '/tickets/x/resolve', { clientKey: key() }],
-    ['POST', '/tickets/x/reopen', { clientKey: key() }], ['POST', '/tickets/x/reassign', { clientKey: key(), targetTelegramId: '1' }], ['POST', '/tickets/x/reply', { clientKey: key(), text: 'salom' }],
+    ['POST', '/tickets/x/reopen', { clientKey: key() }], ['POST', '/tickets/x/reassign', { clientKey: key(), targetTelegramId: '1' }], ['POST', '/tickets/x/reply', { clientKey: key(), text: 'salom' }], ['POST', '/tickets/x/messages/y/delete', undefined],
     ['POST', '/orders/ABC12/chat', { clientKey: key(), text: 'salom' }],
   ] as const) {
     assert.equal((await api(m, u, body, {})).statusCode, 401, u);

@@ -11,6 +11,9 @@ process.env.SUPPORT_ADMIN_2_TELEGRAM_ID = ADMIN_B;
 const { claimTicket, createTicket, resolveTicket } = await import('../modules/support/service.js');
 const { addAdminReply, addCustomerMessage, reassignTicket, reopenTicket } = await import('../modules/support/conversation.js');
 const { deliverSupportMessages } = await import('../bot/support-notify.js');
+const { deleteAdminMessage } = await import('../modules/support/message-delete.js');
+const { appTicketThread } = await import('../modules/support/app.js');
+const { ticketThread } = await import('../modules/admin-support/service.js');
 
 const owner = String(randomInt(700000000001, 800000000000));
 const stranger = String(randomInt(800000000001, 900000000000));
@@ -169,16 +172,22 @@ test('reopen is refused while another unresolved ticket exists for the order', a
   assert.equal((await get(second)).status, 'OPEN');
 });
 
-type Sent = { to: string; text: string };
+type Sent = { to: string; text: string; id: number };
+let botMessageId = 1000;
 function fakeBot(fail: (to: string) => unknown) {
   const sent: Sent[] = [];
-  const bot = { telegram: { sendMessage: async (to: string, text: string) => {
-    const err = fail(to);
-    if (err) throw err;
-    sent.push({ to, text });
-    return { message_id: 1 };
-  } } } as unknown as Telegraf;
-  return { bot, sent };
+  const deleted: Array<{ to: string; id: number }> = [];
+  const bot = { telegram: {
+    sendMessage: async (to: string, text: string) => {
+      const err = fail(to);
+      if (err) throw err;
+      const id = botMessageId++;
+      sent.push({ to, text, id });
+      return { message_id: id };
+    },
+    deleteMessage: async (to: string, id: number) => { deleted.push({ to, id }); return true; },
+  } } as unknown as Telegraf;
+  return { bot, sent, deleted };
 }
 
 test('delivery: routed to the assignee/customer, marked delivered, never sent twice', async () => {
@@ -190,11 +199,12 @@ test('delivery: routed to the assignee/customer, marked delivered, never sent tw
   await deliverSupportMessages(bot, [ticketId]);
   assert.equal(sent.length, 2);
   assert.ok(sent.some(s => s.to === ADMIN_A && s.text.includes('Salom admin')));
-  assert.ok(sent.some(s => s.to === owner && s.text.includes('Salom mijoz')));
+  // Owner decision 2026-12-16: the customer gets a short ping, never the text itself (that is read in the app chat).
+  assert.ok(sent.some(s => s.to === owner && s.text.includes('sizga yozdi') && !s.text.includes('Salom mijoz')));
   assert.equal(await db.supportTicketMessage.count({ where: { ticketId, deliveredAt: null } }), 0);
 });
 
-test('delivery: transient failure backs off and retries; 403 dead-letters and warns the sender', async () => {
+test('delivery: a failed ping backs off and retries; on 403 it is given up, the message stays in the app', async () => {
   const ticketId = await newTicket({ claimBy: ADMIN_A });
   await addAdminReply({ actorTelegramId: ADMIN_A, actorName: 'A', ticketId, text: 'Javob 1', telegramMessageId: mid() });
   const transient = fakeBot(to => to === owner ? new Error('ETIMEDOUT') : undefined);
@@ -206,16 +216,81 @@ test('delivery: transient failure backs off and retries; 403 dead-letters and wa
   assert.ok(m.nextAttemptAt.getTime() > Date.now());
   await deliverSupportMessages(transient.bot, [ticketId]); // not due yet: no second attempt
   assert.equal((await db.supportTicketMessage.findFirstOrThrow({ where: { ticketId } })).deliveryAttempts, 1);
-  // make it due, then the customer has blocked the bot
+  // make it due, then the customer has blocked the bot: the ping is given up, the message itself stays readable in the app
   await db.supportTicketMessage.updateMany({ where: { ticketId }, data: { nextAttemptAt: new Date(Date.now() - 1000) } });
   const blocked = fakeBot(to => to === owner ? Object.assign(new Error('Forbidden: bot was blocked'), { response: { error_code: 403 } }) : undefined);
   await deliverSupportMessages(blocked.bot, [ticketId]);
   m = await db.supportTicketMessage.findFirstOrThrow({ where: { ticketId } });
-  assert.ok(m.failedAt);
+  assert.ok(m.deliveredAt);
+  assert.equal(m.failedAt, null);
   assert.equal(m.deliveryAttempts, 2);
-  assert.ok(m.lastError);
-  assert.ok(blocked.sent.some(s => s.to === ADMIN_A && s.text.includes('yetkazilmadi')));
-  // a dead-lettered message is never picked up again
+  assert.ok(m.lastError?.startsWith('ping:'));
+  assert.equal(blocked.sent.length, 0);
+  // a handled message is never picked up again
   await deliverSupportMessages(blocked.bot, [ticketId]);
   assert.equal((await db.supportTicketMessage.findFirstOrThrow({ where: { ticketId } })).deliveryAttempts, 2);
+});
+
+const customerOf = async (ticketId: string) => (await get(ticketId)).customerId;
+const reply = (ticketId: string, text: string) => addAdminReply({ actorTelegramId: ADMIN_A, actorName: 'A', ticketId, text, telegramMessageId: mid() });
+
+test('ping: one per unread run; again after the customer opened the chat', async () => {
+  const ticketId = await newTicket({ claimBy: ADMIN_A });
+  const { bot, sent } = fakeBot(() => undefined);
+  await reply(ticketId, 'Birinchi');
+  await reply(ticketId, 'Ikkinchi');
+  await deliverSupportMessages(bot, [ticketId]);
+  assert.equal(sent.filter(s => s.to === owner).length, 1);
+  await reply(ticketId, 'Uchinchi');
+  await deliverSupportMessages(bot, [ticketId]);
+  assert.equal(sent.filter(s => s.to === owner).length, 1, 'still unread: no second ping');
+  assert.ok(await appTicketThread(await customerOf(ticketId), ticketId)); // the customer opens the chat
+  await reply(ticketId, 'Tortinchi');
+  await deliverSupportMessages(bot, [ticketId]);
+  assert.equal(sent.filter(s => s.to === owner).length, 2);
+  assert.equal(await db.supportTicketMessage.count({ where: { ticketId, deliveredAt: null } }), 0);
+});
+
+test('delete: only administrators, only DS messages, once; customer stops seeing it, admins see it marked', async () => {
+  const ticketId = await newTicket({ claimBy: ADMIN_A });
+  await addCustomerMessage({ telegramUserId: owner, ticketId, text: 'Mijoz yozdi', telegramMessageId: mid() });
+  await reply(ticketId, 'Notogri javob');
+  await reply(ticketId, 'Togri javob');
+  const rows = await db.supportTicketMessage.findMany({ where: { ticketId }, orderBy: { createdAt: 'asc' } });
+  const [customerMsg, wrong] = rows;
+  await assert.rejects(deleteAdminMessage({ actorTelegramId: stranger, ticketId, messageId: wrong!.id }), /ADMIN_RUXSAT_YOQ/);
+  assert.deepEqual(await deleteAdminMessage({ actorTelegramId: ADMIN_B, ticketId, messageId: customerMsg!.id }), { result: 'NOT_ADMIN_MESSAGE' });
+  assert.deepEqual(await deleteAdminMessage({ actorTelegramId: ADMIN_B, ticketId: 'boshqa', messageId: wrong!.id }), { result: 'NOT_FOUND' });
+  const both = await Promise.all([1, 2].map(() => deleteAdminMessage({ actorTelegramId: ADMIN_B, ticketId, messageId: wrong!.id })));
+  assert.deepEqual(both.map(r => r.result).sort(), ['DONE', 'DUPLICATE']);
+  const row = await db.supportTicketMessage.findUniqueOrThrow({ where: { id: wrong!.id } });
+  assert.ok(row.deletedAt);
+  assert.equal(row.deletedBy, ADMIN_B);
+  assert.equal(row.text, 'Notogri javob', 'kept for the audit trail');
+  assert.ok(row.deliveredAt, 'never pinged once deleted');
+  assert.equal(await db.supportTicketEvent.count({ where: { ticketId, action: 'MESSAGE_DELETED' } }), 1);
+  const app = await appTicketThread(await customerOf(ticketId), ticketId);
+  assert.deepEqual(app!.messages.map(m => m.text), ['Buyurtma kechikdi', 'Mijoz yozdi', 'Togri javob']);
+  const admin = await ticketThread(ADMIN_A, ticketId);
+  assert.deepEqual(admin!.messages.map(m => [m.text, m.deleted]), [['Buyurtma kechikdi', false], ['Mijoz yozdi', false], ['Notogri javob', true], ['Togri javob', false]]);
+});
+
+test('delete: the ping goes away when nothing unread is left, stays while another message needs it', async () => {
+  const ticketId = await newTicket({ claimBy: ADMIN_A });
+  const { bot, sent, deleted } = fakeBot(() => undefined);
+  await reply(ticketId, 'Bir');
+  await deliverSupportMessages(bot, [ticketId]);
+  await reply(ticketId, 'Ikki');
+  await deliverSupportMessages(bot, [ticketId]);
+  const ping = sent.find(s => s.to === owner)!;
+  const [one, two] = await db.supportTicketMessage.findMany({ where: { ticketId }, orderBy: { createdAt: 'asc' } });
+  assert.equal(one!.notifyMessageId, ping.id);
+  await deleteAdminMessage({ actorTelegramId: ADMIN_A, ticketId, messageId: one!.id });
+  await deliverSupportMessages(bot, [ticketId]);
+  assert.equal(deleted.length, 0, '"Ikki" is still unread: the ping stays');
+  await deleteAdminMessage({ actorTelegramId: ADMIN_A, ticketId, messageId: two!.id });
+  await deliverSupportMessages(bot, [ticketId]);
+  await deliverSupportMessages(bot, [ticketId]);
+  assert.deepEqual(deleted, [{ to: owner, id: ping.id }]);
+  assert.ok((await db.supportTicketMessage.findUniqueOrThrow({ where: { id: one!.id } })).notifyRemovedAt);
 });

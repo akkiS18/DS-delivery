@@ -27,7 +27,7 @@ before(async () => {
   process.env.SUPPORT_ADMIN_1_TELEGRAM_ID = adminId;
   delete process.env.SUPPORT_ADMIN_2_TELEGRAM_ID;
   await db.adminSession.create({ data: { tokenHash: hashToken(token), telegramUserId: adminId, expiresAt: new Date(Date.now() + 3_600_000) } });
-  ids.restaurant = (await db.restaurant.create({ data: { slug: `today-${tag}`, name: `Today ${tag}` } })).id;
+  ids.restaurant = (await db.restaurant.create({ data: { slug: `today-${tag}`, name: `Today ${tag}`, pickupLat: 40.02904, pickupLng: 65.658476 } })).id;
   ids.customer = (await db.customer.create({ data: { displayName: `today-${tag}` } })).id;
 });
 
@@ -205,5 +205,7 @@ test('the order list shows who ordered, what, which channel, who delivered and t
   assert.equal(rej.customer.earlierOrders, 1, 'the second order of the same customer');
   assert.equal(rej.delivery.mode, 'PICKUP');
   assert.equal(rej.delivery.confirmedBy, null);
+  // Car-road distance from the restaurant point, the same router as the taxi and courier apps (real Paxtachi road map).
+  assert.ok(typeof done.delivery.roadM === 'number' && done.delivery.roadM > 500 && done.delivery.roadM < 5000, String(done.delivery.roadM));
   assert.equal(rej.steps.at(-1).text, 'Restoran rad etdi (mahsulot tugagan)');
 });

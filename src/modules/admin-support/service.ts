@@ -27,7 +27,7 @@ const rowSelect = {
   assignedAdminTelegramId: true, assignedAdminName: true,
   order: { select: { code: true, restaurant: { select: { name: true } } } },
   customer: { select: { displayName: true } },
-  messages: { orderBy: { createdAt: 'desc' as const }, take: 1, select: { senderType: true, text: true, createdAt: true } },
+  messages: { where: { deletedAt: null }, orderBy: { createdAt: 'desc' as const }, take: 1, select: { senderType: true, text: true, createdAt: true } },
 } as const;
 
 type RowSource = {
@@ -60,7 +60,7 @@ export async function listInbox(adminId: string): Promise<{ active: TicketRow[];
   return { active: active.map(t => toRow(t, adminId)), resolved: resolved.map(t => toRow(t, adminId)) };
 }
 
-export interface ThreadMessage { id: string; from: 'CUSTOMER' | 'ADMIN'; text: string; at: string; byName: string | null; failed: boolean }
+export interface ThreadMessage { id: string; from: 'CUSTOMER' | 'ADMIN'; text: string; at: string; byName: string | null; failed: boolean; /** Taken back by an administrator: the customer no longer sees it. */ deleted: boolean }
 
 export interface TicketThread {
   ticket: TicketRow & { resolvedAt: string | null };
@@ -87,11 +87,11 @@ export async function ticketThread(adminId: string, ticketId: string): Promise<T
       ...rowSelect, resolvedAt: true,
       order: { select: { code: true, status: true, totalSom: true, restaurant: { select: { name: true } } } },
       customer: { select: { displayName: true, phone: true, telegramUserId: true } },
-      messages: { orderBy: { createdAt: 'asc' }, take: 300, select: { id: true, senderType: true, senderName: true, text: true, createdAt: true, failedAt: true } },
+      messages: { orderBy: { createdAt: 'asc' }, take: 300, select: { id: true, senderType: true, senderName: true, text: true, createdAt: true, failedAt: true, deletedAt: true } },
     },
   });
   if (!t) return null;
-  const latest = t.messages[t.messages.length - 1];
+  const latest = t.messages.filter(m => !m.deletedAt).at(-1);
   const row = toRow({ ...t, messages: latest ? [{ senderType: latest.senderType, text: latest.text, createdAt: latest.createdAt }] : [] }, adminId);
   const others = await Promise.all(supportAdminIds().filter(id => id !== adminId).map(async id => ({ telegramId: id, name: await adminDisplayName(id) })));
   return {
@@ -99,10 +99,10 @@ export async function ticketThread(adminId: string, ticketId: string): Promise<T
     order: t.order ? { code: t.order.code, status: t.order.status, totalSom: t.order.totalSom, restaurantName: t.order.restaurant.name } : { code: NO_ORDER_CODE, status: "", totalSom: 0, restaurantName: NO_ORDER_NAME },
     customer: { name: t.customer.displayName, phone: t.customer.phone, viaApp: t.customer.telegramUserId === null },
     messages: [
-      ...(t.message ? [{ id: `first-${t.id}`, from: 'CUSTOMER' as const, text: t.message, at: t.createdAt.toISOString(), byName: null, failed: false }] : []), // empty = an administrator wrote first
+      ...(t.message ? [{ id: `first-${t.id}`, from: 'CUSTOMER' as const, text: t.message, at: t.createdAt.toISOString(), byName: null, failed: false, deleted: false }] : []), // empty = an administrator wrote first
       ...t.messages.map(m => ({
         id: m.id, from: (m.senderType === 'ADMIN' ? 'ADMIN' : 'CUSTOMER') as 'ADMIN' | 'CUSTOMER', text: m.text, at: m.createdAt.toISOString(),
-        byName: m.senderType === 'ADMIN' ? m.senderName : null, failed: m.failedAt !== null,
+        byName: m.senderType === 'ADMIN' ? m.senderName : null, failed: m.failedAt !== null, deleted: m.deletedAt !== null,
       })),
     ],
     others,
