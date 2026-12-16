@@ -28,6 +28,7 @@ import { adminProvisionRoutes } from './modules/admin-platform/provision-routes.
 import { adminPromoRoutes } from './modules/admin-platform/promo-routes.js';
 import { adminLandmarkRoutes } from './modules/admin-platform/landmark-routes.js';
 import { adminTodayRoutes } from './modules/admin-today/routes.js';
+import { adminOrderRoutes } from './modules/admin-orders/routes.js';
 import { adminSupportRoutes } from './modules/admin-support/routes.js';
 import { adminTaxiRoutes } from './modules/admin-taxi/routes.js';
 import { adminCourierRoutes } from './modules/courier/admin-routes.js';
@@ -96,6 +97,7 @@ export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => P
   app.register(adminPayoutsRoutes, { prefix: '/api/v1/admin' }); // DS Admin A5a: daily payout report for restaurants paid on platform cards (read only)
   app.register(adminCustomersRoutes, { prefix: '/api/v1/admin' }); // DS Admin A5b: customer strikes and blocks (1 strike = no cash, 5 = blocked)
   app.register(legalRoutes);
+  app.register(async adminOrders => { await adminOrderRoutes(adminOrders, engine); }, { prefix: '/api/v1/admin' }); // DS Admin "Boshqarish": restaurant / taxi buttons pressed by an administrator
   app.register(async orders => { await restaurantOrdersRoutes(orders, engine); }, { prefix: '/api/v1/restaurant' });
   app.register(async internal => { await internalRoutes(internal, engine); }, { prefix: '/api/v1/internal' });
   // Telegram Mini App (customer). Off unless MINIAPP_ENABLED=true; every route needs verified Telegram initData.

@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { drivingMeters } from '../orders/driving.js';
+import { adminActionsFor, type AdminOrderAction } from '../admin-orders/actions.js';
 
 /**
  * DS Admin "Bugun": each of today's real orders with who ordered, what, from which channel, who delivered it and when each step happened.
@@ -66,6 +67,8 @@ export interface TodayOrderView {
     /** Restaurant -> customer along car roads (same router as the taxi and courier apps); null = no car road near one of the points. */
     roadM: number | null;
   };
+  /** "Boshqarish" buttons the administrator may press for the restaurant / taxi now (admin-orders/actions.ts). */
+  adminActions: AdminOrderAction[];
   rating: number | null;
   tickets: number;
   steps: TodayOrderStep[];
@@ -101,6 +104,8 @@ const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() 
 
 export const ORDER_SELECT = {
   id: true, code: true, createdAt: true, status: true, totalSom: true, customerId: true, phoneSnapshot: true, restaurantId: true,
+  createdViaBot: true, isDemo: true, paymentIsTest: true, restaurantDeadlineAt: true,
+  refundRequests: { orderBy: { number: 'desc' as const }, take: 1, select: { status: true } },
   prepChosenMinutes: true, prepChosenAt: true, courierDeliveredAt: true,
   addressText: true, deliveryLat: true, deliveryLng: true, deliveryMode: true,
   acceptedAt: true, paymentVerifiedAt: true, readyAt: true, selfDeliveredAt: true, pickedUpAt: true, customerReceivedAt: true,
@@ -111,7 +116,7 @@ export const ORDER_SELECT = {
   items: { where: { supersededAt: null }, orderBy: { id: 'asc' }, select: { name: true, quantity: true, subtotalSom: true } },
   taxiDispatches: {
     orderBy: { attemptNo: 'asc' },
-    select: { attemptNo: true, status: true, acceptedAt: true, dispatchedAt: true, deliveredAt: true, taxiCompany: { select: { name: true } } },
+    select: { id: true, attemptNo: true, status: true, acceptedAt: true, dispatchedAt: true, deliveredAt: true, taxiCompany: { select: { name: true } } },
   },
   courierDeliveries: { orderBy: { createdAt: 'desc' }, take: 1, select: { assignedAt: true, pickedUpAt: true, deliveredAt: true, courier: { select: { name: true } } } },
   supportTickets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] } }, take: 1, select: { id: true } },
@@ -268,6 +273,7 @@ export async function mapOrderRows(rows: Row[]): Promise<TodayOrderView[]> {
         customerReceivedAt: iso(o.customerReceivedAt),
         roadM: roads[i] ?? null,
       },
+      adminActions: adminActionsFor({ ...o, refund: o.refundRequests[0] ?? null, taxi: lastDispatch ?? null }),
       rating: o.rating?.stars ?? null,
       tickets: o._count.supportTickets,
       steps: stepsOf(o),

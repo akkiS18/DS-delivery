@@ -1,6 +1,6 @@
 # DS Admin: to'liq boshqaruv rejasi (2026-12-16)
 
-Holat: **egasi tasdiqladi (2026-12-16), tartib A → C → B → D. A bosqichi boshlandi.**
+Holat: **egasi tasdiqladi (2026-12-16), tartib A → C → B → D. A (ef299d3) va C serveri commit qilindi, deploy qilinmagan. Admin APK hamma bosqichdan keyin yig'iladi (egasi). Keyingisi: B.**
 
 Egasining javoblari (2026-12-16):
 - 1 o'chirilgan xabar mijozda butunlay yo'qoladi, adminda xira "o'chirildi" — **ha**.
@@ -110,6 +110,15 @@ Qoidalar:
 - Rad etilgan / bekor qilingan / yetkazilgan buyurtmani qayta ochish **yo'q** (birinchi versiyada).
 
 Testlar: admin + restoran bir vaqtda (`Promise.all`), noto'g'ri holat, admin bo'lmagan sessiya (401/404), bank xabarisiz pulni tasdiqlash rad etiladi, taksi "Yetkazildi" adminda ishlaydi, operatorda avvalgidek.
+
+**Qilingani (2026-12-16):**
+- Server: `src/modules/admin-orders/{actions,service,routes}.ts`, `POST /api/v1/admin/orders/:code/act { action, expectedStatus, reason, note?, rejectReason? }`. Har buyurtma kartasida `adminActions` (qaysi tugmalar hozir mumkin).
+- Restoran tomoni `allowedActions()` dan olinadi (ACCEPT, REJECT, VERIFY_PAYMENT, START_PREPARING, MARK_READY, SELF_DELIVERED, PICKED_UP) va `performOrderAction(..., { adminTelegramId })` orqali o'tadi; yorliq `admin:<id>`, `actorType ADMIN`.
+- Taksi tomoni oxirgi dispatch bo'yicha: REQUESTED → TAXI_ACCEPT, ACCEPTED/NEEDS_HELP/CANCELLATION_PENDING → TAXI_SENT, ASSIGNED + READY + pul tasdiqlangan + qaytarish yo'q → TAXI_DELIVERED (`respondToTaxi` / `completeDelivery`, `actorAdminId`).
+- Rejadan farqi: `clientKey` o'rniga `expectedStatus` + xizmatning o'z holat tekshiruvi (ikkinchi bosish 409, hech narsa o'zgarmaydi). Tayyorlash vaqti restoranning odatiy vaqti.
+- Qasddan yo'q: "Shirin" (CARD_MANUAL) tasdiq/rad (bankni faqat restoran ko'radi), bekor qilish va pul qaytarish (alohida oqim), DS kuryer yetkazishi (kuryer puli), naqd kuryer.
+- Testlar: `src/modules/admin-orders/actions.test.ts` (3), `src/tests/admin-orders.db.test.ts` (4: ruxsat/eski holat, Tayyor + audit, admin va restoran bir vaqtda, taksi uch qadam). Naqd buyurtmani admin qabul qilishi DB testida yo'q (restoranniki bilan bir xil yo'l).
+- Android (commit qilinmagan, APK yig'ilmagan): `ui/OrderManage.kt` (Boshqarish varag'i: amal, sabab, izoh), `OrderCard(onManaged)`, `ManageTextsTest`.
 
 ### D. Admin mijoz uchun buyurtma yaratadi
 

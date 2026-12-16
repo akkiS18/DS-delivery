@@ -420,6 +420,8 @@ export async function performOrderAction(
   orderId: string,
   action: OrderAction,
   args: ActionArgs,
+  /** A DS administrator pressing this restaurant's button (admin-orders); the audit then says `admin:<id>`, every check is unchanged. */
+  by?: { adminTelegramId: string },
 ): Promise<ActionOutcome> {
   const current = await db.order.findFirst({
     where: { id: orderId, restaurantId, createdViaBot: true },
@@ -447,8 +449,9 @@ export async function performOrderAction(
   });
   const alreadyReady = async (a: OrderAction) => a === 'MARK_READY'
     && (await db.order.findFirst({ where: { id: orderId, restaurantId }, select: { status: true } }))?.status === 'READY';
-  const actor = { actorRestaurantId: restaurantId, orderId } as const;
-  const label = `restaurant-api:${restaurantId}`;
+  const staff = by ? { actorRestaurantId: restaurantId, actedByAdmin: by.adminTelegramId } : { actorRestaurantId: restaurantId };
+  const actor = { ...staff, orderId };
+  const label = by ? `admin:${by.adminTelegramId}` : `restaurant-api:${restaurantId}`;
   // One preparation time, asked once: the explicit value, else the one stored at acceptance, else the restaurant default.
   const prepMinutes = args.prepMinutes ?? current.estimatedPrepMinutes ?? current.restaurant.defaultPrepMinutes;
   let autoStart: { started: boolean; reason?: string } | undefined;
@@ -458,7 +461,7 @@ export async function performOrderAction(
       const r = await acceptCashOrder(actor);
       if (r.result === 'EXPIRED') return stale('TIMED_OUT');
       if (r.result === 'STALE') return stale();
-      autoStart = await autoStartPreparing({ actorRestaurantId: restaurantId }, orderId);
+      autoStart = await autoStartPreparing(staff, orderId);
       // The accept tap IS the kitchen's acknowledgement: no second "Qabul qildim" for a cash order (it also stops the bell).
       if (autoStart.started) await setPrepTime(restaurantId, orderId, undefined).catch(() => undefined);
     } else if (action === 'REJECT' && cash) {
@@ -468,7 +471,7 @@ export async function performOrderAction(
       const r = await confirmRestaurantCheckedPayment(actor);
       if (r.result === 'EXPIRED') return stale('TIMED_OUT');
       if (r.result === 'STALE') return stale();
-      autoStart = await autoStartPreparing({ actorRestaurantId: restaurantId }, orderId);
+      autoStart = await autoStartPreparing(staff, orderId);
       // The confirming tap IS the kitchen's acknowledgement, like accepting a cash order: no second "Qabul qildim" and the bell stops.
       if (autoStart.started) await setPrepTime(restaurantId, orderId, undefined).catch(() => undefined);
     } else if (action === 'REJECT' && manual) {
@@ -491,7 +494,7 @@ export async function performOrderAction(
       const r = await takeStaffAction({ ...actor, action: 'VERIFY_PAYMENT' });
       if (!r.changed) return stale();
       // Only after this explicit, audited verification may cooking start by itself.
-      autoStart = await autoStartPreparing({ actorRestaurantId: restaurantId }, orderId);
+      autoStart = await autoStartPreparing(staff, orderId);
     } else if (action === 'START_PREPARING' || action === 'MARK_READY') {
       // READY is idempotent: a double tap or a retry after a lost response must not turn into an error. Nothing is written twice.
       if (action === 'MARK_READY' && current.status === 'READY') {

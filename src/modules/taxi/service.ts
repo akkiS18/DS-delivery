@@ -1,6 +1,7 @@
 import { Prisma, type TaxiDispatchStatus } from '@prisma/client';
 import { isPaymentCleared } from '../payment/status.js';
 import { db } from '../../lib/db.js';
+import { isSupportAdmin } from '../support/service.js';
 import { accrueCommissionTx, type AccrueResult } from '../commission/ledger.js';
 import { createNextAttempt, eligibleCompanyWhere, nextEligibleCompany } from './assignment.js';
 import { TAXI_HOLD_MS, loadTaxiMode } from './mode.js';
@@ -80,9 +81,13 @@ export async function taxiCompanyForOperator(telegramUserId: string) {
 
 /** The operator side of a dispatch is authorized either by the Telegram id linked to the company (bot) or, for the DS Taxi app, by the company
  *  its session belongs to. Both compare against the dispatch's OWN company, so one operator can never reach another company's requests. */
-export type TaxiActor = { actorTelegramId: string; actorCompanyId?: string };
+/** `actorAdminId` (owner decision 2026-12-16): a DS administrator presses the operator's button for any company (its app is down,
+ *  he spoke to them by phone). Every order and dispatch check stays the same; the audit says ADMIN. */
+export type TaxiActor = { actorTelegramId: string; actorCompanyId?: string; actorAdminId?: string };
 const isCompanyActor = (d: { taxiCompanyId: string; taxiCompany: { operatorTelegramUserId: string | null } }, a: TaxiActor): boolean =>
-  a.actorCompanyId !== undefined ? d.taxiCompanyId === a.actorCompanyId : d.taxiCompany.operatorTelegramUserId === a.actorTelegramId;
+  a.actorAdminId !== undefined ? isSupportAdmin(a.actorAdminId)
+    : a.actorCompanyId !== undefined ? d.taxiCompanyId === a.actorCompanyId : d.taxiCompany.operatorTelegramUserId === a.actorTelegramId;
+const actorTypeOf = (a: TaxiActor): 'ADMIN' | 'TAXI_OPERATOR' => (a.actorAdminId !== undefined ? 'ADMIN' : 'TAXI_OPERATOR');
 
 export async function taxiDispatchDetails(telegramUserId: string, dispatchId: string, companyId?: string) {
   return db.taxiDispatch.findFirst({
@@ -111,6 +116,7 @@ export type TaxiActionResult = {
 export async function respondToTaxi(input: {
   actorTelegramId: string;
   actorCompanyId?: string;
+  actorAdminId?: string;
   dispatchId: string;
   action: OperatorAction;
 }): Promise<TaxiActionResult> {
@@ -153,7 +159,7 @@ export async function respondToTaxi(input: {
     if (result.count !== 1) return { changed: false, finalStatus: 'STALE', fallbackCompany: null, nextDispatchId: null };
     await tx.orderEvent.create({
       data: {
-        orderId: dispatch.orderId, actorTelegramId: input.actorTelegramId, actorType: 'TAXI_OPERATOR',
+        orderId: dispatch.orderId, actorTelegramId: input.actorTelegramId, actorType: actorTypeOf(input),
         action: input.action === 'ACCEPT' ? 'TAXI_ACCEPTED' : input.action === 'SENT' ? 'TAXI_DRIVER_SENT' : 'TAXI_NOT_AVAILABLE',
         fromStatus: dispatch.order.status, toStatus: dispatch.order.status,
         details: { companyId: dispatch.taxiCompanyId, companyName: dispatch.taxiCompany.name, attemptNo: dispatch.attemptNo },
@@ -189,7 +195,7 @@ export type DeliveryResult =
  * Errors: TAKSI_SOROVI_TOPILMADI, TAKSI_OPERATOR_RUXSAT_YOQ (also for another company's operator),
  * TAKSI_HALI_YUBORILMAGAN, BUYURTMA_HALI_TAYYOR_EMAS, BUYURTMA_BEKOR_QILINGAN, QAYTARISH_JARAYONIDA, TOLOV_TASDIQLANMAGAN.
  */
-export async function completeDelivery(input: { actorTelegramId: string; actorCompanyId?: string; dispatchId: string }): Promise<DeliveryResult> {
+export async function completeDelivery(input: { actorTelegramId: string; actorCompanyId?: string; actorAdminId?: string; dispatchId: string }): Promise<DeliveryResult> {
   return db.$transaction(async tx => {
     const candidate = await tx.taxiDispatch.findUnique({ where: { id: input.dispatchId }, select: { orderId: true } });
     if (!candidate) throw new Error('TAKSI_SOROVI_TOPILMADI');
@@ -202,6 +208,7 @@ export async function completeDelivery(input: { actorTelegramId: string; actorCo
       },
     });
     // Owner decision 2026-11-29: only the taxi operator closes a delivery. The 20-minute automatic "Yetkazildi" (2026-10-31) was removed.
+    // Owner decision 2026-12-16: a DS administrator may close it too (a person who checked by phone; never automation).
     if (!dispatch || !isCompanyActor(dispatch, input)) throw new Error('TAKSI_OPERATOR_RUXSAT_YOQ');
     const order = dispatch.order;
     if (dispatch.status === 'DELIVERED') return { changed: false, orderNumber: order.number, orderCode: order.code, reason: 'ALREADY_DELIVERED' };
@@ -218,7 +225,7 @@ export async function completeDelivery(input: { actorTelegramId: string; actorCo
     const done = await tx.order.updateMany({ where: { id: order.id, status: 'READY' }, data: { status: 'COMPLETED' } });
     if (moved.count !== 1 || done.count !== 1) throw new Error('TAKSI_SOROVI_ESKIRGAN');
     await tx.orderEvent.create({ data: {
-      orderId: order.id, actorTelegramId: input.actorTelegramId, actorType: 'TAXI_OPERATOR',
+      orderId: order.id, actorTelegramId: input.actorTelegramId, actorType: actorTypeOf(input),
       action: 'DELIVERY_CONFIRMED',
       fromStatus: 'READY', toStatus: 'COMPLETED',
       details: { companyId: dispatch.taxiCompanyId, companyName: dispatch.taxiCompany.name, dispatchId: dispatch.id, attemptNo: dispatch.attemptNo,
