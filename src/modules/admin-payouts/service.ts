@@ -67,12 +67,34 @@ const som = (tiyin: bigint): number => Number(tiyin / 100n);
 const collectedFoodSom = (o: { totalSom: number; courierFeeSom: number | null; payment: { amountTiyin: bigint } | null }): number =>
   o.courierFeeSom !== null ? o.totalSom : (o.payment ? som(o.payment.amountTiyin) : 0);
 
+import { DateRangeError, MAX_RANGE_DAYS, dateRangeDays } from '../admin-today/history-query.js';
+
 /** `restaurantId` narrows every query to one restaurant (the restaurant app's own payout view); without it the report covers all restaurants. */
-export async function payoutReport(days = 7, now = new Date(), restaurantId?: string): Promise<PayoutReport> {
-  const count = Math.min(Math.max(Math.trunc(days) || 1, 1), MAX_DAYS);
-  const today = dayStart(dateKey(now));
-  const from = new Date(today.getTime() - (count - 1) * DAY_MS);
-  const to = new Date(today.getTime() + DAY_MS);
+export async function payoutReport(days = 7, now = new Date(), restaurantId?: string, range?: { from: string; to: string }): Promise<PayoutReport> {
+  let fromKey: string;
+  let toKey: string;
+  let spanCount: number;
+  let from: Date;
+  let to: Date;
+  let endDayStart: Date;
+
+  if (range) {
+    if (!isDateKey(range.from) || !isDateKey(range.to)) throw new DateRangeError('INVALID_DATE_RANGE');
+    fromKey = range.from <= range.to ? range.from : range.to;
+    toKey = range.from <= range.to ? range.to : range.from;
+    spanCount = dateRangeDays(fromKey, toKey);
+    if (spanCount > MAX_RANGE_DAYS) throw new DateRangeError('RANGE_TOO_WIDE');
+    from = dayStart(fromKey);
+    endDayStart = dayStart(toKey);
+    to = new Date(endDayStart.getTime() + DAY_MS);
+  } else {
+    spanCount = Math.min(Math.max(Math.trunc(days) || 1, 1), MAX_DAYS);
+    endDayStart = dayStart(dateKey(now));
+    from = new Date(endDayStart.getTime() - (spanCount - 1) * DAY_MS);
+    to = new Date(endDayStart.getTime() + DAY_MS);
+    fromKey = dateKey(from);
+    toKey = dateKey(endDayStart);
+  }
   const only = restaurantId ? { restaurantId } : {};
 
   const [events, refunds, active, marks] = await Promise.all([
@@ -102,7 +124,7 @@ export async function payoutReport(days = 7, now = new Date(), restaurantId?: st
       where: { ...only, status: { in: [...IN_PROGRESS] }, ...DS_COLLECTED_CLEARED },
       select: { totalSom: true, courierFeeSom: true, restaurantId: true, restaurant: { select: { name: true } }, payment: { select: { amountTiyin: true } } },
     }),
-    db.payoutMark.findMany({ where: { ...only, revokedAt: null, day: { gte: dateKey(from), lte: dateKey(now) } }, select: { restaurantId: true, day: true, amountSom: true, createdAt: true } }),
+    db.payoutMark.findMany({ where: { ...only, revokedAt: null, day: { gte: fromKey, lte: toKey } }, select: { restaurantId: true, day: true, amountSom: true, createdAt: true } }),
   ]);
   const markOf = new Map(marks.map(m => [`${m.day}|${m.restaurantId}`, { amountSom: m.amountSom, at: m.createdAt.toISOString() }]));
 
@@ -133,8 +155,8 @@ export async function payoutReport(days = 7, now = new Date(), restaurantId?: st
   }
 
   const outDays: PayoutDay[] = [];
-  for (let i = 0; i < count; i++) {
-    const key = dateKey(new Date(today.getTime() - i * DAY_MS));
+  for (let i = 0; i < spanCount; i++) {
+    const key = dateKey(new Date(endDayStart.getTime() - i * DAY_MS));
     const restaurants = [...(byDay.get(key)?.values() ?? [])]
       .map(r => ({ ...r, payableSom: r.collectedSom - r.commissionSom - r.refundsSom, paid: markOf.get(`${key}|${r.restaurantId}`) ?? null }))
       .sort((a, b) => a.name.localeCompare(b.name));

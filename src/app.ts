@@ -28,6 +28,7 @@ import { adminProvisionRoutes } from './modules/admin-platform/provision-routes.
 import { adminPromoRoutes } from './modules/admin-platform/promo-routes.js';
 import { adminLandmarkRoutes } from './modules/admin-platform/landmark-routes.js';
 import { adminTodayRoutes } from './modules/admin-today/routes.js';
+import { adminReportsRoutes } from './modules/admin-reports/routes.js';
 import { adminOrderRoutes } from './modules/admin-orders/routes.js';
 import { adminSupportRoutes } from './modules/admin-support/routes.js';
 import { adminTaxiRoutes } from './modules/admin-taxi/routes.js';
@@ -90,6 +91,7 @@ export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => P
   app.register(adminPromoRoutes, { prefix: '/api/v1/admin' }); // DS Admin: 1+1 promotions and home slides (news and offers)
   app.register(adminLandmarkRoutes, { prefix: '/api/v1/admin' }); // DS Admin: landmarks (named places for the customer map and the taxi text)
   app.register(adminTodayRoutes, { prefix: '/api/v1/admin' }); // DS Admin: today's numbers for the home screen (read-only)
+  app.register(adminReportsRoutes, { prefix: '/api/v1/admin' }); // DS Admin B2/B5: period reports and CSV export (read-only)
   app.register(adminSupportRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4a: support inbox, conversation, ticket actions
   app.register(adminTaxiRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4b: taxi problems and taxi companies
   app.register(adminCourierRoutes, { prefix: '/api/v1/admin' }); // DS Kuryer K0: couriers, zones, prices, restaurant points, settings

@@ -78,27 +78,8 @@ const DELIVERED = new Set<Row['status']>(['COMPLETED', 'DELIVERY_ASSUMED']);
 const CANCELLED = new Set<Row['status']>(['CUSTOMER_CANCELLED', 'RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'PAYMENT_EXPIRED', 'CANCELLED', 'FAILED']);
 export const stageOf = (status: Row['status']): OrderStage => DELIVERED.has(status) ? 'DELIVERED' : CANCELLED.has(status) ? 'CANCELLED' : 'IN_PROGRESS';
 
-/** Reasons as the restaurant/customer apps send them; anything unknown is shown as is. */
-const REASON: Record<string, string> = {
-  UNAVAILABLE: 'mahsulot tugagan', PRICE_CHANGED: 'narx özgargan', CLOSED: 'restoran yopiq', OTHER: 'boşqa sabab',
-  RESTAURANT_OUT_OF_STOCK: 'restoran: mahsulot tugagan', RESTAURANT_CANNOT_FULFIL: 'restoran: bajara olmaydi', RESTAURANT_CLOSED: 'restoran yopiq',
-  RESTAURANT_OTHER: 'restoran: boşqa sabab', CUSTOMER_UNPAID: 'mijoz özi, tölamasdan', REFUND_APPROVED: 'mijoz sörovi, pul qaytariladi',
-};
-const reasonText = (r: string | null | undefined): string => (r ? ` (${REASON[r] ?? r})` : '');
-
-/** One line for the card of a closed order. */
-export function closeReasonOf(o: Pick<Row, 'status' | 'rejectReason' | 'cancelReason'>): string | null {
-  const why = (r: string | null) => (r ? `: ${REASON[r] ?? r}` : '');
-  switch (o.status) {
-    case 'RESTAURANT_REJECTED': return `Restoran rad etdi${why(o.rejectReason)}`;
-    case 'RESTAURANT_EXPIRED': return 'Restoran vaqtida javob bermadi';
-    case 'PAYMENT_EXPIRED': return 'Tölov vaqtida kelmadi';
-    case 'CUSTOMER_CANCELLED': return `Mijoz bekor qildi${why(o.cancelReason)}`;
-    case 'CANCELLED': return `Bekor qilindi${why(o.cancelReason)}`;
-    case 'FAILED': return 'Buyurtma bajarilmadi';
-    default: return null;
-  }
-}
+import { closeReasonOf, reasonText } from './close-reason.js';
+export { closeReasonOf };
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
 

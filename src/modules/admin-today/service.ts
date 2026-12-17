@@ -3,7 +3,7 @@ import { db } from '../../lib/db.js';
 import { SERVER_HEALTH_KEY, parseServerHealthReport, type ServerHealthReport } from '../admin-attention/server-health.js';
 import { commissionStatements } from '../commission/settlement.js';
 import { listUnhandledReviews } from '../payment/review.js';
-import { periodStart, type OrderPeriod, type OrdersQuery } from './history-query.js';
+import { periodStart, tashkentDateEndExclusive, tashkentDateStart, type OrderPeriod, type OrdersQuery } from './history-query.js';
 import { CUSTOMER_SPOKE } from '../support/service.js';
 import { ACCEPTED_WHERE, ORDER_SELECT, activeOrders, mapOrderRows, todayOrders, type TodayOrderView } from './orders.js';
 
@@ -76,6 +76,8 @@ export async function todaySummary(now = new Date()): Promise<TodaySummary> {
 
 export interface OrderHistoryResponse {
   period: OrderPeriod;
+  from: string | null;
+  to: string | null;
   summary: { total: number; delivered: number; cancelled: number; inProgress: number; revenueSom: number; cashSom: number };
   list: TodayOrderView[];
   hasMore: boolean;
@@ -85,15 +87,30 @@ export interface OrderHistoryResponse {
 
 /**
  * DS Admin all-time / period-filtered order history. READ-ONLY, real non-demo orders only.
- * Summary counts cover the selected [period] + search [q] across all stages so switching stage chips keeps totals visible.
+ * Summary counts cover the selected [period] / [from..to] + filters + search [q] across all stages so switching stage chips keeps totals visible.
  */
 export async function orderHistory(query: OrdersQuery, now = new Date()): Promise<OrderHistoryResponse> {
-  const start = periodStart(query.period, now, tashkentDayStart);
+  const rangeWhere: Prisma.OrderWhereInput = query.from && query.to
+    ? { createdAt: { gte: tashkentDateStart(query.from), lt: tashkentDateEndExclusive(query.to) } }
+    : (() => {
+        const start = periodStart(query.period, now, tashkentDayStart);
+        return start ? { createdAt: { gte: start } } : {};
+      })();
+
+  const paymentWhere: Prisma.OrderWhereInput = query.payment === 'CASH'
+    ? { payment: { is: { method: 'CASH' } } }
+    : query.payment === 'CARD'
+      ? { payment: { is: { method: { in: ['CARD', 'CARD_MANUAL'] } } } }
+      : {};
+
   const baseWhere: Prisma.OrderWhereInput = {
     createdViaBot: true,
     paymentIsTest: false,
     isDemo: false,
-    ...(start ? { createdAt: { gte: start } } : {}),
+    ...rangeWhere,
+    ...(query.restaurantId ? { restaurantId: query.restaurantId } : {}),
+    ...paymentWhere,
+    ...(query.delivery !== 'ALL' ? { deliveryMode: query.delivery } : {}),
     ...(query.q ? {
       OR: [
         { code: { contains: query.q, mode: 'insensitive' } },
@@ -137,6 +154,8 @@ export async function orderHistory(query: OrdersQuery, now = new Date()): Promis
 
   return {
     period: query.period,
+    from: query.from,
+    to: query.to,
     summary: {
       total,
       delivered,
