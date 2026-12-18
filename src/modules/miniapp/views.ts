@@ -22,8 +22,8 @@ import { customerCloseReason } from '../restaurant/close-reason.js';
 /** What the Mini App is allowed to see. Built from real backend rows only; nothing here is demo data. */
 
 // ------------------------------------------------------------------------------------------------ restaurants and menu
-const cardSelect = { id: true, slug: true, name: true, isPaused: true, workingHours: true, timezone: true, defaultPrepMinutes: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } } } as const;
-type CardRow = { id: string; slug: string; name: string; isPaused: boolean; workingHours: Prisma.JsonValue | null; timezone: string; defaultPrepMinutes: number; pickupLat: number | null; pickupLng: number | null; image: { version: number } | null; logo?: { version: number } | null };
+const cardSelect = { id: true, slug: true, name: true, isPaused: true, workingHours: true, timezone: true, defaultPrepMinutes: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } } as const;
+type CardRow = { id: string; slug: string; name: string; isPaused: boolean; workingHours: Prisma.JsonValue | null; timezone: string; defaultPrepMinutes: number; pickupLat: number | null; pickupLng: number | null; image: { version: number } | null; logo?: { version: number } | null; cover?: { version: number } | null };
 
 /** The restaurant card the app shows (open state computed now, rating if there is one). */
 async function toCards(rows: CardRow[], now: Date) {
@@ -37,7 +37,7 @@ async function toCards(rows: CardRow[], now: Date) {
       opensNext: !hours.open ? hours.opensNext : null,
       closesAt: isOpen && hours.open ? hours.closesAt : null,
       prepMinutes: r.defaultPrepMinutes,
-      imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version),
+      imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version, r.cover?.version),
       rating: ratings.get(r.id) ?? null,
     };
   });
@@ -116,14 +116,14 @@ export async function listRestaurants(search: string | undefined, now = new Date
  * sent the icon picture to home cards, d165eb25325c the logo card under the same URL, and phones kept the icons).
  */
 export const LOGO_LAYOUT = 2;
-/** `logoVersion` (a square logo next to the picture) is part of ?v= so a new logo shows at once in the hard-cached small frames. */
-export const restaurantImageUrl = (id: string, version: number | undefined, logoVersion?: number): string | null =>
-  (version === undefined ? null : `/api/v1/miniapp/restaurants/${id}/image?v=${version}${logoVersion === undefined ? '' : `.${logoVersion}.L${LOGO_LAYOUT}`}`);
+/** `logoVersion` and `coverVersion` (optional logo/cover next to the picture) are part of ?v= so updates show at once in hard-cached frames. */
+export const restaurantImageUrl = (id: string, version: number | undefined, logoVersion?: number, coverVersion?: number): string | null =>
+  (version === undefined ? null : `/api/v1/miniapp/restaurants/${id}/image?v=${version}${logoVersion === undefined ? '' : `.${logoVersion}.L${LOGO_LAYOUT}`}${coverVersion === undefined ? '' : `.c${coverVersion}`}`);
 
 export async function restaurantMenu(idOrSlug: string, now = new Date()) {
   const r = await db.restaurant.findFirst({
     where: { isActive: true, OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
-    select: { id: true, slug: true, name: true, isPaused: true, workingHours: true, timezone: true, defaultPrepMinutes: true, reservationsEnabled: true, reservationDepositSom: true, image: { select: { version: true } }, logo: { select: { version: true } } },
+    select: { id: true, slug: true, name: true, isPaused: true, workingHours: true, timezone: true, defaultPrepMinutes: true, reservationsEnabled: true, reservationDepositSom: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } },
   });
   if (!r) return null;
   const [categories, products] = await Promise.all([
@@ -142,7 +142,7 @@ export async function restaurantMenu(idOrSlug: string, now = new Date()) {
   const hours = openState(r, now);
   const isOpen = !r.isPaused && hours.open;
   return {
-    restaurant: { id: r.id, slug: r.slug, name: r.name, isOpen, closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS', opensNext: !hours.open ? hours.opensNext : null, closesAt: isOpen && hours.open ? hours.closesAt : null, prepMinutes: r.defaultPrepMinutes, imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version), rating: (await publicRatings([r.id])).get(r.id) ?? null,
+    restaurant: { id: r.id, slug: r.slug, name: r.name, isOpen, closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS', opensNext: !hours.open ? hours.opensNext : null, closesAt: isOpen && hours.open ? hours.closesAt : null, prepMinutes: r.defaultPrepMinutes, imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version, r.cover?.version), rating: (await publicRatings([r.id])).get(r.id) ?? null,
       // Table reservations: present only while the restaurant takes them (the deposit is what the customer pays to the restaurant's card).
       reservation: r.reservationsEnabled ? { depositSom: r.reservationDepositSom } : null },
     categories: categories.map(({ image, ...c }) => ({ ...c, imageUrl: image ? `/api/v1/miniapp/categories/${c.id}/image?v=${image.version}` : null })),
@@ -232,7 +232,7 @@ export function customerStage(
 }
 
 const orderInclude = {
-  restaurant: { select: { id: true, name: true, defaultPrepMinutes: true, pickupPhone: true, pickupAddress: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } } } },
+  restaurant: { select: { id: true, name: true, defaultPrepMinutes: true, pickupPhone: true, pickupAddress: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } } },
   taxiCompany: { select: { id: true } },
   items: { where: { supersededAt: null }, select: { productId: true, name: true, unitSom: true, quantity: true, subtotalSom: true } },
   // number: the approved payee number the customer is shown (payeeNumber() needs it; without it the screen says "not configured").
@@ -342,7 +342,7 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
     createdAt: o.createdAt.toISOString(),
     restaurantName: o.restaurant.name,
     /** The restaurant's photo (round logo on the order screen); null = none. */
-    restaurantImageUrl: restaurantImageUrl(o.restaurant.id, o.restaurant.image?.version, o.restaurant.logo?.version),
+    restaurantImageUrl: restaurantImageUrl(o.restaurant.id, o.restaurant.image?.version, o.restaurant.logo?.version, o.restaurant.cover?.version),
     /** The restaurant's own number, shown where the customer must contact it (a payment that cannot be matched automatically). */
     restaurantPhone: o.restaurant.pickupPhone ?? null,
     items: o.items,

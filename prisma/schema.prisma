@@ -55,6 +55,7 @@ model Restaurant {
   ratings             OrderRating[]
   image               RestaurantImage?
   logo                RestaurantLogo?
+  cover               RestaurantCover?
   payoutCard          RestaurantPayoutCard?
   promotions          Promotion[]
   banners             Banner[]
@@ -1151,6 +1152,18 @@ model RestaurantImage {
 /// Optional square logo (owner request 2026-11-22). RestaurantImage is the picture for wide frames (home card, menu header); when a logo exists,
 /// the image route serves it to small square frames (?w=160 / 320), see src/modules/restaurant/image.ts.
 model RestaurantLogo {
+  restaurantId String     @id
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  mime         String
+  data         Bytes
+  sha256       String
+  version      Int        @default(1)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+}
+
+/// Optional wide menu-header cover (owner request 2026-12-18). When present, ?slot=cover serves it while RestaurantImage stays
+/// the wide home/hero card picture and RestaurantLogo serves small 1:1 frames. Without it, existing restaurants keep the 2-slot rule.
+model RestaurantCover {
   restaurantId String     @id
   restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   mime         String
