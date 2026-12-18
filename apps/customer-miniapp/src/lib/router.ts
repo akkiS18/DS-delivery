@@ -43,15 +43,14 @@ export function parseRoute(hash: string): Route {
 }
 
 /**
- * A t.me link's startapp value -> the first screen: `m_<restaurantId>` (that restaurant's menu) or `s_<ticketId>` (a support conversation,
- * opened by the bot's "DS yordam sizga yozdi" ping; the server still shows it only to its owner); anything else -> null (home).
- * Used for ads and QR codes: the link opens the Mini App straight in one shop.
+ * A start parameter -> the first screen: `m_<restaurantId>` = that restaurant's menu (ads and QR codes, t.me/<bot>?startapp=...), `s_<ticketId>` = a support conversation, `o_<orderId>` = that
+ * order (the button under the bot's order messages; the server still shows it only to its owner). Anything else -> null (home).
  */
 export function routeFromStartParam(p: string | null | undefined): Route | null {
-  const s = /^s_([A-Za-z0-9_-]{1,64})$/.exec(p ?? '');
-  if (s && s[1]) return { name: 'ticket', id: s[1] };
-  const m = /^m_([A-Za-z0-9_-]{1,64})$/.exec(p ?? '');
-  return m && m[1] ? { name: 'menu', id: m[1] } : null;
+  const m = /^([mos])_([A-Za-z0-9_-]{1,64})$/.exec(p ?? '');
+  if (!m || !m[2]) return null;
+  if (m[1] === 's') return { name: 'ticket', id: m[2] }; // the bot's "DS yordam sizga yozdi" ping opens that conversation
+  return m[1] === 'o' ? { name: 'order', id: m[2] } : { name: 'menu', id: m[2] };
 }
 
 export function routeToHash(r: Route): string {

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { apiOrigin, sizedUrl } from '../lib/platform';
 import { initials, nameHue } from '../lib/rating';
+import { SmoothImage } from './SmoothImage';
 
 /**
  * The restaurant's photo or logo, filling its whole frame (no blurred copy behind it, no empty bands). A picture smaller than the frame is
@@ -11,6 +12,7 @@ import { initials, nameHue } from '../lib/rating';
  */
 export function RestaurantPhoto({ name, url, className = '', width = 640, slot }: { name: string; url: string | null | undefined; className?: string; width?: number; slot?: 'cover' }) {
   const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [url]);
   if (!url || failed) {
     const hue = nameHue(name);
     return (
@@ -19,5 +21,14 @@ export function RestaurantPhoto({ name, url, className = '', width = 640, slot }
       </div>
     );
   }
-  return <img className={`rphoto-img ${className}`} src={`${apiOrigin()}${sizedUrl(url, width)}${slot ? `&slot=${slot}` : ''}`} alt={name} loading="lazy" decoding="async" onError={() => setFailed(true)} />;
+  return (
+    <SmoothImage
+      className={`rphoto-img ${className}`}
+      src={`${apiOrigin()}${sizedUrl(url, width)}${slot ? `&slot=${slot}` : ''}`}
+      alt={name}
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  );
 }

@@ -33,8 +33,6 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  overflow: hidden;
-  z-index: 1;
 }
 
 .pl-label {
@@ -42,6 +40,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  height: 22px; /* the same box computeLabelLayout reserves */
   max-width: 168px;
   white-space: nowrap;
   user-select: none;
@@ -144,6 +143,16 @@ html[data-sat="1"] .pl-label.street .pl-txt {
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  z-index: 2;
+}
+
+/* The direction is not known yet: a round dot, not an arrow that lies about the north. */
+.cr-puck.no-dir .cr-puck-arrow {
+  display: none;
+}
+
+.cr-puck.no-dir .cr-puck-disc {
+  background: radial-gradient(circle, #087F5B 0 8px, #ffffff 9px);
 }
 
 .cr-puck-cone {

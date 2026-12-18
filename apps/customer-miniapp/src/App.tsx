@@ -4,7 +4,8 @@ import { CartBar } from './components/CartBar';
 import { OfflineBar } from './components/OfflineBar';
 import { UpdateWall } from './components/UpdateStrip';
 import { useAppUpdate } from './lib/appUpdate';
-import { Button, ErrorBox, Icon, Skeletons, TabBar } from './components/ui';
+import { HomeBootSkeleton } from './components/Skeletons';
+import { Button, ErrorBox, Icon, TabBar } from './components/ui';
 import { isTab, parentOf, type Route } from './lib/router';
 import { useViewportLayout } from './lib/viewport';
 import { isAndroidApp } from './lib/platform';
@@ -46,7 +47,7 @@ export function App() {
     return setBackButton(parent !== null, () => { if (parent) go(parent, { replace: true }); });
   }, [route, go]);
 
-  if (status === 'loading') return <div className="page"><Skeletons n={3} /></div>;
+  if (status === 'loading') return <HomeBootSkeleton />;
   if (status === 'error') {
     // The "open in Telegram" block is for the web/Mini App build only; the Android app signs in as a guest.
     const noTelegram = !isAndroidApp && (error?.code === 'NO_TELEGRAM' || !insideTelegram());

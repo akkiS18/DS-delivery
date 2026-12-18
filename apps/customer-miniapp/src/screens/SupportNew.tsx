@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Send } from 'lucide-react';
-import { Button, ErrorBox, Icon, Skeletons } from '../components/ui';
+import { ChatThreadSkeleton } from '../components/Skeletons';
+import { Button, ErrorBox, Icon } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { clock, newKey } from '../lib/format';
 import type { Route } from '../lib/router';
@@ -49,7 +50,7 @@ export function SupportNew({ orderId, go }: { orderId?: string | undefined; go: 
     return () => ac.abort();
   }, [orderId, go]);
 
-  if (!checked && !error) return <div className="page"><Skeletons n={2} /></div>;
+  if (!checked && !error) return <ChatThreadSkeleton />;
   if (orderId && !order) return <div className="page"><ErrorBox error={error} /></div>;
 
   const send = async () => {

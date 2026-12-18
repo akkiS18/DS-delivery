@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Car, ChevronLeft, Gift, ShoppingBasket } from 'lucide-react';
 import { FeeProgress, PriceTag } from '../components/FeeProgress';
 import { PlatformLine } from '../components/PriceLines';
-import { Button, Empty, Icon, Qty, Spinner, StickyAction } from '../components/ui';
+import { Button, Empty, Icon, Qty, StickyAction } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { cartBase, cartView, catalogAction } from '../lib/cart';
 import { describeCheckoutError } from '../lib/checkoutErrors';
@@ -127,7 +127,7 @@ export function Cart({ go }: { go: (r: Route) => void }) {
       {unavailable.size > 0 && (
         <Button variant="secondary" onClick={() => dispatch({ type: 'drop', productIds: [...unavailable] })}>{t('Mavjud bo‘lmaganlarni olib tashlash')}</Button>
       )}
-      {checking && <Spinner />}
+      {checking && <div className="sk-bar" style={{ width: '100%', height: 42, borderRadius: 14 }} aria-busy="true" aria-label={t('Yuklanmoqda')} />}
       <StickyAction hint={checking ? t('Narxlar tekshirilmoqda…') : blocked ? null : t('Keyingi qadam: manzil va to‘lov usuli')}>
         <Button disabled={blocked} onClick={() => { setRepriced([]); go({ name: 'checkout' }); }}><span className="btn-split"><span>{t('Rasmiylashtirish')}</span><span className="mono">{som(quote?.ok ? quote.totalSom : view.totalSom)}</span></span></Button>
       </StickyAction>

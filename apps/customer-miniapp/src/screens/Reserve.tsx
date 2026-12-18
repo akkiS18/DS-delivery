@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, Minus, Plus } from 'lucide-react';
-import { Button, ErrorBox, Icon, Skeletons, StickyAction } from '../components/ui';
+import { ListCardsSkeleton } from '../components/Skeletons';
+import { Button, ErrorBox, Icon, StickyAction } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { newKey, som } from '../lib/format';
 import { bookingBounds, bookingSummary, checkWhen, dayChoices, dayTile, describeReservationError, localInputToIso, MAX_PARTY, SLOT_TIMES, slotOk, toLocalInput } from '../lib/reservation';
@@ -41,7 +42,7 @@ export function Reserve({ id, go }: { id: string; go: (r: Route) => void }) {
       <div className="grow"><h1>{t('Joy bron qilish')}</h1>{name && <p className="sub small">{name}</p>}</div>
     </header>
   );
-  if (loading && !data) return <>{head()}<div className="page"><Skeletons n={3} /></div></>;
+  if (loading && !data) return <>{head()}<div className="page"><ListCardsSkeleton n={3} /></div></>;
   if (error || !data) return <>{head()}<div className="page"><ErrorBox error={error} onRetry={reload} /></div></>;
   const r = data.restaurant;
   if (!r.reservation) {

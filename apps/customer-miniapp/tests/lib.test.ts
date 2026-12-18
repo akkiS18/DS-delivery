@@ -91,11 +91,12 @@ describe('validation', () => {
 });
 
 describe('router', () => {
-  it('maps a t.me startapp value to a menu, nothing else', () => {
+  it('maps a start parameter to a menu or an order, nothing else', () => {
+    expect(routeFromStartParam('o_cmwknlqt40035pa07tdfylz9j')).toEqual({ name: 'order', id: 'cmwknlqt40035pa07tdfylz9j' });
     expect(routeFromStartParam('m_cmwknlqt40035pa07tdfylz9j')).toEqual({ name: 'menu', id: 'cmwknlqt40035pa07tdfylz9j' });
     expect(routeFromStartParam('s_cmwknlqt40035pa07tdfylz9j')).toEqual({ name: 'ticket', id: 'cmwknlqt40035pa07tdfylz9j' });
     for (const bad of ['s_', 's_a/b', 'S_abc']) expect(routeFromStartParam(bad)).toBeNull();
-    for (const bad of [null, undefined, '', 'm_', 'cmwknlqt40035pa07tdfylz9j', 'x_abc', 'm_a/b', 'm_a b', `m_${'a'.repeat(65)}`]) expect(routeFromStartParam(bad)).toBeNull();
+    for (const bad of [null, undefined, '', 'm_', 'cmwknlqt40035pa07tdfylz9j', 'x_abc', 'o_', 'o_a/b', 'm_a/b', 'm_a b', `m_${'a'.repeat(65)}`]) expect(routeFromStartParam(bad)).toBeNull();
   });
   it('round-trips and rejects junk', () => {
     for (const r of [{ name: 'home' }, { name: 'cart' }, { name: 'checkout' }, { name: 'orders' }, { name: 'profile' }, { name: 'menu', id: 'abc_1' }, { name: 'order', id: 'o-9' }] as const) {

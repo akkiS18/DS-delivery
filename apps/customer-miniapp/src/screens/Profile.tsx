@@ -1,19 +1,19 @@
-import { useRef, useState } from 'react';
-import { ChevronRight, Download, House, MapPin, Pencil, UserRound } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronRight, Download, House, MapPin, Pencil, Smartphone, UserRound } from 'lucide-react';
 import { CottonPattern } from '../components/CottonPattern';
 import { LocationPicker } from '../components/LocationPicker';
 import type { Route } from '../lib/router';
-import { Button, Empty, Icon, Sheet, Spinner } from '../components/ui';
-import type { MapState } from '../lib/mapConfig';
+import { ProfileSkeleton } from '../components/Skeletons';
+import { Button, Empty, Icon } from '../components/ui';
 import { api, ApiError } from '../lib/api';
-import { autoAddress } from '../lib/landmarks';
 import { deletionErrorText } from '../lib/accountDeletion';
 import { forgetGuestToken } from '../lib/session';
 import { apiOrigin, isAndroidApp } from '../lib/platform';
+import { putOnHomeScreen, useHomeScreenOffer } from '../lib/homeScreen';
 import { openPlayStore, usePlayOffer } from '../lib/playStore';
 import { confirmDialog, openExternal } from '../lib/telegram';
 import type { Address } from '../lib/types';
-import { formatPhone, hasErrors, normalizePhone, validateAddress } from '../lib/validation';
+import { formatPhone, normalizePhone } from '../lib/validation';
 import { useApp } from '../state';
 import { TelegramLink } from './TelegramLink';
 import { t } from '../i18n';
@@ -30,15 +30,13 @@ export function Profile({ go }: { go: (r: Route) => void }) {
   const [phone, setPhone] = useState('');
   const [editPhone, setEditPhone] = useState(false);
   const [form, setForm] = useState<{ id: string | null; label: string; addressText: string; lat: number | null; lng: number | null } | null>(null);
-  const [mapState, setMapState] = useState<MapState>('loading');
-  const autoText = useRef<string | null>(null); // the address text the map filled in last
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const play = usePlayOffer();
+  const homeScreen = useHomeScreenOffer();
 
-  if (!profile) return <div className="page"><Spinner /></div>;
+  if (!profile) return <ProfileSkeleton />;
   const normalized = normalizePhone(phone);
-  const editing = form?.id ? profile.addresses.find(a => a.id === form.id) ?? null : null;
 
   const run = async (fn: () => Promise<unknown>, ok: string) => {
     if (busy) return;
@@ -67,13 +65,6 @@ export function Profile({ go }: { go: (r: Route) => void }) {
     if (!normalized) return;
     if (await run(() => api.setPhone(normalized), t('Telefon saqlandi'))) { setEditPhone(false); setPhone(''); setTouched(false); }
   };
-  const errors = form ? validateAddress({ addressText: form.addressText, lat: null, lng: null }) : {};
-  const saveAddress = async () => {
-    setTouched(true);
-    if (!form || hasErrors(errors)) return;
-    const body = { addressText: form.addressText.trim(), ...(form.lat !== null && form.lng !== null ? { lat: form.lat, lng: form.lng } : {}) }; // no name: a new address is numbered by the server, an edited one keeps its name
-    if (await run(() => (form.id ? api.updateAddress(form.id, body) : api.addAddress(body)), t('Manzil saqlandi'))) { setForm(null); setTouched(false); }
-  };
   const remove = async (a: Address) => {
     if (!(await confirmDialog(t('“{label}” manzilini o‘chirasizmi?', { label: a.label })))) return false;
     return (await run(() => api.deleteAddress(a.id), t('Manzil o‘chirildi'))) === true;
@@ -93,18 +84,24 @@ export function Profile({ go }: { go: (r: Route) => void }) {
         <LanguageSwitch />
       </header>
       <div className="page prof-page">
-      {play.offered && (
+      {(play.offered || homeScreen.offered) && (
         <section className="setgroup" aria-label={t('Ilova')}>
-          <button type="button" className="setrow phone" onClick={openPlayStore}>
+          {play.offered && <button type="button" className="setrow phone" onClick={openPlayStore}>
             <span className="addr-row-ico" aria-hidden><Icon as={Download} size={22} /></span>
             <span className="setrow-body"><span className="setrow-val">{t('Ilovani Play Marketdan yuklash')}</span><span className="setrow-sub">{t('Telefoningizga o‘rnating va Telegramsiz buyurtma bering')}</span></span>
             {play.unread && <span className="setrow-dot" aria-hidden>1</span>}
             <Icon as={ChevronRight} size={20} />
-          </button>
+          </button>}
+          {play.offered && homeScreen.offered && <span className="setrow-sep" aria-hidden />}
+          {homeScreen.offered && <button type="button" className="setrow phone" onClick={putOnHomeScreen}>
+            <span className="addr-row-ico" aria-hidden><Icon as={Smartphone} size={22} /></span>
+            <span className="setrow-body"><span className="setrow-val">{t('Telefon ekraniga qo‘shish')}</span><span className="setrow-sub">{t('Belgini bosib, Telegramda izlamasdan oching')}</span></span>
+            <Icon as={ChevronRight} size={20} />
+          </button>}
         </section>
       )}
       <section className="stack" aria-label={t('Manzillar')}>
-        <div className="row between"><h2 className="sec-title">{t('Manzillarim')}</h2><button type="button" className="pill-add" onClick={() => { autoText.current = null; setForm({ id: null, label: '', addressText: '', lat: null, lng: null }); setTouched(false); }}>{t('+ Qo‘shish')}</button></div>
+        <div className="row between"><h2 className="sec-title">{t('Manzillarim')}</h2><button type="button" className="pill-add" onClick={() => setForm({ id: null, label: '', addressText: '', lat: null, lng: null })}>{t('+ Qo‘shish')}</button></div>
         {profile.addresses.length === 0 && <Empty icon={<Icon as={MapPin} size={44} />} title={t('Manzil saqlanmagan')} hint={t('Buyurtma paytida ham saqlashingiz mumkin.')} />}
         {profile.addresses.map(a => (
           <article key={a.id} className={`addr-row ${a.isDefault ? 'main' : ''}`}>
@@ -112,8 +109,12 @@ export function Profile({ go }: { go: (r: Route) => void }) {
             <div className="addr-row-text">
               <span className="addr-row-name">{a.label}{a.isDefault && <span className="tbadge">{t('Asosiy manzil')}</span>}</span>
               <span className="addr-row-addr">{a.addressText}</span>
+              <div className="addr-row-acts">
+                {!a.isDefault && <button type="button" className="addr-act" disabled={busy} onClick={() => void run(() => api.setDefaultAddress(a.id), t('Asosiy manzil o‘zgardi'))}>{t('Asosiy qilish')}</button>}
+                <button type="button" className="addr-act bad" disabled={busy} onClick={() => void remove(a)}>{t('O‘chirish')}</button>
+              </div>
             </div>
-            <button type="button" className="icon-btn" aria-label={`${a.label}: ${t('Tahrirlash')}`} onClick={() => { autoText.current = null; setForm({ id: a.id, label: a.label, addressText: a.addressText, lat: a.lat, lng: a.lng }); setTouched(false); }}><Icon as={Pencil} size={20} /></button>
+            <button type="button" className="icon-btn" aria-label={`${a.label}: ${t('Tahrirlash')}`} onClick={() => setForm({ id: a.id, label: a.label, addressText: a.addressText, lat: a.lat, lng: a.lng })}><Icon as={Pencil} size={20} /></button>
           </article>
         ))}
       </section>
@@ -155,26 +156,18 @@ export function Profile({ go }: { go: (r: Route) => void }) {
       <p className="sub small prof-note">{t('Ism, telefon, manzillar va yozishmalaringiz o‘chiriladi. Buyurtmalar tarixi shaxsingizsiz hisob-kitob uchun saqlanadi.')} <button type="button" className="linkbtn" onClick={() => void openExternal(`${legalOrigin()}/legal/delete-account`)}>{t('Batafsil')}</button></p>
 
       {form && (
-        <Sheet title={form.id ? t('Manzilni tahrirlash') : t('Yangi manzil')} onClose={() => setForm(null)}>
-          <div className="stack">
-            <div className="field"><label htmlFor="pa">{t('Manzil')}</label>
-              <textarea id="pa" className={`input ${touched && errors.addressText ? 'invalid' : ''}`} rows={3} maxLength={500} value={form.addressText} onChange={e => setForm({ ...form, addressText: e.target.value })} />
-              {touched && errors.addressText && <div className="err">{errors.addressText}</div>}</div>
-            {mapState !== 'failed' && (
-              <LocationPicker value={form.lat !== null && form.lng !== null ? { lat: form.lat, lng: form.lng } : null}
-                onPick={(p, hint) => setForm(f => {
-                  if (!f) return f;
-                  const next = autoAddress(f.addressText, autoText.current, hint);
-                  if (next !== null) autoText.current = next || null;
-                  return { ...f, lat: p.lat, lng: p.lng, ...(next !== null ? { addressText: next } : {}) };
-                })} onState={setMapState} />
-            )}
-            <Button loading={busy} onClick={() => void saveAddress()}>{t('Saqlash')}</Button>
-            {editing && !editing.isDefault && <Button variant="secondary" disabled={busy} onClick={() => void run(() => api.setDefaultAddress(editing.id), t('Asosiy manzil o‘zgardi')).then(ok => { if (ok) setForm(null); })}>{t('Asosiy qilish')}</Button>}
-            <Button variant="secondary" onClick={() => setForm(null)}>{t('Bekor qilish')}</Button>
-            {editing && <Button variant="ghost" disabled={busy} onClick={() => void remove(editing).then(ok => { if (ok) setForm(null); })}>{t('O‘chirish')}</Button>}
-          </div>
-        </Sheet>
+        <LocationPicker
+          value={form.lat !== null && form.lng !== null ? { lat: form.lat, lng: form.lng } : null}
+          addressText={form.addressText}
+          saving={busy}
+          onCancel={() => setForm(null)}
+          onSave={async ({ addressText, lat, lng }) => {
+            const body = { addressText, ...(lat !== null && lng !== null ? { lat, lng } : {}) }; // no name: a new address is numbered by the server, an edited one keeps its name
+            if (await run(() => (form.id ? api.updateAddress(form.id, body) : api.addAddress(body)), t('Manzil saqlandi'))) {
+              setForm(null);
+            }
+          }}
+        />
       )}
       </div>
     </>

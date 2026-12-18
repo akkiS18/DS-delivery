@@ -4,11 +4,14 @@ import { ActiveOrderStrip } from '../components/ActiveOrderStrip';
 import { AddressChip } from '../components/AddressChip';
 import { BannerCarousel } from '../components/BannerCarousel';
 import { CottonPattern } from '../components/CottonPattern';
+import { HomeScreenStrip } from '../components/HomeScreenStrip';
 import { PlayStrip } from '../components/PlayStrip';
 import { UpdateStrip } from '../components/UpdateStrip';
 import { PriceTag } from '../components/FeeProgress';
 import { RestaurantPhoto } from '../components/RestaurantPhoto';
-import { Empty, ErrorBox, Icon, Skeletons } from '../components/ui';
+import { HomeRestaurantsSkeleton, SearchResultsSkeleton } from '../components/Skeletons';
+import { SmoothImage } from '../components/SmoothImage';
+import { Empty, ErrorBox, Icon } from '../components/ui';
 import { api } from '../lib/api';
 import { FLAT_PRICING, referenceUnitPrice } from '../lib/fee';
 import { openUntilText, opensText } from '../lib/format';
@@ -111,7 +114,7 @@ const DishRow = memo(function DishRow({ d, q, pricing, go }: { d: SearchDish; q:
       onClick={open} onKeyDown={e => { if (e.key === 'Enter') open(); }}>
       <span className="srow-photo">
         {d.imageUrl
-          ? <img src={mediaUrl(d.imageUrl, 160) ?? ''} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+          ? <SmoothImage src={mediaUrl(d.imageUrl, 160) ?? ''} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
           : <Icon as={UtensilsCrossed} size={22} />}
       </span>
       <span className="srow-text">
@@ -154,6 +157,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
       <header className={`home-head ${active ? 'searching' : ''}`}>
         {!active && <CottonPattern key="cotton" id="cottonHome" />}
         {!active && <PlayStrip key="play" />}
+        {!active && <HomeScreenStrip key="homescreen" />}
         {!active && <UpdateStrip key="update" />}
         {!active && <AddressChip key="addr" go={go} />}
         {!active && <h1 key="title" className="home-title">{t('Bugun nima yeymiz?')}</h1>}
@@ -172,7 +176,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
 
       {!active && (
         <>
-          {list.loading && !list.data && <Skeletons />}
+          {list.loading && !list.data && <HomeRestaurantsSkeleton />}
           {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
           {list.data && list.data.restaurants.length === 0 && <Empty icon={<Icon as={Search} size={44} />} title={t('Hozircha restoranlar yo‘q')} hint={t('Keyinroq qaytib keling.')} />}
           {list.data && list.data.restaurants.length > 0 && (
@@ -190,7 +194,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
       {active && searching && (
         <div className={`stack sresults ${waiting ? 'waiting' : ''}`} aria-busy={waiting}>
           {found.error && <ErrorBox error={found.error} onRetry={found.reload} />}
-          {waiting && !answer && <Skeletons n={3} />}
+          {waiting && !answer && <SearchResultsSkeleton />}
           {answer && answer.restaurants.length === 0 && answer.dishes.length === 0 && (
             <Empty icon={<Icon as={Search} size={44} />} title={t('Hech narsa topilmadi')} hint={t('Boshqa so‘z bilan qidirib ko‘ring.')} />
           )}

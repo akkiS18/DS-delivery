@@ -1,7 +1,8 @@
 import type { KeyboardEvent } from 'react';
 import { AlertTriangle, CarFront, ChefHat, ChevronRight, Clock3, CreditCard, Footprints, History, MessageCircle, PackageCheck, ReceiptText, ShoppingBag, Truck, type LucideIcon } from 'lucide-react';
 import { OrdersSwitch } from '../components/OrdersSwitch';
-import { Button, Empty, ErrorBox, Icon, Skeletons } from '../components/ui';
+import { OrdersListSkeleton } from '../components/Skeletons';
+import { Button, Empty, ErrorBox, Icon } from '../components/ui';
 import { clock, som } from '../lib/format';
 import { heroSteps, STAGE_LABEL } from '../lib/order';
 import { groupOrders, needsAttention, nextAction } from '../lib/orderList';
@@ -26,7 +27,7 @@ export function Orders({ go }: { go: (r: Route) => void }) {
       <OrdersSwitch active="orders" go={go} />
     </header>
   );
-  if (!data && !error) return <>{head}<div className="page"><Skeletons n={4} /></div></>;
+  if (!data && !error) return <>{head}<div className="page"><OrdersListSkeleton n={4} /></div></>;
   if (!data) return <>{head}<div className="page"><ErrorBox error={error} onRetry={() => void refresh()} /></div></>;
   const { active, history } = groupOrders(data);
   const open = (o: OrderSummary) => go({ name: 'order', id: o.id });

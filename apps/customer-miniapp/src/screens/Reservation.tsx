@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, ChevronLeft, Users } from 'lucide-react';
-import { Button, ErrorBox, Icon, Skeletons } from '../components/ui';
+import { ListCardsSkeleton } from '../components/Skeletons';
+import { Button, ErrorBox, Icon } from '../components/ui';
 import { PayCard } from '../components/PayCard';
 import { PayWarning } from '../components/PayWarning';
 import { ReservationTicket } from '../components/ReservationTicket';
@@ -48,7 +49,7 @@ export function ReservationScreen({ id, go }: { id: string; go: (r: Route) => vo
   const counting = status === 'PENDING_PAYMENT' && Boolean(ins?.expiresAt);
   const perfNow = useNow(1000, counting);
 
-  if (!r && !error) return <div className="page"><Skeletons n={3} /></div>;
+  if (!r && !error) return <div className="page"><ListCardsSkeleton n={3} /></div>;
   if (!r) return <div className="page"><ErrorBox error={error} onRetry={() => void refresh()} /></div>;
 
   const pay = r.payment;

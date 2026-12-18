@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { CalendarClock, ChevronLeft, ChevronRight, Clock3, Plus, Star, UtensilsCrossed } from 'lucide-react';
 import { PriceTag } from '../components/FeeProgress';
 import { RestaurantPhoto } from '../components/RestaurantPhoto';
-import { Button, Empty, ErrorBox, Icon, Qty, Sheet, Skeletons } from '../components/ui';
+import { MenuCategoriesSkeleton, MenuDishesSkeleton } from '../components/Skeletons';
+import { SmoothImage } from '../components/SmoothImage';
+import { Button, Empty, ErrorBox, Icon, Qty, Sheet } from '../components/ui';
 import { api } from '../lib/api';
 import { cartBase, catalogAction, qtyOf } from '../lib/cart';
 import { CATEGORY_ART, PROMO_COLORS, cardColors, categoryArtKey, type ArtKey } from '../lib/categoryArt';
@@ -66,7 +68,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
     return active.id === OTHER_CATEGORY ? products.filter(p => !p.categoryId || !known.has(p.categoryId)) : products.filter(p => p.categoryId === active.id);
   }, [data, showGrid, active, promoIds]);
 
-  if (loading && !data) return <div className="page"><Skeletons n={5} /></div>;
+  if (loading && !data) return cat ? <MenuDishesSkeleton /> : <MenuCategoriesSkeleton />;
   if (error || !data) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   const r = data.restaurant;
 
@@ -171,7 +173,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
         return (
           <div key={p.id} className={`card product menu-dish ${p.isAvailable ? '' : 'muted'}`} onClick={() => setDetail(p.id)}>
             {p.imageUrl
-              ? <img className="img" src={mediaUrl(p.imageUrl, 320) ?? ''} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+              ? <SmoothImage className="img" src={mediaUrl(p.imageUrl, 320) ?? ''} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
               : <div className="img" aria-hidden><Icon as={UtensilsCrossed} size={30} /></div>}
             <div className="grow stack" style={{ gap: 4 }}>
               <div className="bold"><button type="button" className="dishlink" onClick={e => { e.stopPropagation(); setDetail(p.id); }} aria-haspopup="dialog">{p.name}</button>{promoIds.has(p.id) && <span className="badge promo-badge">1+1</span>}</div>
@@ -198,7 +200,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
         return (
           <Sheet title={p.name} onClose={() => setDetail(null)}>
             <div className="stack">
-              {p.imageUrl && <img className="dish-photo" src={mediaUrl(p.imageUrl, 720) ?? ''} alt="" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
+              {p.imageUrl && <SmoothImage className="dish-photo" src={mediaUrl(p.imageUrl, 720) ?? ''} alt="" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
               <div className="row between">
                 <PriceTag unitSom={unit} referenceSom={Math.max(first, unit, p.oldPriceSom && p.oldPriceSom > p.priceSom ? referenceUnitPrice(p.oldPriceSom, pricing) : 0)} />
                 {promoIds.has(p.id) && <span className="badge promo-badge">1+1</span>}

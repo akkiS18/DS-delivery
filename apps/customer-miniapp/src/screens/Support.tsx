@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MessageCircle, MessageSquarePlus } from 'lucide-react';
 import { CottonPattern } from '../components/CottonPattern';
-import { Empty, ErrorBox, Icon, Sheet, Skeletons } from '../components/ui';
+import { ListCardsSkeleton } from '../components/Skeletons';
+import { Empty, ErrorBox, Icon, Sheet } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { clock, som } from '../lib/format';
 import { haptic } from '../lib/telegram';
@@ -40,7 +41,7 @@ export function Support({ go }: { go: (r: Route) => void }) {
     if (!orders) { try { setOrders((await api.orders()).orders.slice(0, 10)); } catch { setOrders([]); } }
   };
 
-  if (!tickets && !error) return <div className="page"><Skeletons n={3} /></div>;
+  if (!tickets && !error) return <div className="page"><ListCardsSkeleton n={3} /></div>;
   if (!tickets) return <div className="page"><ErrorBox error={error} onRetry={() => void load()} /></div>;
 
   return (
@@ -81,7 +82,7 @@ export function Support({ go }: { go: (r: Route) => void }) {
       {picking && (
         <Sheet title={t('Qaysi buyurtma haqida?')} onClose={() => setPicking(false)}>
           {!orders
-            ? <Skeletons n={2} />
+            ? <ListCardsSkeleton n={2} />
             : orders.length === 0
               ? <p className="sub">{t('Murojaat buyurtma bo‘yicha yoziladi. Avval buyurtma bering.')}</p>
               : (

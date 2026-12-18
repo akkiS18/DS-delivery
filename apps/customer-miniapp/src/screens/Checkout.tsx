@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, ChevronLeft, ChevronRight, CircleCheck, CreditCard, Footprints, MapPin, ShoppingBag, ShoppingBasket, Smartphone, Truck } from 'lucide-react';
+import { Banknote, ChevronLeft, ChevronRight, CreditCard, Footprints, MapPin, ShoppingBag, ShoppingBasket, Smartphone, Truck } from 'lucide-react';
 import { Fold, PayTile, Tile } from '../components/Choice';
 import { LocationPicker } from '../components/LocationPicker';
-import { roundPoint, type MapState } from '../lib/mapConfig';
-import { locateBest } from '../lib/locate';
+import type { MapState } from '../lib/mapConfig';
 import { PlatformLine, TaxiFareBox } from '../components/PriceLines';
-import { Button, Empty, Icon, Sheet, Spinner, StickyAction } from '../components/ui';
+import { CheckoutSkeleton, DeliveryTilesSkeleton } from '../components/Skeletons';
+import { Button, Empty, Icon, Sheet, StickyAction } from '../components/ui';
 import { api, ApiError, type CheckoutBody } from '../lib/api';
 import { cartView } from '../lib/cart';
-import { autoAddress } from '../lib/landmarks';
 import { describeCheckoutError, type Described } from '../lib/checkoutErrors';
 import { courierCheckoutState } from '../lib/courierCheckout';
 import { newKey, som } from '../lib/format';
@@ -41,8 +40,8 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
   const [selected, setSelected] = useState<string | 'new' | null>(null);
   const [text, setText] = useState('');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const autoText = useRef<string | null>(null); // the address text the map filled in last (replaced on the next pin until the customer edits it)
   const [mapState, setMapState] = useState<MapState>('loading');
+  const [mapOpen, setMapOpen] = useState(false);
   const [save, setSave] = useState(true);
   const [phoneInput, setPhoneInput] = useState('');
   const phoneEdited = useRef(false);
@@ -134,7 +133,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
   const signature = useMemo(() => `${cart.restaurantId}|${itemsKey}|${pickup ? 'pickup' : courierState.useCourier ? `courier:${courierState.courierPrice}` : taxiId ?? ''}|${method}|${walk ? 'walk' : ''}`, [cart.restaurantId, itemsKey, taxiId, method, walk, pickup, courierState.useCourier, courierState.courierPrice]);
 
   if (cart.lines.length === 0) return <div className="page"><Empty icon={<Icon as={ShoppingBasket} size={44} />} title={t('Savat bo‘sh')} action={<Button onClick={() => go({ name: 'home' })}>{t('Restoranlar')}</Button>} /></div>;
-  if (!profile) return <div className="page"><Spinner /></div>;
+  if (!profile) return <CheckoutSkeleton />;
 
   const newErrors = selected === 'new' ? validateAddress({ addressText: text, lat: coords?.lat ?? null, lng: coords?.lng ?? null }) : {};
   const phone = normalizePhone(phoneInput);
@@ -163,14 +162,6 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
       ? (pickup ? t('Restoran tasdiqlagach taom tayyorlanadi, pulni kassada berasiz') : walk ? t('Restoran tasdiqlagach taom tayyorlanadi, pulni taomni olganda berasiz') : t('Restoran tasdiqlagach taom tayyorlanadi, pulni kuryerga berasiz'))
       : t('Keyingi ekranda restoran kartasiga o‘tkazma qilasiz');
 
-  const locate = () => {
-    if (!navigator.geolocation) { toast(t('Joylashuvni aniqlab bo‘lmadi')); return; }
-    locateBest({
-      onFix: (fix, last) => { setCoords(roundPoint(fix)); if (last) toast(t('Joylashuv qo‘shildi')); },
-      onProblem: p => toast(p === 'denied' ? t('Joylashuvga ruxsat berilmadi') : t('Joylashuvni aniqlab bo‘lmadi')),
-    });
-  };
-
   const goToDelivery = () => window.setTimeout(() => document.getElementById('co-delivery')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
   const pick = (what: 'pickup' | 'walk' | 'courier' | { taxi: string }) => {
     setPickup(what === 'pickup'); setWalk(what === 'walk'); setCourierPicked(what === 'courier');
@@ -189,7 +180,10 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         haptic.error();
         toast(none ? t('Hozir yetkazib beradigan kuryer yo‘q. Birozdan keyin urinib ko‘ring.') : t('Yetkazish usulini tanlang'));
         goToDelivery();
-      } else if (addressBad || ready.missing.includes('address') || needPin || (courierState.deliveryBlocked && courierState.courierNeedsPoint)) setSheet('address');
+      } else if (addressBad || ready.missing.includes('address') || needPin || (courierState.deliveryBlocked && courierState.courierNeedsPoint)) {
+        if (addresses.length === 0 || selected === 'new') { setSelected('new'); setMapOpen(true); }
+        else setSheet('address');
+      }
       else if (ready.missing.includes('phone')) setSheet('phone');
       else if (courierState.deliveryBlocked) goToDelivery();
       return;
@@ -274,7 +268,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
             </span>
           </div>
         ) : (
-        <button type="button" id="co-address" className="inforow" onClick={() => setSheet('address')}>
+        <button type="button" id="co-address" className="inforow" onClick={() => { if (addresses.length === 0) { setSelected('new'); setMapOpen(true); } else setSheet('address'); }}>
           <span className="inforow-ico" aria-hidden><Icon as={MapPin} size={22} /></span>
           <span className="inforow-body">
             <span className="inforow-lbl">{t('Yetkazish manzili')}</span>
@@ -309,27 +303,41 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
           </label>
         ))}
         <label className={`pickcard ${selected === 'new' ? 'on' : ''}`}>
-          <input type="radio" name="addr" checked={selected === 'new'} onChange={() => setSelected('new')} />
+          <input type="radio" name="addr" checked={selected === 'new'} onChange={() => { setSelected('new'); setMapOpen(true); }} />
           <span className="bold">{t('+ Yangi manzil')}</span>
         </label>
         {selected === 'new' && (
           <div className="card stack">
-            <div className="field"><label htmlFor="adr">{t('Manzil')}</label>
-              <textarea id="adr" className={`input ${touched && newErrors.addressText ? 'invalid' : ''}`} rows={3} value={text} maxLength={500} onChange={e => setText(e.target.value)} placeholder={t('Ko‘cha, uy, kvartira, mo‘ljal')} />
-              {touched && newErrors.addressText && <div className="err">{newErrors.addressText}</div>}</div>
-            {mapState !== 'failed'
-              ? <LocationPicker value={coords} onState={setMapState} onPick={(p, hint) => {
-                  setCoords(p);
-                  const next = autoAddress(text, autoText.current, hint);
-                  if (next !== null) { setText(next); autoText.current = next || null; }
-                }} />
-              : <Button variant="secondary" onClick={locate}><Icon as={coords ? CircleCheck : MapPin} />{coords ? t('Joylashuv qo‘shildi') : t('Joylashuvni qo‘shish (ixtiyoriy)')}</Button>}
+            <div className="row between" style={{ gap: 10 }}>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <div className="small sub">{t('Manzil')}</div>
+                <div className="bold" style={{ overflowWrap: 'anywhere' }}>{text.trim() || t('Xaritada joyni belgilang')}</div>
+                {touched && newErrors.addressText && <div className="err">{newErrors.addressText}</div>}
+              </div>
+              <Button small variant="secondary" onClick={() => setMapOpen(true)}>{t('Xaritada belgilash')}</Button>
+            </div>
             <label className="switchrow"><span>{t('Keyingi buyurtmalar uchun saqlash')}</span><input type="checkbox" role="switch" checked={save} onChange={e => setSave(e.target.checked)} /><span className="switch" aria-hidden /></label>
           </div>
         )}
         <Button onClick={() => setSheet(null)}>{t('Tayyor')}</Button>
       </div>
       </Sheet>
+      )}
+
+      {mapOpen && (
+        <LocationPicker
+          value={coords}
+          addressText={text}
+          onState={setMapState}
+          onCancel={() => setMapOpen(false)}
+          onSave={({ addressText, lat, lng }) => {
+            setSelected('new');
+            setText(addressText);
+            setCoords(lat !== null && lng !== null ? { lat, lng } : null);
+            setMapOpen(false);
+            setSheet(null);
+          }}
+        />
       )}
 
       {sheet === 'phone' && (
@@ -347,7 +355,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
 
       <section className="stack" id="co-delivery" aria-label={t('Yetkazish usuli')}>
         <h2 className="co-h">{t('Yetkazish usuli')}</h2>
-        {(!quoted || (carriers && !courierState.hideTaxi && taxiOptions === null && !taxiFailed)) && <Spinner />}
+        {(!quoted || (carriers && !courierState.hideTaxi && taxiOptions === null && !taxiFailed)) && <DeliveryTilesSkeleton />}
         {carriers && !courierState.hideTaxi && taxiFailed && !pickup && <div className="banner warn" role="alert">{t('Kuryer xizmatini yuklab bo‘lmadi.')} <Button small variant="secondary" onClick={loadTaxis}>{t('Qayta urinish')}</Button></div>}
         {carriers && !courierState.hideTaxi && !courierState.courierMode && taxiOptions !== null && taxiOptions.length === 0 && !pickup && <div className="banner warn" role="alert">{t('Hozir yetkazib beradigan kuryer yo‘q. Birozdan keyin urinib ko‘ring.')}</div>}
         {carriers && courierState.courierClosed && !pickup && (
@@ -356,7 +364,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         {courierState.courierNeedsPoint && !pickup && !walk && (
           <div className="banner warn" role="note">
             {t('DS kuryer narxini hisoblash uchun xaritada manzil nuqtasini belgilang.')}
-            {selected !== 'new' && <div style={{ marginTop: 8 }}><Button small variant="secondary" onClick={() => { setSelected('new'); setSheet('address'); }}>{t('Xaritada belgilash')}</Button></div>}
+            {selected !== 'new' && <div style={{ marginTop: 8 }}><Button small variant="secondary" onClick={() => { setSelected('new'); setMapOpen(true); }}>{t('Xaritada belgilash')}</Button></div>}
           </div>
         )}
         {nearby && !carriers && (

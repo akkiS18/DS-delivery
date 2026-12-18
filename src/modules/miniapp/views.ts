@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { reorderLines } from './reorder.js';
 import { db } from '../../lib/db.js';
-import { customerWhere, type CustomerOwner } from '../../lib/customer-owner.js';
+import { actorLabel, customerWhere, type CustomerOwner } from '../../lib/customer-owner.js';
 import { isPaymentCleared } from '../payment/status.js';
 import { payeeNumber } from '../payment/requisites.js';
 import { loadFeeConfig } from '../pricing/config.js';
@@ -13,6 +13,8 @@ import { eligibleCompanyWhere } from '../taxi/assignment.js';
 import { PUBLIC_CARRIER_NAME, publicCarrierName } from '../taxi/public-name.js';
 import { taxiStage, type TaxiStage } from '../taxi/workflow.js';
 import { publicRatings, ratingWindow, rankingEnabled, rankingScores } from '../ratings/service.js';
+import { ratingConfig } from '../ratings/score.js';
+import { orderRestaurants, type OrderHistoryStat } from './restaurant-order.js';
 import { getLiveLocation, LIVE_STALE_MS } from '../courier/live-location.js';
 import { courierPhotoUrl } from '../courier/photos.js';
 import { customerCloseReason } from '../restaurant/close-reason.js';
@@ -20,8 +22,8 @@ import { customerCloseReason } from '../restaurant/close-reason.js';
 /** What the Mini App is allowed to see. Built from real backend rows only; nothing here is demo data. */
 
 // ------------------------------------------------------------------------------------------------ restaurants and menu
-const cardSelect = { id: true, slug: true, name: true, isPaused: true, workingHours: true, timezone: true, defaultPrepMinutes: true, image: { select: { version: true } }, logo: { select: { version: true } } } as const;
-type CardRow = { id: string; slug: string; name: string; isPaused: boolean; workingHours: Prisma.JsonValue | null; timezone: string; defaultPrepMinutes: number; image: { version: number } | null; logo?: { version: number } | null };
+const cardSelect = { id: true, slug: true, name: true, isPaused: true, workingHours: true, timezone: true, defaultPrepMinutes: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } } } as const;
+type CardRow = { id: string; slug: string; name: string; isPaused: boolean; workingHours: Prisma.JsonValue | null; timezone: string; defaultPrepMinutes: number; pickupLat: number | null; pickupLng: number | null; image: { version: number } | null; logo?: { version: number } | null };
 
 /** The restaurant card the app shows (open state computed now, rating if there is one). */
 async function toCards(rows: CardRow[], now: Date) {
@@ -47,15 +49,64 @@ export async function restaurantCards(ids: string[], now = new Date()) {
   return toCards(rows, now);
 }
 
-export async function listRestaurants(search: string | undefined, now = new Date()) {
+async function customerOrderContext(owner: CustomerOwner | undefined): Promise<{ customerCoords: { lat: number; lng: number } | null; orderCounts: Map<string, OrderHistoryStat> }> {
+  const orderCounts = new Map<string, OrderHistoryStat>();
+  if (!owner) return { customerCoords: null, orderCounts };
+  const customer = await db.customer.findFirst({ where: { ...customerWhere(owner), deletedAt: null }, select: { id: true } });
+  if (!customer) return { customerCoords: null, orderCounts };
+  const [addr, grouped] = await Promise.all([
+    db.customerAddress.findFirst({
+      where: { customerId: customer.id, lat: { not: null }, lng: { not: null } },
+      orderBy: [{ isDefault: 'desc' }, { lastUsedAt: 'desc' }, { updatedAt: 'desc' }],
+      select: { lat: true, lng: true },
+    }),
+    db.order.groupBy({
+      by: ['restaurantId'],
+      where: { customerId: customer.id, status: 'COMPLETED' },
+      _count: { _all: true },
+      _max: { createdAt: true },
+    }),
+  ]);
+  for (const g of grouped) orderCounts.set(g.restaurantId, { count: g._count._all, lastAt: g._max.createdAt });
+  const customerCoords = addr?.lat != null && addr?.lng != null ? { lat: addr.lat, lng: addr.lng } : null;
+  return { customerCoords, orderCounts };
+}
+
+async function matureRankingScores(ids: readonly string[], now: Date): Promise<{ scores: Map<string, number>; priorMean: number }> {
+  const scores = new Map<string, number>();
+  const cfg = ratingConfig();
+  if (!ids.length || !(await rankingEnabled())) return { scores, priorMean: cfg.priorMean };
+  const [counts, rawScores] = await Promise.all([
+    db.orderRating.groupBy({ by: ['restaurantId'], where: { restaurantId: { in: [...ids] } }, _count: { _all: true } }),
+    rankingScores(ids, now),
+  ]);
+  // A restaurant with 1-2 lucky ratings must not jump permanently ahead before reaching minPublic ratings.
+  for (const c of counts) {
+    if (c._count._all >= cfg.minPublic) {
+      const s = rawScores.get(c.restaurantId);
+      if (s !== undefined) scores.set(c.restaurantId, s);
+    }
+  }
+  return { scores, priorMean: cfg.priorMean };
+}
+
+export async function listRestaurants(search: string | undefined, now = new Date(), owner?: CustomerOwner) {
   const rows = await db.restaurant.findMany({
     where: { isActive: true, ...(search ? { name: { contains: search, mode: 'insensitive' as const } } : {}) },
     orderBy: { name: 'asc' }, take: 100, select: cardSelect,
   });
+  if (search) return toCards(rows, now);
   const ids = rows.map(r => r.id);
-  const [list, ranked] = await Promise.all([toCards(rows, now), rankingEnabled().then(on => (on ? rankingScores(ids, now) : null))]);
-  // Ranking is off until an admin switches it on (/ratings): then better-rated restaurants come first (ties keep the alphabetical order).
-  return ranked ? list.sort((a, b) => (ranked.get(b.id) ?? 0) - (ranked.get(a.id) ?? 0)) : list;
+  const [ctx, ranking] = await Promise.all([customerOrderContext(owner), matureRankingScores(ids, now)]);
+  const ordered = orderRestaurants(rows, {
+    customerKey: owner ? actorLabel(owner) : 'anon',
+    customerCoords: ctx.customerCoords,
+    orderCounts: ctx.orderCounts,
+    matureRatings: ranking.scores,
+    priorMean: ranking.priorMean,
+    now,
+  });
+  return toCards(ordered, now);
 }
 
 /** Relative URL of the restaurant's photo (public, cache-busted by version), or null when it has none. */

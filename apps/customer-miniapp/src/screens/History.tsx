@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ChevronLeft, ReceiptText } from 'lucide-react';
 import { PastOrderCard } from '../components/PastOrderCard';
-import { Empty, ErrorBox, Icon, Skeletons } from '../components/ui';
+import { OrdersListSkeleton } from '../components/Skeletons';
+import { Empty, ErrorBox, Icon } from '../components/ui';
 import { countThisMonth, groupByPeriod, matchesFilter, topRestaurant, type HistoryFilter } from '../lib/history';
 import { groupOrders } from '../lib/orderList';
 import type { Route } from '../lib/router';
@@ -25,7 +26,7 @@ export function History({ go }: { go: (r: Route) => void }) {
       <h1 className="grow">{t('Buyurtmalar tarixi')}</h1>
     </header>
   );
-  if (!data && !error) return <>{head}<div className="page"><Skeletons n={4} /></div></>;
+  if (!data && !error) return <>{head}<div className="page"><OrdersListSkeleton n={4} /></div></>;
   if (!data) return <>{head}<div className="page"><ErrorBox error={error} onRetry={() => void refresh()} /></div></>;
 
   const top = topRestaurant(history);

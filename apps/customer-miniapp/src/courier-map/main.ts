@@ -12,6 +12,7 @@ import { layers, namedFlavor } from '@protomaps/basemaps';
 import { PMTiles, Protocol } from 'pmtiles';
 import type { FeatureCollection } from 'geojson';
 import { MAP_BOUNDS, MAP_FILE, TOWN_CENTER } from '../lib/mapConfig';
+import { Glider } from '../lib/glide';
 import { BufferSource, loadWholeFile } from '../lib/mapSource';
 import { parseBoard, markerLabel, isStale, type BoardInput } from './board';
 import './courier-map.css';
@@ -29,7 +30,32 @@ const emptyEl = document.getElementById('empty') as HTMLDivElement;
 let map: maplibregl.Map | null = null;
 let fitted = false;
 let selectedId: string | null = null;
-const markers = new Map<string, { marker: maplibregl.Marker; el: HTMLButtonElement }>();
+const markers = new Map<string, { marker: maplibregl.Marker; el: HTMLButtonElement; glider: Glider }>();
+/** The dot is 15 px below the top of its button (6 px padding + half of 18 px): the button is lifted by that, so the dot stands on the point. */
+const DOT_OFFSET: [number, number] = [0, -15];
+/** The app sends positions every 5 s; a courier drives between two of them for that long instead of jumping. */
+const GLIDE_MIN_MS = 800;
+const GLIDE_MAX_MS = 6000;
+const FRAME_MS = 30;
+let glideRaf: number | null = null;
+let lastFrameMs = 0;
+
+function glideFrame(): void {
+  glideRaf = null;
+  const now = performance.now();
+  let busy = false;
+  const draw = now - lastFrameMs >= FRAME_MS;
+  if (draw) lastFrameMs = now;
+  for (const { marker, glider } of markers.values()) {
+    const done = glider.done(now);
+    if (draw || done) {
+      const p = glider.position(now);
+      marker.setLngLat([p.lng, p.lat]);
+    }
+    if (!done) busy = true;
+  }
+  if (busy) glideRaf = window.requestAnimationFrame(glideFrame);
+}
 let zoneLabels: maplibregl.Marker[] = [];
 let latest: BoardInput | null = null;
 
@@ -60,6 +86,7 @@ function render(data: BoardInput): void {
     return new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).addTo(m);
   });
 
+  const now = performance.now();
   const seen = new Set<string>();
   for (const c of data.couriers) {
     seen.add(c.id);
@@ -70,10 +97,11 @@ function render(data: BoardInput): void {
       el.className = 'cm';
       el.innerHTML = '<i></i><span></span>';
       el.addEventListener('click', ev => { ev.stopPropagation(); select(c.id, true); });
-      entry = { marker: new maplibregl.Marker({ element: el, anchor: 'top' }).setLngLat([c.lng, c.lat]).addTo(m), el };
+      const marker = new maplibregl.Marker({ element: el, anchor: 'top', offset: DOT_OFFSET, subpixelPositioning: true }).setLngLat([c.lng, c.lat]).addTo(m);
+      entry = { marker, el, glider: new Glider({ lat: c.lat, lng: c.lng }, now, GLIDE_MIN_MS, GLIDE_MAX_MS) };
       markers.set(c.id, entry);
     }
-    entry.marker.setLngLat([c.lng, c.lat]);
+    entry.glider.push({ lat: c.lat, lng: c.lng }, null, now);
     entry.el.dataset.state = c.state;
     entry.el.classList.toggle('stale', isStale(c));
     entry.el.classList.toggle('sel', c.id === selectedId);
@@ -81,6 +109,7 @@ function render(data: BoardInput): void {
     entry.el.setAttribute('aria-label', markerLabel(c));
   }
   for (const [id, e] of markers) if (!seen.has(id)) { e.marker.remove(); markers.delete(id); }
+  if (glideRaf === null) glideRaf = window.requestAnimationFrame(glideFrame);
   emptyEl.hidden = data.couriers.length > 0;
 
   if (!fitted) {

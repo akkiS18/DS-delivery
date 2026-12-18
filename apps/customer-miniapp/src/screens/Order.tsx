@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, MapPin, ShoppingBag } from 'lucide-react';
-import { Button, ErrorBox, Icon, Skeletons, Sheet } from '../components/ui';
+import { Button, ErrorBox, Icon, Sheet } from '../components/ui';
+import { OrderDetailSkeleton } from '../components/Skeletons';
 import { CourierLiveCard } from '../components/CourierLiveCard';
 import { PayCard } from '../components/PayCard';
 import { PaidDialog } from '../components/PaidDialog';
@@ -75,7 +76,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
   const payCounting = order?.stage === 'PAYMENT_PENDING' && Boolean(order.payment?.instructions?.expiresAt);
   const perfNow = useNow(1000, payCounting);
 
-  if (!order && !error) return <div className="page"><Skeletons n={3} /></div>;
+  if (!order && !error) return <OrderDetailSkeleton />;
   if (!order) return <div className="page"><ErrorBox error={error} onRetry={() => void refresh()} /></div>;
 
   const o = order;
