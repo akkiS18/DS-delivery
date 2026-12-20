@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import type { PaymentEngineV3, MatchResult } from './engine.js';
 import { isKnownHumoTitle, looksLikeHumoCredit, parseHumoMessage } from './humo.js';
 import { isFreshIncoming } from './gmail-health.js';
+import { humoHealth } from './humo-health.js';
 
 /**
  * Reads the Humocard bot chat of one or more Telegram user accounts (MTProto, api_id/api_hash from my.telegram.org) and feeds every credit into the same
@@ -137,12 +138,14 @@ export async function startHumoTelegram(engine: PaymentEngineV3, hooks: HumoHook
 
 async function startHumoReader(engine: PaymentEngineV3, hooks: HumoHooks, slot: HumoSlot): Promise<() => void> {
   const account = slot || undefined;
+  const health = humoHealth.reader(slot); // read by the /payments door (platform/settings.ts)
   const alert = async (a: HumoAlert): Promise<void> => {
     try { await hooks.onAlert?.(a.type === 'DOWN' || a.type === 'RECOVERED' ? { ...a, account } : a); } catch { /* an alert that cannot be delivered must never stop the reader */ }
   };
   let settings: HumoSettings;
   try { settings = await humoSettings(slot); }
-  catch (err) { void alert({ type: 'DOWN', failure: 'config' }); throw err; }
+  catch (err) { health.failed('config'); void alert({ type: 'DOWN', failure: 'config' }); throw err; }
+  health.enable(settings.pollSeconds * 1000);
 
   // Variable specifier: the package is optional at install time and typed above.
   const pkg = 'telegram';
@@ -156,10 +159,12 @@ async function startHumoReader(engine: PaymentEngineV3, hooks: HumoHooks, slot: 
   let failures = 0;
   const failed = (failure: 'auth' | 'bot' | 'network'): void => {
     failures++;
+    health.failed(failure === 'bot' ? 'config' : failure);
     if (failures >= 3 && !down) { down = true; void alert({ type: 'DOWN', failure }); }
   };
   const succeeded = (): void => {
     failures = 0;
+    health.succeeded();
     if (down) { down = false; void alert({ type: 'RECOVERED' }); }
   };
 
@@ -171,6 +176,7 @@ async function startHumoReader(engine: PaymentEngineV3, hooks: HumoHooks, slot: 
     if (!botEntity.bot) throw Object.assign(new Error(`@${settings.bot} bot emas: HUMO_TG_BOT ni tekshiring.`), { failure: 'bot' });
   } catch (err) {
     const failure = (err as { failure?: 'auth' | 'bot' }).failure ?? 'network';
+    health.failed(failure === 'bot' ? 'config' : failure);
     void alert({ type: 'DOWN', failure });
     try { await client.disconnect(); } catch { /* already down */ }
     throw err;

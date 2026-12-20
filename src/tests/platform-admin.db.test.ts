@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { CheckoutError, placeOrder } from '../modules/orders/service.js';
 import { gmailHealth } from '../modules/payment/gmail-health.js';
+import { humoHealth } from '../modules/payment/humo-health.js';
 import { REAL_PAYMENTS_KEY, realPaymentsOpen, setRealPaymentsOpen } from '../modules/platform/settings.js';
 import { createRestaurantByAdmin, linkStaffByAdmin, resetRestaurantPasswordByAdmin, slugFromName } from '../modules/restaurant/provision.js';
 import { attemptKey, authenticate, login } from '../modules/restaurant-auth/service.js';
@@ -61,6 +62,7 @@ before(async () => {
 after(async () => {
   for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   gmailHealth.reset();
+  humoHealth.reset();
   const rids = [restaurantId, ...(await db.restaurant.findMany({ where: { slug: { in: created } }, select: { id: true } })).map(r => r.id)];
   const orders = (await db.order.findMany({ where: { restaurantId: { in: rids } }, select: { id: true } })).map(o => o.id);
   const pays = await db.payment.findMany({ where: { OR: [{ orderId: { in: orders } }, { restaurantId: { in: rids } }] }, select: { id: true } });
@@ -98,6 +100,7 @@ test('the payments door: only an administrator, only when ready, closed unless o
   await assert.rejects(setRealPaymentsOpen({ adminId: '999', open: true }), /ADMIN_RUXSAT_YOQ/);
 
   gmailHealth.reset();
+  humoHealth.reset();
   const blocked = await setRealPaymentsOpen({ adminId: ADMIN, open: true });
   assert.equal(blocked.result, 'BLOCKED');
   assert.match((blocked as { blockers: string[] }).blockers.join(' '), /Gmail/);
@@ -110,11 +113,19 @@ test('the payments door: only an administrator, only when ready, closed unless o
   assert.equal((await setRealPaymentsOpen({ adminId: ADMIN, open: false })).result, 'CHANGED', 'closing needs no readiness');
   assert.equal(await realPaymentsOpen(), false);
 
+  // Gmail off, Humocard readers only (production since 2026-12-20): every account must be reading.
+  gmailHealth.reset();
+  humoHealth.reader('').succeeded(); humoHealth.reader('2').failed('auth');
+  assert.equal((await setRealPaymentsOpen({ adminId: ADMIN, open: true })).result, 'BLOCKED', 'one account is logged out');
+  humoHealth.reader('2').succeeded();
+  assert.equal((await setRealPaymentsOpen({ adminId: ADMIN, open: true })).result, 'CHANGED', 'Humo alone is enough');
+  assert.equal((await setRealPaymentsOpen({ adminId: ADMIN, open: false })).result, 'CHANGED');
+
   setEnv('BOT_PAYMENT_MODE', 'MOCK');
   assert.match(((await setRealPaymentsOpen({ adminId: ADMIN, open: true })) as { blockers: string[] }).blockers.join(' '), /REAL rejimida emas/);
 
   const audit = await db.adminAuditEvent.findMany({ where: { actorId: ADMIN, targetType: 'PlatformSetting' }, orderBy: { createdAt: 'asc' } });
-  assert.deepEqual(audit.map(a => a.action), ['REAL_PAYMENTS_OPENED', 'REAL_PAYMENTS_CLOSED']);
+  assert.deepEqual(audit.map(a => a.action), ['REAL_PAYMENTS_OPENED', 'REAL_PAYMENTS_CLOSED', 'REAL_PAYMENTS_OPENED', 'REAL_PAYMENTS_CLOSED']);
 });
 
 test('in production a REAL checkout needs the door open; a closed door refuses new orders only and an open one takes them', async () => {

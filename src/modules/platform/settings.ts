@@ -2,13 +2,14 @@ import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { isSupportAdmin } from '../support/service.js';
 import { gmailHealth } from '../payment/gmail-health.js';
+import { humoHealth } from '../payment/humo-health.js';
 import { paymentMode } from '../payment/requisites.js';
 
 /**
  * Stage 9: the "real payments" door, opened and closed by a platform administrator from Telegram (/payments).
  *
  * Two independent layers, both must allow money:
- *  1. the process (config-check at start): BOT_PAYMENT_MODE=REAL, CONFIRM_REAL_PAYMENTS=yes, Gmail enabled, a non-test database, an administrator.
+ *  1. the process (config-check at start): BOT_PAYMENT_MODE=REAL, CONFIRM_REAL_PAYMENTS=yes, Gmail or the Humocard reader enabled, a non-test database, an administrator.
  *     Only the server owner can set these; they are the capability.
  *  2. this switch (a database row): even a REAL-capable production backend takes no REAL order until an administrator opens the door.
  * A missing row means CLOSED. Closing never touches payments already created: they keep matching, confirming and expiring as usual;
@@ -30,8 +31,10 @@ export async function realPaymentsOpen(tx: Tx = db): Promise<boolean> {
 export async function realPaymentsBlockers(env: NodeJS.ProcessEnv = process.env, tx: Tx = db): Promise<string[]> {
   const issues: string[] = [];
   if (paymentMode(env) !== 'REAL') issues.push('Server REAL rejimida emas (BOT_PAYMENT_MODE).');
+  // One working bank signal is enough (owner 2026-12-20: production runs on Humocard messages alone, Gmail is off).
   const gmail = gmailHealth.status();
-  if (gmail !== 'ok') issues.push(`Gmail ishlamayapti (holat: ${gmail}). Pul kelganini ko‘ra olmaymiz.`);
+  const humo = humoHealth.status();
+  if (gmail !== 'ok' && humo !== 'ok') issues.push(`Bank xabarlari o‘qilmayapti (Gmail: ${gmail}, Humo: ${humo}). Pul kelganini ko‘ra olmaymiz.`);
   const cards = await tx.card.count({
     where: { isTest: false, active: true, approvalStatus: 'APPROVED', OR: [{ restaurant: { is: { isActive: true } } }, { restaurantId: null }] },
   });
