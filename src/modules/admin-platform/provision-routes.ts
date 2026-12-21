@@ -5,7 +5,7 @@ import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import { planRestaurantRemoval, removeRestaurant } from '../platform/removal.js';
 import { RECEIPT_TYPES } from '../refunds/receipts.js';
-import { createRestaurantByAdmin, linkStaffByAdmin, resetRestaurantPasswordByAdmin } from '../restaurant/provision.js';
+import { createRestaurantByAdmin, linkStaffByAdmin, resetRestaurantPasswordByAdmin, updateRestaurantContactByAdmin } from '../restaurant/provision.js';
 import { IMAGE_MAX_BYTES, setRestaurantImage } from '../restaurant/image.js';
 import { issueFinancePin } from '../restaurant-finance/pin.js';
 import { notifyAdmins } from './service.js';
@@ -16,6 +16,7 @@ const createSchema = z.object({
   pickupAddress: z.string().max(400),
   pickupPhone: z.string().max(30).optional(),
 }).strict();
+const contactSchema = z.object({ pickupAddress: z.string().max(400), pickupPhone: z.string().max(30) }).strict();
 const staffSchema = z.object({ telegramId: z.string().regex(/^\d{1,20}$/) }).strict();
 const removeSchema = z.object({ expected: z.enum(['DELETE', 'ARCHIVE']) }).strict();
 
@@ -51,6 +52,23 @@ export async function adminProvisionRoutes(app: FastifyInstance): Promise<void> 
       const r = await createRestaurantByAdmin({ adminId: s.telegramUserId, name: body.name, pickupAddress: body.pickupAddress, pickupPhone: body.pickupPhone });
       await notifyAdmins(`➕ Restoran qo‘shildi: ${r.name} (${r.slug}) — DS Admin ilovasi.`);
       return reply.code(201).send({ ok: true, slug: r.slug, name: r.name, password: r.password });
+    } catch (e) {
+      const code = e instanceof Error ? INPUT_ERRORS[e.message] : undefined;
+      if (code) return reply.code(400).send({ error: code });
+      throw e;
+    }
+  });
+
+  // Phone and pick-up address of an existing restaurant; an empty phone removes it.
+  app.put('/restaurants/:id/contact', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id } = idParams.parse(request.params);
+    const body = contactSchema.parse(request.body);
+    try {
+      const r = await updateRestaurantContactByAdmin({ adminId: s.telegramUserId, restaurantId: id, ...body });
+      if (r.result === 'NOT_FOUND') return reply.code(404).send({ error: 'NOT_FOUND' });
+      if (r.result === 'CHANGED') await notifyAdmins(`📞 ${r.name}: telefon ${r.phone ?? 'yo‘q'}, manzil: ${r.address} — DS Admin ilovasi.`);
+      return { ok: true, result: r.result, name: r.name, phone: r.phone, address: r.address };
     } catch (e) {
       const code = e instanceof Error ? INPUT_ERRORS[e.message] : undefined;
       if (code) return reply.code(400).send({ error: code });

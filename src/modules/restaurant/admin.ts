@@ -8,19 +8,22 @@ import { isSupportAdmin } from '../support/service.js';
  */
 export interface AdminRestaurantRow {
   id: string; slug: string; name: string; isActive: boolean; isPaused: boolean; staffLinked: boolean; hasPassword: boolean; hasFinancePin: boolean; enabledCards: number; pendingCards: number;
+  /** The restaurant's own phone and pick-up address (DS Admin shows them with a call button; edited with updateRestaurantContactByAdmin). */
+  phone: string | null; address: string | null;
 }
 
 export async function listRestaurantsForAdmin(): Promise<AdminRestaurantRow[]> {
   const rows = await db.restaurant.findMany({
     orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 50,
     select: {
-      id: true, slug: true, name: true, isActive: true, isPaused: true, staffTelegramUserId: true, credential: { select: { restaurantId: true } }, financePin: { select: { id: true } },
+      id: true, slug: true, name: true, isActive: true, isPaused: true, pickupPhone: true, pickupAddress: true, staffTelegramUserId: true, credential: { select: { restaurantId: true } }, financePin: { select: { id: true } },
       cards: { where: { isTest: false }, select: { active: true, approvalStatus: true } },
     },
   });
   return rows.map(r => ({
     id: r.id, slug: r.slug, name: r.name, isActive: r.isActive, isPaused: r.isPaused, staffLinked: r.staffTelegramUserId !== null, hasPassword: r.credential !== null, hasFinancePin: r.financePin !== null,
     enabledCards: r.cards.filter(c => c.active).length, pendingCards: r.cards.filter(c => c.approvalStatus === 'PENDING').length,
+    phone: r.pickupPhone, address: r.pickupAddress,
   }));
 }
 

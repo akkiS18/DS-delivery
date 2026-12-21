@@ -36,6 +36,18 @@ export function generatePassword(slug: string): string {
   }
 }
 
+/**
+ * A typed phone as it is stored: "+998 95 352-37-32" -> "+998953523732"; nine digits get the country code. "" -> null (no phone); anything that is not a
+ * phone -> TELEFON_NOTOGRI.
+ */
+export function cleanRestaurantPhone(text: string): string | null {
+  const t = text.replace(/[\s().-]/g, '');
+  if (!t) return null;
+  if (!/^\+?\d{9,15}$/.test(t)) throw new Error('TELEFON_NOTOGRI');
+  if (/^\d{9}$/.test(t)) return `+998${t}`;
+  return /^998\d{9}$/.test(t) ? `+${t}` : t;
+}
+
 const requireAdmin = (adminId: string): void => { if (!isSupportAdmin(adminId)) throw new Error('ADMIN_RUXSAT_YOQ'); };
 
 export interface ProvisionInput { adminId: string; name: string; pickupAddress: string; pickupPhone?: string | undefined; /** The photo for the customer card (optional; checked before anything is created). */ image?: Buffer | undefined }
@@ -44,10 +56,9 @@ export async function createRestaurantByAdmin(input: ProvisionInput): Promise<{ 
   requireAdmin(input.adminId);
   const name = input.name.trim().slice(0, 80);
   const pickupAddress = input.pickupAddress.trim().slice(0, 200);
-  const phone = input.pickupPhone?.trim();
   if (name.length < 2) throw new Error('NOM_QISQA');
   if (pickupAddress.length < 3) throw new Error('MANZIL_QISQA');
-  if (phone && !/^\+?\d{9,15}$/.test(phone)) throw new Error('TELEFON_NOTOGRI');
+  const phone = cleanRestaurantPhone(input.pickupPhone ?? '');
   if (input.image) validateRestaurantImage(input.image);
 
   const base = slugFromName(name);
@@ -70,6 +81,31 @@ export async function createRestaurantByAdmin(input: ProvisionInput): Promise<{ 
   await db.adminAuditEvent.create({ data: { actorId: input.adminId, action: 'RESTAURANT_CREATED', targetType: 'Restaurant', targetId: restaurant.id, details: { slug: restaurant.slug } } });
   if (input.image) await setRestaurantImage({ adminId: input.adminId, slug: restaurant.slug, bytes: input.image });
   return { slug: restaurant.slug, name, password, hasImage: Boolean(input.image) };
+}
+
+export type UpdateContactResult = { result: 'CHANGED' | 'UNCHANGED'; name: string; phone: string | null; address: string } | { result: 'NOT_FOUND' };
+
+/**
+ * The phone and pick-up address of an existing restaurant (owner request 2026-12-20: they could only be typed while adding it). The same phone is what the
+ * taxi driver, the courier and the customer's order screen show. An empty phone removes it. The audit row keeps the old and the new values.
+ */
+export async function updateRestaurantContactByAdmin(input: { adminId: string; restaurantId: string; pickupAddress: string; pickupPhone: string }): Promise<UpdateContactResult> {
+  requireAdmin(input.adminId);
+  const address = input.pickupAddress.trim().slice(0, 200);
+  if (address.length < 3) throw new Error('MANZIL_QISQA');
+  const phone = cleanRestaurantPhone(input.pickupPhone);
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "Restaurant" WHERE "id" = ${input.restaurantId} FOR UPDATE`;
+    const before = await tx.restaurant.findUnique({ where: { id: input.restaurantId }, select: { name: true, pickupPhone: true, pickupAddress: true } });
+    if (!before) return { result: 'NOT_FOUND' } as const;
+    if (before.pickupPhone === phone && before.pickupAddress === address) return { result: 'UNCHANGED', name: before.name, phone, address } as const;
+    await tx.restaurant.update({ where: { id: input.restaurantId }, data: { pickupPhone: phone, pickupAddress: address } });
+    await tx.adminAuditEvent.create({ data: {
+      actorId: input.adminId, action: 'RESTAURANT_CONTACT_UPDATED', targetType: 'Restaurant', targetId: input.restaurantId,
+      details: { from: { phone: before.pickupPhone, address: before.pickupAddress }, to: { phone, address } },
+    } });
+    return { result: 'CHANGED', name: before.name, phone, address } as const;
+  });
 }
 
 /** A new password for an existing restaurant. All of its signed-in devices are signed out (setRestaurantPassword with replace). */

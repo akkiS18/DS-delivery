@@ -71,6 +71,7 @@ const create = async (name: string) => {
 test('every provisioning route needs an admin session and the switch', async () => {
   for (const [m, u, body] of [
     ['POST', '/restaurants', { name: 'Abc', pickupAddress: 'Manzil 1' }], ['POST', '/restaurants/x/password', undefined], ['POST', '/restaurants/x/finance-pin', undefined], ['PUT', '/restaurants/x/staff', { telegramId: '1' }],
+    ['PUT', '/restaurants/x/contact', { pickupAddress: 'Manzil 1', pickupPhone: '' }],
     ['GET', '/restaurants/x/removal', undefined], ['POST', '/restaurants/x/remove', { expected: 'DELETE' }],
   ] as const) {
     assert.equal((await api(m, u, body, {})).statusCode, 401, u);
@@ -115,6 +116,32 @@ test('bad input is a clear 400, nothing is created', async () => {
   }
   assert.equal((await api('POST', '/restaurants', { name: `Bad ${tag}`, pickupAddress: 'Manzil 1', extra: 1 })).statusCode, 400, 'strict body');
   assert.equal(await count(), start);
+});
+
+test('phone and address: shown in the list, edited, cleaned, audited with the old values; bad input changes nothing', async () => {
+  const r = await create(`Contact ${tag}`);
+  const listed = async () => (await api('GET', '/restaurants')).json().restaurants.find((x: { id: string }) => x.id === r.id) as { phone: string | null; address: string | null };
+  assert.deepEqual([(await listed()).phone, (await listed()).address], ['+998901234567', 'Osh, test ko‘cha 1']);
+
+  sent.length = 0;
+  const put = (pickupAddress: string, pickupPhone: string, id = r.id) => api('PUT', `/restaurants/${id}/contact`, { pickupAddress, pickupPhone });
+  const ok = await put('  Yangi manzil 5 ', '95 352-37-32');
+  assert.equal(ok.statusCode, 200, ok.body);
+  assert.deepEqual([ok.json().result, (await listed()).phone, (await listed()).address], ['CHANGED', '+998953523732', 'Yangi manzil 5']);
+  assert.ok(sent.some(m => m.text.includes('+998953523732')), 'admins are told');
+
+  const audit = () => db.adminAuditEvent.findMany({ where: { actorId: adminId, action: 'RESTAURANT_CONTACT_UPDATED', targetId: r.id } });
+  assert.deepEqual((await audit()).map(a => a.details), [{ from: { phone: '+998901234567', address: 'Osh, test ko‘cha 1' }, to: { phone: '+998953523732', address: 'Yangi manzil 5' } }]);
+  assert.equal((await put('Yangi manzil 5', '998953523732')).json().result, 'UNCHANGED');
+  assert.equal((await audit()).length, 1, 'saving the same thing is not an event');
+
+  for (const [address, phone, code] of [['ab', '', 'ADDRESS_INVALID'], ['Manzil 1', 'telefon', 'PHONE_INVALID'], ['Manzil 1', '12345', 'PHONE_INVALID']] as const) {
+    const bad = await put(address, phone);
+    assert.deepEqual([bad.statusCode, bad.json().error], [400, code]);
+  }
+  assert.equal((await listed()).phone, '+998953523732');
+  assert.equal((await put('Manzil 1', '', 'nope')).statusCode, 404);
+  assert.equal((await put('Yangi manzil 5', '')).json().phone, null, 'an empty phone removes it');
 });
 
 test('password reset: a new password, old sessions signed out, unknown id is 404', async () => {
