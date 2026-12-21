@@ -5,7 +5,7 @@ import { PrismaClient } from '@prisma/client';
 import { buildApp } from '../app.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { hashToken } from '../modules/admin-auth/service.js';
-import { setSupportSync } from '../modules/admin-support/service.js';
+import { countWaitingTickets, listInbox, setSupportSync } from '../modules/admin-support/service.js';
 import { appTicketThread } from '../modules/support/app.js';
 import { CUSTOMER_SPOKE } from '../modules/support/service.js';
 
@@ -192,6 +192,89 @@ test('hand over, resolve and reopen follow the same rules as the bot', async () 
   const notResolved = await api('POST', `/tickets/${t.id}/reopen`, { clientKey: key() });
   assert.equal(notResolved.statusCode, 409);
   assert.equal(notResolved.json().error, 'NOT_RESOLVED');
+});
+
+test('inbox rows: the newest message on top, unanswered messages counted, "seen" only after the customer opened it', async () => {
+  const older = await makeTicket({ app: true });
+  const newer = await makeTicket({ app: true });
+  const say = (ticketId: string, senderType: 'CUSTOMER' | 'ADMIN', text: string, at: number) => db.supportTicketMessage.create({ data: {
+    ticketId, senderType, senderTelegramId: 'x', clientKey: key(), text, createdAt: new Date(at) } });
+  const now = Date.now();
+  await say(older.id, 'CUSTOMER', 'Yana savol', now + 60_000);
+  const rows = async () => (await api('GET', '/tickets')).json().active as Array<{ id: string; unanswered: number; seen: boolean; waiting: boolean }>;
+  let list = await rows();
+  const of = (id: string) => list.find(r => r.id === id)!;
+  assert.ok(list.findIndex(r => r.id === older.id) < list.findIndex(r => r.id === newer.id), 'an old ticket with a new message comes first');
+  assert.equal(of(older.id).unanswered, 2, 'the opening message and the follow-up');
+  assert.equal(of(newer.id).unanswered, 1);
+  await say(older.id, 'ADMIN', 'Javob', now + 61_000);
+  list = await rows();
+  assert.deepEqual([of(older.id).unanswered, of(older.id).waiting, of(older.id).seen], [0, false, false]);
+  await db.supportTicket.update({ where: { id: older.id }, data: { customerSeenAt: new Date(now + 62_000) } });
+  list = await rows();
+  assert.equal(of(older.id).seen, true);
+  assert.equal((await api('GET', `/tickets/${older.id}`)).json().customerSeenAt, new Date(now + 62_000).toISOString());
+  await say(older.id, 'CUSTOMER', 'Rahmat', now + 63_000);
+  list = await rows();
+  assert.deepEqual([of(older.id).unanswered, of(older.id).seen], [1, false], 'only what came after our answer');
+});
+
+test('the number on the chat icon is the number of conversations the list shows as waiting', async () => {
+  const { active } = await listInbox('0');
+  assert.equal(await countWaitingTickets(), active.filter(t => t.waiting).length);
+});
+
+test('history: ten at a time, nothing skipped or repeated even when resolved in the same millisecond, searchable, active ones left out', async () => {
+  const mark = `Tarix${tag}`;
+  const same = new Date(Date.now() - 40 * 86_400_000); // far outside the old seven-day window
+  const made: string[] = [];
+  for (let i = 0; i < 23; i++) {
+    const t = await makeTicket();
+    made.push(t.id);
+    await db.supportTicket.update({ where: { id: t.id }, data: { status: 'RESOLVED', assignedAdminTelegramId: adminA, assignedAdminName: 'A', claimedAt: same, resolvedAt: i < 15 ? same : new Date(same.getTime() + i * 1000), message: `${mark} n${i}_` } });
+  }
+  const active = await makeTicket();
+  await db.supportTicket.update({ where: { id: active.id }, data: { message: `${mark} faol` } });
+  const seen: string[] = [];
+  const sizes: number[] = [];
+  let cursor: string | null = null;
+  do {
+    const r = await api('GET', `/tickets/history?q=${mark.toLowerCase()}${cursor ? `&cursor=${cursor}` : ''}`);
+    assert.equal(r.statusCode, 200);
+    const page = r.json() as { items: Array<{ id: string }>; nextCursor: string | null };
+    sizes.push(page.items.length);
+    seen.push(...page.items.map(x => x.id));
+    cursor = page.nextCursor;
+  } while (cursor && sizes.length < 6);
+  assert.deepEqual(sizes, [10, 10, 3]);
+  assert.deepEqual([...seen].sort(), [...made].sort());
+  const find = async (q: string) => ((await api('GET', `/tickets/history?q=${encodeURIComponent(q)}`)).json().items as Array<{ id: string }>).map(x => x.id);
+  const order = await db.order.findFirstOrThrow({ where: { supportTickets: { some: { id: made[0]! } } }, select: { code: true } });
+  assert.deepEqual(await find(`#${order.code.toLowerCase()}`), [made[0]], 'by order code');
+  assert.deepEqual(await find(`${mark} n22_`), [made[22]], 'a typed underscore is an underscore');
+  assert.deepEqual(await find(`${mark}_n22`), [], 'not a wildcard');
+  assert.equal((await api('GET', '/tickets/history?cursor=abc')).statusCode, 400);
+  assert.equal((await api('GET', '/tickets/history', undefined, {})).statusCode, 401);
+});
+
+test('the conversation says which order of the customer this is (delivered ones only), what was ordered, and the configured administrator name', async () => {
+  const c = await db.customer.create({ data: { telegramUserId: null, displayName: `Nechanchi ${tag}` } });
+  try {
+    const place = (status: 'COMPLETED' | 'RESTAURANT_REJECTED' | 'PREPARING', items = false) => db.order.create({ data: { restaurantId: ids.restaurant, customerId: c.id, addressText: 'x', totalSom: 1000, createdViaBot: true, status,
+      ...(items ? { items: { create: [{ name: 'Oş', unitSom: 500, quantity: 2, subtotalSom: 1000 }] } } : {}) } });
+    for (const st of ['COMPLETED', 'RESTAURANT_REJECTED', 'COMPLETED'] as const) await place(st);
+    const o = await place('PREPARING', true);
+    const t = await db.supportTicket.create({ data: { orderId: o.id, customerId: c.id, message: 'Qachon?' } });
+    process.env.SUPPORT_ADMIN_2_NAME = ' Dilmurod ';
+    const th = (await api('GET', `/tickets/${t.id}`)).json();
+    assert.equal(th.customer.earlierOrders, 2);
+    assert.equal(th.order.items, '2× Oş');
+    assert.deepEqual(th.others, [{ telegramId: adminB, name: 'Dilmurod' }]);
+  } finally {
+    delete process.env.SUPPORT_ADMIN_2_NAME;
+    await db.order.deleteMany({ where: { customerId: c.id } });
+    await db.customer.delete({ where: { id: c.id } });
+  }
 });
 
 test('two taps at once claim a ticket exactly once', async () => {

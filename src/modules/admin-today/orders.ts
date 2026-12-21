@@ -88,7 +88,7 @@ export const ORDER_SELECT = {
   createdViaBot: true, isDemo: true, paymentIsTest: true, restaurantDeadlineAt: true,
   refundRequests: { orderBy: { number: 'desc' as const }, take: 1, select: { status: true } },
   prepChosenMinutes: true, prepChosenAt: true, courierDeliveredAt: true,
-  addressText: true, deliveryLat: true, deliveryLng: true, deliveryMode: true,
+  addressText: true, deliveryLat: true, deliveryLng: true, deliveryMode: true, deliveryPreference: true,
   acceptedAt: true, paymentVerifiedAt: true, readyAt: true, selfDeliveredAt: true, pickedUpAt: true, customerReceivedAt: true,
   cancelledAt: true, cancelReason: true, rejectedAt: true, rejectReason: true,
   restaurant: { select: { name: true, pickupPhone: true, pickupLat: true, pickupLng: true } },
@@ -99,7 +99,7 @@ export const ORDER_SELECT = {
     orderBy: { attemptNo: 'asc' },
     select: { id: true, attemptNo: true, status: true, acceptedAt: true, dispatchedAt: true, deliveredAt: true, taxiCompany: { select: { name: true } } },
   },
-  courierDeliveries: { orderBy: { createdAt: 'desc' }, take: 1, select: { assignedAt: true, pickedUpAt: true, deliveredAt: true, courier: { select: { name: true } } } },
+  courierDeliveries: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, courierId: true, assignedAt: true, pickedUpAt: true, deliveredAt: true, courier: { select: { name: true } } } },
   supportTickets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] } }, take: 1, select: { id: true } },
   customer: { select: { displayName: true, phone: true, telegramUserId: true, _count: { select: { guestSessions: true } } } },
   rating: { select: { stars: true } },
@@ -206,10 +206,10 @@ export function stepsOf(o: Pick<Row, 'createdAt' | 'acceptedAt' | 'paymentVerifi
 
 export async function mapOrderRows(rows: Row[]): Promise<TodayOrderView[]> {
   if (rows.length === 0) return [];
-  // How many real orders each customer placed before this one (0 = first order).
+  // How many DELIVERED orders each customer had before this one (owner 2026-12-21: rejected, expired and unfinished ones do not count; 0 = first order).
   const customerIds = [...new Set(rows.map(r => r.customerId))];
   const history = await db.order.findMany({
-    where: { customerId: { in: customerIds }, createdViaBot: true, paymentIsTest: false, isDemo: false },
+    where: { ...REAL, customerId: { in: customerIds }, status: { in: [...DELIVERED] } },
     select: { customerId: true, createdAt: true },
   });
   // Never throws and is cached, so a list of 30 cards costs a few milliseconds.
@@ -254,7 +254,12 @@ export async function mapOrderRows(rows: Row[]): Promise<TodayOrderView[]> {
         customerReceivedAt: iso(o.customerReceivedAt),
         roadM: roads[i] ?? null,
       },
-      adminActions: adminActionsFor({ ...o, refund: o.refundRequests[0] ?? null, taxi: lastDispatch ?? null }),
+      adminActions: adminActionsFor({
+        ...o,
+        refund: o.refundRequests[0] ?? null,
+        taxi: lastDispatch ?? null,
+        courier: courier ? { status: courier.status, courierId: courier.courierId } : null,
+      }),
       rating: o.rating?.stars ?? null,
       tickets: o._count.supportTickets,
       steps: stepsOf(o),

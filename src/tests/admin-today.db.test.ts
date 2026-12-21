@@ -177,6 +177,9 @@ test('the order list shows who ordered, what, which channel, who delivered and t
   ids.orders.push(second.id);
   const demo = await db.order.create({ data: { restaurantId: ids.restaurant, customerId: ids.tgCustomer, addressText: 'demo', totalSom: 1, status: 'PREPARING', createdViaBot: true, isDemo: true } });
   ids.orders.push(demo.id);
+  // Refused before the first one: not delivered, so it does not make the first order a second one.
+  const refused = await db.order.create({ data: { restaurantId: ids.restaurant, customerId: ids.tgCustomer, addressText: 'x', totalSom: 1, status: 'CUSTOMER_CANCELLED', createdViaBot: true, createdAt: at(-3 * 1440) } });
+  ids.orders.push(refused.id);
 
   const body = (await app.inject({ method: 'GET', url: '/api/v1/admin/today', headers: auth })).json();
   const mine = body.list.filter((o: { code: string }) => [first.code, second.code, demo.code].includes(o.code));

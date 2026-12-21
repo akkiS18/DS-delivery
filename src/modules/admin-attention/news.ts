@@ -11,7 +11,7 @@ export const NEWS_WINDOW_MS = 30 * 60_000;
 const NEWS_LIMIT = 50;
 
 export type NewsKind = 'NEW_ORDER' | 'ORDER_CLOSED' | 'TICKET_NEW' | 'TICKET_MESSAGE';
-export interface NewsItem { key: string; kind: NewsKind; title: string; detail: string; orderCode: string | null; at: string }
+export interface NewsItem { key: string; kind: NewsKind; title: string; detail: string; orderCode: string | null; at: string; /** The conversation to open on a tap, and what several messages of one customer are grouped by. */ ticketId: string | null; /** Who wrote, for a ticket line. */ customerName: string | null }
 
 const orderSelect = {
   id: true, code: true, status: true, totalSom: true, createdAt: true, deliveryMode: true, paymentVerifiedAt: true,
@@ -51,11 +51,11 @@ export function orderNews(rows: NewsOrder[], since: Date): NewsItem[] {
     if (started && started >= since && !closed && !OVER.has(o.status)) {
       const mode = MODE[o.deliveryMode ?? ''];
       out.push({ key: `NEW_ORDER:${o.id}`, kind: 'NEW_ORDER', title: `Yangi buyurtma · ${o.restaurant.name}`,
-        detail: `#${o.code} · ${som(o.totalSom)} · ${pay}${mode ? ` · ${mode}` : ''}`, orderCode: o.code, at: started.toISOString() });
+        detail: `#${o.code} · ${som(o.totalSom)} · ${pay}${mode ? ` · ${mode}` : ''}`, orderCode: o.code, at: started.toISOString(), ticketId: null, customerName: null });
     }
     if (closed && closed >= since) {
       out.push({ key: `ORDER_CLOSED:${o.id}`, kind: 'ORDER_CLOSED', title: `Buyurtma yopildi · ${o.restaurant.name}`,
-        detail: `#${o.code} · ${som(o.totalSom)} · ${closeReasonOf(o) ?? 'bekor qilindi'}`, orderCode: o.code, at: closed.toISOString() });
+        detail: `#${o.code} · ${som(o.totalSom)} · ${closeReasonOf(o) ?? 'bekor qilindi'}`, orderCode: o.code, at: closed.toISOString(), ticketId: null, customerName: null });
     }
   }
   return out;
@@ -72,14 +72,14 @@ export async function collectNews(now = new Date()): Promise<NewsItem[]> {
     }),
     // message = '' is a conversation the administrator started: not news to them.
     db.supportTicket.findMany({ where: { createdAt: { gte: since }, message: { not: '' } }, orderBy: { createdAt: 'desc' }, take: NEWS_LIMIT,
-      select: { id: true, number: true, message: true, createdAt: true, order: { select: { code: true } } } }),
+      select: { id: true, number: true, message: true, createdAt: true, order: { select: { code: true } }, customer: { select: { displayName: true } } } }),
     db.supportTicketMessage.findMany({ where: { createdAt: { gte: since }, senderType: 'CUSTOMER' }, orderBy: { createdAt: 'desc' }, take: NEWS_LIMIT,
-      select: { id: true, text: true, createdAt: true, ticket: { select: { number: true, order: { select: { code: true } } } } } }),
+      select: { id: true, text: true, createdAt: true, ticketId: true, ticket: { select: { number: true, order: { select: { code: true } }, customer: { select: { displayName: true } } } } } }),
   ]);
   const about = (code: string | undefined): string => (code ? ` · #${code}` : '');
   return [
     ...orderNews(orders, since),
-    ...tickets.map((t): NewsItem => ({ key: `TICKET_NEW:${t.id}`, kind: 'TICKET_NEW', title: `Yangi murojaat #${t.number}${about(t.order?.code)}`, detail: preview(t.message), orderCode: t.order?.code ?? null, at: t.createdAt.toISOString() })),
-    ...messages.map((m): NewsItem => ({ key: `TICKET_MESSAGE:${m.id}`, kind: 'TICKET_MESSAGE', title: `Mijoz yozdi · murojaat #${m.ticket.number}${about(m.ticket.order?.code)}`, detail: preview(m.text), orderCode: m.ticket.order?.code ?? null, at: m.createdAt.toISOString() })),
+    ...tickets.map((t): NewsItem => ({ key: `TICKET_NEW:${t.id}`, kind: 'TICKET_NEW', title: `Yangi murojaat #${t.number}${about(t.order?.code)}`, detail: preview(t.message), orderCode: t.order?.code ?? null, at: t.createdAt.toISOString(), ticketId: t.id, customerName: t.customer.displayName })),
+    ...messages.map((m): NewsItem => ({ key: `TICKET_MESSAGE:${m.id}`, kind: 'TICKET_MESSAGE', title: `Mijoz yozdi · murojaat #${m.ticket.number}${about(m.ticket.order?.code)}`, detail: preview(m.text), orderCode: m.ticket.order?.code ?? null, at: m.createdAt.toISOString(), ticketId: m.ticketId, customerName: m.ticket.customer.displayName })),
   ].sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key));
 }

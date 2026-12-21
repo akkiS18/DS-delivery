@@ -5,7 +5,7 @@ import { requireAdminSession } from '../admin-auth/routes.js';
 import { claimTicket, isSupportAdmin, resolveTicket } from '../support/service.js';
 import { addAdminReply, reassignTicket, reopenTicket, startAdminChat, MAX_FOLLOWUP } from '../support/conversation.js';
 import { deleteAdminMessage } from '../support/message-delete.js';
-import { adminDisplayName, listInbox, syncSupport, ticketThread } from './service.js';
+import { adminDisplayName, listHistory, listInbox, syncSupport, ticketThread } from './service.js';
 
 const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/) }).strict();
 // The phone makes one up per tap and resends the SAME key when it retries: that is what makes a retry harmless.
@@ -16,6 +16,8 @@ const replySchema = z.object({ clientKey, text: z.string().max(MAX_FOLLOWUP + 20
 
 const codeParams = z.object({ code: z.string().regex(/^[A-Za-z0-9]{3,16}$/) }).strict();
 const messageParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/), messageId: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/) }).strict();
+
+const historyQuery = z.object({ cursor: z.string().regex(/^\d{1,15}_[A-Za-z0-9_-]{1,40}$/).optional(), q: z.string().max(80).optional() }).strict();
 
 type AnyResult = { result: string; [k: string]: unknown };
 
@@ -37,6 +39,12 @@ export async function adminSupportRoutes(app: FastifyInstance): Promise<void> {
   app.get('/tickets', async request => {
     const s = await requireAdminSession(request);
     return listInbox(s.telegramUserId);
+  });
+
+  // "Tarix": resolved conversations of all time, ten at a time; `cursor` = nextCursor of the page before.
+  app.get('/tickets/history', async request => {
+    const s = await requireAdminSession(request);
+    return listHistory(s.telegramUserId, historyQuery.parse(request.query));
   });
 
   app.get('/tickets/:id', async (request, reply) => {

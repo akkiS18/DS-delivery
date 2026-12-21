@@ -220,6 +220,7 @@ test('news: a healthy new order, a new ticket and a customer reply are sent once
     assert.equal(byKey.has(`TICKET_NEW:${started.id}`), false, 'the administrator started it');
     assert.equal(byKey.get(`TICKET_MESSAGE:${reply.id}`)!.detail, 'Hali ham kutyapman');
     assert.equal(byKey.has(`TICKET_MESSAGE:${mineToo.id}`), false);
+    assert.deepEqual([`TICKET_NEW:${ticket.id}`, `TICKET_MESSAGE:${reply.id}`, `NEW_ORDER:${ids.cash}`].map(k => (byKey.get(k) as any).ticketId), [ticket.id, ticket.id, null]);
     assert.ok(Array.isArray(body.items) && body.counts, 'the attention list itself is unchanged');
   } finally {
     await db.supportTicket.deleteMany({ where: { id: { in: [ticket.id, started.id] } } });

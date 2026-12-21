@@ -14,6 +14,13 @@ export function supportAdminIds(src: NodeJS.ProcessEnv = process.env): string[] 
   }
   return [...new Set(ids)];
 }
+/** The name an administrator goes by in DS Admin (SUPPORT_ADMIN_n_NAME), or null when none is set. */
+export function supportAdminName(telegramUserId: string, src: NodeJS.ProcessEnv = process.env): string | null {
+  for (const n of [1, 2] as const) {
+    if (src[`SUPPORT_ADMIN_${n}_TELEGRAM_ID`]?.trim() === telegramUserId) return src[`SUPPORT_ADMIN_${n}_NAME`]?.trim().slice(0, 100) || null;
+  }
+  return null;
+}
 export function isSupportAdmin(telegramUserId: string, src: NodeJS.ProcessEnv = process.env): boolean {
   return supportAdminIds(src).includes(telegramUserId);
 }
