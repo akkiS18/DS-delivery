@@ -226,12 +226,15 @@ fun MainScreen(
         if (busyId != null) return
         busyId = id
         scope.launch {
-            val err = when (action) {
+            val err = when {
+                action.startsWith(PICKED_UP_WITH_CODE) -> app.engine.pickedUp(id, action.removePrefix(PICKED_UP_WITH_CODE))
+                else -> when (action) {
                 DeliveryAction.PICKED_UP -> app.engine.pickedUp(id)
                 DeliveryAction.ARRIVED -> app.engine.arrived(id)
                 DeliveryAction.DELIVERED -> app.engine.delivered(id)
                 DeliveryAction.NO_SHOW -> app.engine.noShow(id)
                 else -> null
+                }
             }
             busyId = null
             if (err != null) snack.showSnackbar(err)

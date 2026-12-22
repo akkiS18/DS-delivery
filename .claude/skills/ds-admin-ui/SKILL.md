@@ -14,8 +14,10 @@ Written from the code as it stands after the 2026-11-10 redesign (docs/ADMIN_UI_
 | `Theme.kt` | `DSAdminTheme` (follows the system dark mode), Manrope, type scale, shapes, `AmountStyle`, `LocalStatusColors`, and the getters `UrgentColor / WarnColor / InfoColor / OkColor / NeutralColor` (composable). |
 | `Format.kt` | `somText`, `ageText`, `stampOf`, `clockOf`, `dayLabel`, `dialable`, `Tone` + `toneOf(severity)` + `severityLabel`. |
 | `kit/Kit.kt` | The component kit (below). **Screens use only this** for cards, rows, chips, buttons, dialogs and empty/error/loading states. |
-| `MainScreen.kt` | The four bottom tabs, the Pul chips, the Yana list, deep links from Diqqat cards, the home screen. |
-| `MoneyTab.kt` | Also holds the shared shims `Card`, `Banner`, `PrimaryButton` (they render with the kit; prefer the kit names in new code). |
+| `kit/KitBars.kt`, `kit/DsIcons.kt` | Swiped tab strip, top-bar icon and search box, three-dot menu, "add phone" button; the soft line icons. |
+| `OrderCard.kt`, `OrderRoad.kt`, `OrderRoadModel.kt` | The order card. Where the order is = the **road arc** (owner's choice 2026-12-21): one big number, one title, one note; `roadOf` is pure and tested. Never invent a time, never call a dispatched order delivered. |
+| `MainScreen.kt` | The four bottom tabs, the top bar of an opened Pul screen, the Yana list, deep links from Diqqat cards, the home screen. |
+| `MoneyScreen.kt` | **Pul** (owner decision 2026-12-12): four tabs on top (Avval şular, Siz ötkazasiz, Sizga ötkazadi, Yana), cards below, swiped with `HorizontalPager`. `MoneyNav` holds the tab and the opened screens; `MoneyModel.kt` (pure, tested) decides what stands on which tab; `MoneyParts.kt` = money cards and rows; `MoneySheets.kt` = every money confirmation. |
 | `Calls.kt` | `unwrap(ApiResult, say)` turns server refusals into one Uzbek message. |
 
 ## 2. Tokens
@@ -34,12 +36,15 @@ Written from the code as it stands after the 2026-11-10 redesign (docs/ADMIN_UI_
 - `MetricTile(label, value, tone?, hint?, onClick?)` — a number with a label (home screen).
 - Buttons: `PrimaryButton(text, onClick, modifier, enabled, loading, icon?)` = the ONE main action of a card/screen; `SecondaryButton` = the rest; `DangerButton` = delete/irreversible, **always** behind `ConfirmDialog`. Inside a `FlowRow` pass `Modifier` (no `fillMaxWidth`).
 - `ConfirmDialog(title, message, confirmText, onConfirm, onDismiss, danger?, busy?)` — before money moves or something is removed. `confirmText` names the action ("Ha, ötkazdim"), never "OK". Say what will change in `message`.
+- `ActionSheet(title, subtitle, confirmText, …)` — a question about money at the bottom of the screen, with fields and the error shown inside; `PickOption` = one answer out of a few.
 - States: `EmptyState(title, hint?, icon?, action?)` (says why and what next), `ErrorState(onRetry)`, `LoadingSkeleton`, `ListPlaceholder(offline) { retry }` (skeleton, or the retry card when loading failed), `DetailHeader(title, onBack)` for a detail screen inside a tab.
 - `FormField(value, onChange, label, hint?, error?)` — one label, one hint line, one error line. Validate on input, show the error under the field.
 - No emoji in buttons, labels or titles (icons or `StatusChip` instead). A short emoji inside a snackbar message is tolerated but not needed.
 
 ## 4. Navigation (decided, do not add tabs)
-Bottom bar, exactly four tabs: **Diqqat** (home: status strip, readiness notice, "Bugun" tiles, "Şoşilinç işlar" cards), **Pul** (chips: Tekşiruv, Hisobot, Qaytariş, Komissiya, Kartalar), **Murojaat**, **Yana** (list: Restoranlar, Taksi, Mijozlar, Aksiya, Joylar, Platforma, Sozlamalar). A new screen goes into one of these (usually a Pul chip or a Yana row) and gets a deep link from the Diqqat card that needs it (`destFor(kind)` in MainScreen.kt). Back: closes an opened Yana screen, then returns to Diqqat, only then leaves the app. Detail screens inside a tab use `DetailHeader` + their own `BackHandler`.
+Bottom bar, exactly four tabs, **icons only** (owner 2026-12-21; `contentDescription` carries the name): **Diqqat** (home: status strip, readiness notice, "Bugun" tiles, "Şoşilinç işlar" cards), **Pul** (four swiped tabs; rare screens are the list on its last tab: Ötkazmalar tarixi, Qaytarişlar, Komissiya, Kartalar, Kuryerlar puli), **Murojaat**, **Yana** (list: Buyurtmalar, Hisobot, Restoranlar, Kuryerlar, Taksi, Mijozlar, Aksiya, Joylar, Platforma, Sozlamalar). A new screen goes into one of these (usually a `MoneyPage` in Pul or a Yana row) and gets a deep link from the Diqqat card that needs it (`destFor(kind)` in MainScreen.kt). Back: closes an opened Yana screen, then returns to Diqqat, only then leaves the app. Detail screens inside a tab use `DetailHeader` + their own `BackHandler`.
+
+**Murojaat**: two swiped tabs Faol / Tarix (`SwipeTabStrip`), search in the top bar; an open conversation (`ChatScreen.kt`) hides both bars. Messages go through `core/ChatOutbox.kt` (shown at once, one key per message), never through a blocking button. Call / search / map / add are icons (`IconAction`, `BarIcon`, `AddPhoneAction`), rare actions sit in `DotsMenu` with words; money buttons keep their text. Icons: `kit/DsIcons.kt`.
 
 ## 5. A list screen, the usual shape
 ```
@@ -68,6 +73,8 @@ apps\customer-miniapp\android\gradlew.bat -p apps\admin-android --offline :app:t
 node scripts/uz-new-alphabet.mjs apps/admin-android/app/src
 ```
 Use the **Release** variants (debug dependencies are not cached offline). The first run after a new dependency needs one online run, and installing dependencies needs the owner's yes. A look is "done" only when the owner has seen it on a phone: say plainly which screens were compiled but not seen. Releasing the APK (versionCode / signed build) is the owner's step: the keystore password is typed only by them.
+
+**Never `return@Column` / `return@Row` / `return@Box` inside a screen** (these are inline: our Compose compiler closes one group too many and the app dies the moment that line runs; it closed the chat on every phone, 2026-12-21). Use `if / else`. `return@AdminCard`, `return@LaunchedEffect` are fine. The JVM tests cannot see it, this does (after the Gradle run, ~10 s): `python scripts/check-compose-groups.py apps/admin-android/app/build/tmp/kotlin-classes/release` must print `0 unbalanced`.
 
 ## 9. Before you finish a screen
 - [ ] only kit components and theme colours; no hex colours, no hand-set fonts

@@ -8,7 +8,15 @@ import com.google.gson.annotations.SerializedName
 data class FinanceStateDto(
     @SerializedName("hasPin") val hasPin: Boolean = false,
     @SerializedName("unlocked") val unlocked: Boolean = false,
-    @SerializedName("unlockedUntil") val unlockedUntil: String? = null
+    @SerializedName("unlockedUntil") val unlockedUntil: String? = null,
+    /** What else the code protects; null = an older server. */
+    @SerializedName("locks") val locks: ManagerLocksDto? = null
+)
+
+data class ManagerLocksDto(
+    @SerializedName("menu") val menu: Boolean = false,
+    @SerializedName("hours") val hours: Boolean = false,
+    @SerializedName("logout") val logout: Boolean = false
 )
 
 data class FinanceUnlockRequestDto(@SerializedName("pin") val pin: String)

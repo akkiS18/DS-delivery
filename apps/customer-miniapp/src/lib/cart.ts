@@ -10,13 +10,13 @@ export const STORAGE_KEY = 'ds.cart.v1';
 export const emptyCart = (pricing?: PublicPricing): CartState => ({ restaurantId: null, restaurantName: null, lines: [], ...(pricing ? { pricing } : {}) });
 
 export type CartAction =
-  | { type: 'add'; restaurantId: string; restaurantName: string; product: { id: string; name: string; priceSom: number; packaging?: CartLine['packaging']; description?: string | null; oldPriceSom?: number | null } }
+  | { type: 'add'; restaurantId: string; restaurantName: string; product: { id: string; name: string; priceSom: number; packaging?: CartLine['packaging']; description?: string | null; oldPriceSom?: number | null; imageUrl?: string | null } }
   | { type: 'inc'; productId: string }
   | { type: 'dec'; productId: string }
   | { type: 'remove'; productId: string }
   | { type: 'pricing'; pricing: PublicPricing }
   /** The restaurant's menu as it is now: its 1+1 offers and the packaging of each dish (keeps the cart's extra lines in step with the server). */
-  | { type: 'catalog'; restaurantId: string; promos: NonNullable<CartState['promos']>; packaging: Record<string, CartLine['packaging']>; details?: Record<string, { description: string | null; oldPriceSom: number | null }> }
+  | { type: 'catalog'; restaurantId: string; promos: NonNullable<CartState['promos']>; packaging: Record<string, CartLine['packaging']>; details?: Record<string, { description: string | null; oldPriceSom: number | null; imageUrl?: string | null }> }
   /** unitSom here is the restaurant's own price (the server's baseUnitSom). */
   | { type: 'reprice'; lines: Array<{ productId: string; unitSom: number }> }
   | { type: 'drop'; productIds: string[] }
@@ -30,7 +30,7 @@ export function cartReducer(state: CartState, action: CartAction): CartState {
       const existing = base.lines.find(l => l.productId === action.product.id);
       if (existing) return { ...base, lines: base.lines.map(l => (l.productId === existing.productId ? { ...l, quantity: Math.min(MAX_QTY, l.quantity + 1) } : l)) };
       if (base.lines.length >= MAX_LINES) return base;
-      return { ...base, lines: [...base.lines, { productId: action.product.id, name: action.product.name, priceSom: action.product.priceSom, quantity: 1, ...(action.product.packaging ? { packaging: action.product.packaging } : {}), ...(action.product.description !== undefined ? { description: action.product.description } : {}), ...(action.product.oldPriceSom !== undefined ? { oldPriceSom: action.product.oldPriceSom } : {}) }] };
+      return { ...base, lines: [...base.lines, { productId: action.product.id, name: action.product.name, priceSom: action.product.priceSom, quantity: 1, ...(action.product.packaging ? { packaging: action.product.packaging } : {}), ...(action.product.description !== undefined ? { description: action.product.description } : {}), ...(action.product.oldPriceSom !== undefined ? { oldPriceSom: action.product.oldPriceSom } : {}), ...(action.product.imageUrl !== undefined ? { imageUrl: action.product.imageUrl } : {}) }] };
     }
     case 'inc':
       return { ...state, lines: state.lines.map(l => (l.productId === action.productId ? { ...l, quantity: Math.min(MAX_QTY, l.quantity + 1) } : l)) };
@@ -50,10 +50,10 @@ export function cartReducer(state: CartState, action: CartAction): CartState {
         const pk = action.packaging[l.productId] ?? null;
         const d = action.details?.[l.productId];
         const samePk = JSON.stringify(l.packaging ?? null) === JSON.stringify(pk);
-        const sameDetails = !d || (l.description === d.description && l.oldPriceSom === d.oldPriceSom);
+        const sameDetails = !d || (l.description === d.description && l.oldPriceSom === d.oldPriceSom && (d.imageUrl === undefined || l.imageUrl === d.imageUrl));
         if (samePk && sameDetails) return l;
         const { packaging: _old, ...rest } = l;
-        return { ...rest, ...(pk ? { packaging: pk } : {}), ...(d ? { description: d.description, oldPriceSom: d.oldPriceSom } : {}) };
+        return { ...rest, ...(pk ? { packaging: pk } : {}), ...(d ? { description: d.description, oldPriceSom: d.oldPriceSom, ...(d.imageUrl !== undefined ? { imageUrl: d.imageUrl } : {}) } : {}) };
       });
       const same = JSON.stringify(state.promos ?? []) === JSON.stringify(action.promos) && lines.every((l, i) => l === state.lines[i]);
       return same ? state : { ...state, lines, promos: action.promos };
@@ -74,14 +74,14 @@ export function cartReducer(state: CartState, action: CartAction): CartState {
 /** The menu's side of the cart: 1+1 offers, packaging, and the description / earlier price of every dish (display only). */
 export function catalogAction(menu: {
   restaurant: { id: string };
-  products: Array<{ id: string; description?: string | null; oldPriceSom?: number | null; packaging?: CartLine['packaging'] }>;
+  products: Array<{ id: string; description?: string | null; oldPriceSom?: number | null; imageUrl?: string | null; packaging?: CartLine['packaging'] }>;
   promotions?: Array<{ id: string; maxFreePerOrder: number | null; productIds: string[] }>;
 }): Extract<CartAction, { type: 'catalog' }> {
   return {
     type: 'catalog', restaurantId: menu.restaurant.id,
     promos: (menu.promotions ?? []).map(p => ({ id: p.id, maxFreePerOrder: p.maxFreePerOrder, productIds: p.productIds })),
     packaging: Object.fromEntries(menu.products.map(p => [p.id, p.packaging ?? null])),
-    details: Object.fromEntries(menu.products.map(p => [p.id, { description: p.description ?? null, oldPriceSom: p.oldPriceSom ?? null }])),
+    details: Object.fromEntries(menu.products.map(p => [p.id, { description: p.description ?? null, oldPriceSom: p.oldPriceSom ?? null, imageUrl: p.imageUrl ?? null }])),
   };
 }
 
@@ -156,7 +156,7 @@ const isLine = (x: unknown): x is CartLine => {
   const l = x as CartLine;
   return !!l && typeof l.productId === 'string' && typeof l.name === 'string' && Number.isSafeInteger(l.priceSom) && l.priceSom >= 0
     && Number.isSafeInteger(l.quantity) && l.quantity >= 1 && l.quantity <= MAX_QTY
-    && (l.description == null || typeof l.description === 'string') && (l.oldPriceSom == null || Number.isSafeInteger(l.oldPriceSom))
+    && (l.description == null || typeof l.description === 'string') && (l.oldPriceSom == null || Number.isSafeInteger(l.oldPriceSom)) && (l.imageUrl == null || typeof l.imageUrl === 'string')
     && (l.packaging == null || (typeof l.packaging.id === 'string' && typeof l.packaging.name === 'string' && Number.isSafeInteger(l.packaging.priceSom) && l.packaging.priceSom >= 0
       && (l.packaging.sizes === undefined || (Array.isArray(l.packaging.sizes) && l.packaging.sizes.every(s => !!s && typeof s.id === 'string' && typeof s.name === 'string'
         && Number.isSafeInteger(s.priceSom) && s.priceSom >= 0 && Number.isSafeInteger(s.capacity) && s.capacity >= 1 && (s.imageUrl == null || typeof s.imageUrl === 'string'))))));

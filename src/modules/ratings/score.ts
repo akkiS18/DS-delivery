@@ -1,6 +1,6 @@
 /**
  * Restaurant rating maths. Two different numbers on purpose:
- *   - the DISPLAYED average is the honest plain mean of every rating, shown with the count, and hidden until minPublic ratings exist;
+ *   - the DISPLAYED average is the honest plain mean of every rating, shown with the count, from the first rating on (owner 2026-12-22; RATING_MIN_PUBLIC raises it);
  *   - the RANKING score is a Bayesian ("trusted") average with a slow time decay, so one lucky 5-star rating cannot put a new restaurant above
  *     one that earned 4.8 over hundreds of orders, and a restaurant that improves (or gets worse) is judged mostly on recent orders:
  *         score = (C * m + sum(w_i * stars_i)) / (C + sum(w_i)),   w_i = 0.5 ^ (ageDays_i / halfLifeDays)
@@ -18,7 +18,7 @@ export const ratingConfig = (env: NodeJS.ProcessEnv = process.env): RatingConfig
     priorMean: num(env.RATING_PRIOR_MEAN, 4.3, 1, 5),
     priorWeight: num(env.RATING_PRIOR_WEIGHT, 10, 0, 1000),
     halfLifeDays: num(env.RATING_HALF_LIFE_DAYS, 90, 1, 3650),
-    minPublic: Math.trunc(num(env.RATING_MIN_PUBLIC, 5, 1, 1000)),
+    minPublic: Math.trunc(num(env.RATING_MIN_PUBLIC, 1, 1, 1000)),
   };
 };
 

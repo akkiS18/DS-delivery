@@ -1,9 +1,13 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { askRefund, customerActor, feedbackOptions, writeFeedback } from '../restaurant-chat/feedback.js';
+import { chatThread, listChats, sendToChat } from '../restaurant-chat/service.js';
+import { messageBody as chatBody, respondChat } from '../restaurant-chat/routes.js';
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
 import { RateLimiter } from '../../lib/rate-limit.js';
 import { checkoutRequestSchema, customerCancelRequestSchema, quoteCheckout, quoteRequestSchema, toPlaceOrderInput } from '../orders/contract.js';
 import { switchOrderToCash } from '../orders/cash.js';
+import { cancelForShortage, keepRest, keepSchema, leaveTopUp, quoteChange, quoteSchema, ShortageError, sweepShortages } from '../order-shortage/service.js';
 import { placeOrder } from '../orders/service.js';
 import type { PaymentEngineV3 } from '../payment/engine.js';
 import { paymentMode } from '../payment/requisites.js';
@@ -11,11 +15,12 @@ import { androidAppVersions } from '../platform/app-version.js';
 import { cancelUnpaidOrder, requestCancellation } from '../refunds/service.js';
 import { readReceipt } from '../refunds/receipts.js';
 import { advanceMockOrder } from '../restaurant-orders/auto.js';
-import { actorLabel, type CustomerOwner } from '../../lib/customer-owner.js';
+import { actorLabel, customerWhere, type CustomerOwner } from '../../lib/customer-owner.js';
 import { appTicketThread, countUnreadAppTickets, listAppTickets } from '../support/app.js';
 import { addAppCustomerMessage } from '../support/conversation.js';
 import { createAppTicket } from '../support/service.js';
 import { RATING_REASONS, NOTE_MAX, rateOrder } from '../ratings/service.js';
+import { restaurantReviews, syncOrderReview, writeReview } from '../ratings/reviews.js';
 import { readRestaurantImage } from '../restaurant/image.js';
 import { courierPhotoUrl, parsePhotoKind, readCourierPhoto } from '../courier/photos.js';
 import { parseWidth } from '../images/variants.js';
@@ -25,7 +30,7 @@ import { readCategoryImage, readProductImage } from '../restaurant-catalog/image
 import { ReservationError, customerReservationView, listCustomerReservations, loadCustomerReservation, placeReservation, reservationSchema } from '../reservations/service.js';
 import { initDataFromHeader, verifyInitData, type InitDataUser } from './auth.js';
 import { AccountDeletionError, deleteCustomerAccount } from './account-deletion.js';
-import { createGuest, guestAuthEnabled, guestTokenFromHeader, installationIdSchemaRe, resolveGuestSession, revokeSession } from './guest.js';
+import { createGuest, guestAuthEnabled, guestTokenFromHeader, installationIdSchemaRe, resolveGuestSession, revokeSession, saveGuestPushToken } from './guest.js';
 import { cancelLink, completeLink, createLinkAttempt, LinkError, linkStatus } from './telegram-link.js';
 import {
   addressInputSchema, addressUpdateSchema, createAddress, deleteAddress, ensureCustomer, getProfile, ownedAddress, phoneBodySchema,
@@ -68,7 +73,10 @@ export const miniAppEnabled = (env: NodeJS.ProcessEnv = process.env): boolean =>
 export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV3, options: MiniAppOptions = {}): Promise<void> {
   const limiter = options.limiter ?? new RateLimiter(options.now);
   limiter.startSweeper();
-  app.addHook('onClose', async () => limiter.stop());
+  // Hour-long windows need their own limiter: the shared one forgets everything older than two minutes.
+  const reviewLimiter = new RateLimiter(options.now);
+  reviewLimiter.startSweeper(3_600_000);
+  app.addHook('onClose', async () => { limiter.stop(); reviewLimiter.stop(); });
   const maxAge = options.maxAgeSeconds ?? Number(process.env.MINIAPP_AUTH_MAX_AGE_SECONDS ?? 86_400);
 
   app.addHook('onRequest', async (request, reply) => {
@@ -154,6 +162,15 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
 
   app.delete('/guest/session', async (request, reply) => {
     await revokeSession(guestOnly(request).sessionId, 'LOGOUT');
+    return reply.code(204).send();
+  });
+
+  // This phone's FCM token (customer APK only).
+  app.put('/me/push-token', async (request, reply) => {
+    const { sessionId } = guestOnly(request);
+    strict(request, 'pushtoken', 10);
+    const { token } = z.object({ token: z.string().trim().min(20).max(4096) }).strict().parse(request.body);
+    await saveGuestPushToken(sessionId, token);
     return reply.code(204).send();
   });
 
@@ -291,6 +308,29 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     if (!menu) throw httpError(404, 'NOT_FOUND');
     return menu;
   });
+  // Public reviews (owner 2026-12-22): everybody reads them, any signed-in app user writes one per restaurant.
+  const tellAdmins = (restaurantName: string, stars: number, note: string): void => {
+    void notifyAdmins(`💬 <b>Yangi sharh</b>: ${escapeHtml(restaurantName)} — ${'⭐'.repeat(stars)}\n«${escapeHtml(note)}»\n\nNomaqbul bo‘lsa, /ratings orqali yashiring.`);
+  };
+  app.get<{ Params: { id: string } }>('/restaurants/:id/reviews', async request => {
+    const { cursor } = z.object({ cursor: idParam.optional() }).parse(request.query);
+    const me = await db.customer.findFirst({ where: { ...customerWhere(owner(request)), deletedAt: null }, select: { id: true } });
+    const r = await restaurantReviews(idParam.parse(request.params.id), me?.id ?? null, cursor);
+    if (!r) throw httpError(404, 'NOT_FOUND');
+    return r;
+  });
+  app.put<{ Params: { id: string } }>('/restaurants/:id/review', async request => {
+    const id = idParam.parse(request.params.id);
+    const body = ratingBody.parse(request.body);
+    // Phones of one mobile operator share addresses, so the address limit is loose; the real brake is one review per customer per restaurant.
+    if (!reviewLimiter.allow(`user:${rateId(request)}`, 15, 3_600_000).allowed || !reviewLimiter.allow(`ip:${request.ip}`, 40, 3_600_000).allowed) throw httpError(429, 'TOO_MANY_REQUESTS');
+    const customer = await customerRow(request);
+    const r = await writeReview({ customerId: customer.id, idOrSlug: id, stars: body.stars, reasons: body.reasons ?? [], note: body.note });
+    if (r.result === 'NOT_FOUND') throw httpError(404, 'NOT_FOUND');
+    if (r.result === 'BLOCKED') throw httpError(403, 'SHARH_MUMKIN_EMAS');
+    if (r.newText) tellAdmins(r.restaurantName, body.stars, body.note!.trim());
+    return restaurantReviews(id, customer.id);
+  });
   // The taxi services the customer can choose between at checkout (names only).
   app.get('/taxi-companies', async () => ({ companies: await listTaxiOptions() }));
   app.post('/quote', async request => {
@@ -398,7 +438,8 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     const order = await loadCustomerOrder(owner(request), id);
     if (!order) throw httpError(404, 'NOT_FOUND');
     const view = customerOrderView(order);
-    if (view.cancel.kind === 'UNPAID') {
+    if (view.shortage?.state === 'ASKED') await shortageStep(() => cancelForShortage(id, answerer(request)));
+    else if (view.cancel.kind === 'UNPAID') {
       const r = await cancelUnpaidOrder(engine, { telegramUserId: audit(request), orderId: id, ...(request.principal!.kind === 'guest' ? { customerId: await customerId(request) } : {}) });
       if (r.result === 'NOT_FOUND') throw httpError(404, 'NOT_FOUND');
       if (r.result !== 'CANCELLED') throw httpError(409, 'NOT_CANCELLABLE');
@@ -411,6 +452,38 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     } else {
       throw httpError(409, 'NOT_CANCELLABLE');
     }
+    return { order: await ownedView(request, id) };
+  });
+
+  // ------------------------------------------------------------------ "a dish ran out": change the order, pay the difference, or cancel
+  const answerer = (request: FastifyRequest) => ({ kind: 'CUSTOMER' as const, owner: owner(request), label: audit(request) });
+  const shortageStep = async <T>(run: () => Promise<T>): Promise<T> => {
+    try { return await run(); }
+    catch (err) { if (err instanceof ShortageError) throw Object.assign(httpError(err.statusCode, err.message), { details: err.details }); throw err; }
+  };
+  app.post<{ Params: { id: string } }>('/orders/:id/shortage/quote', async request => {
+    strict(request, 'shortagequote', 60);
+    const id = idParam.parse(request.params.id);
+    const change = quoteSchema.parse(request.body ?? {});
+    return shortageStep(() => quoteChange(id, answerer(request), change));
+  });
+  app.post<{ Params: { id: string } }>('/orders/:id/shortage/keep', async request => {
+    strict(request, 'shortage', 20);
+    const id = idParam.parse(request.params.id);
+    const input = keepSchema.parse(request.body);
+    await shortageStep(() => keepRest(engine, id, answerer(request), input));
+    return { order: await ownedView(request, id) };
+  });
+  app.post<{ Params: { id: string } }>('/orders/:id/shortage/back', async request => {
+    strict(request, 'shortage', 20);
+    const id = idParam.parse(request.params.id);
+    await shortageStep(() => leaveTopUp(engine, id, answerer(request)));
+    return { order: await ownedView(request, id) };
+  });
+  app.post<{ Params: { id: string } }>('/orders/:id/shortage/cancel', async request => {
+    strict(request, 'cancel', 10);
+    const id = idParam.parse(request.params.id);
+    await shortageStep(() => cancelForShortage(id, answerer(request)));
     return { order: await ownedView(request, id) };
   });
 
@@ -435,12 +508,47 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     strict(request, 'support', 60);
     return { tickets: await listAppTickets(await customerId(request)) };
   });
+  // What the customer wrote to restaurants about the food (docs/PLAN_FEEDBACK.md). Its own list: an app that does not know it keeps the old screens.
+  app.get('/feedback', async request => {
+    strict(request, 'support', 60);
+    const id = await customerId(request);
+    const [chats, options] = await Promise.all([listChats({ as: 'CUSTOMER', customerId: id }), feedbackOptions(id)]);
+    return { chats, options };
+  });
+  app.post('/feedback', async (request, reply) => {
+    strict(request, 'supportnew', 10, 3_600_000);
+    const b = chatBody.extend({ orderId: idParam.optional(), restaurantId: idParam.optional() }).strict().refine(x => (x.orderId === undefined) !== (x.restaurantId === undefined)).parse(request.body);
+    const id = (await customerRow(request)).id;
+    return respondChat(reply, await writeFeedback(id, b.orderId ? { orderId: b.orderId } : { restaurantId: b.restaurantId! }, { text: b.text, clientKey: b.clientKey }));
+  });
+  app.get<{ Params: { id: string } }>('/feedback/:id', async request => {
+    strict(request, 'support', 60);
+    const thread = await chatThread({ as: 'CUSTOMER', customerId: await customerId(request) }, idParam.parse(request.params.id));
+    if (!thread) throw httpError(404, 'NOT_FOUND');
+    return thread;
+  });
+  app.post<{ Params: { id: string } }>('/feedback/:id/messages', async (request, reply) => {
+    strict(request, 'supportmsg', 20);
+    const b = chatBody.parse(request.body);
+    const id = await customerId(request);
+    return respondChat(reply, await sendToChat({ as: 'CUSTOMER', customerId: id }, idParam.parse(request.params.id), { sender: 'CUSTOMER', actorId: customerActor(id), text: b.text, clientKey: b.clientKey }));
+  });
+  // "Pulni qaytarishni so'rash": money questions go to DS with a copy of the conversation.
+  app.post<{ Params: { id: string } }>('/feedback/:id/refund', async (request, reply) => {
+    strict(request, 'supportnew', 10, 3_600_000);
+    const r = await askRefund(await customerId(request), idParam.parse(request.params.id));
+    if (r.result === 'DONE') return { ticketId: r.ticketId };
+    return respondChat(reply, r);
+  });
   // Cheap count for the tab badge.
   app.get('/support/unread', async request => {
     strict(request, 'supportunread', 60);
     const p = request.principal!;
-    if (p.kind === 'telegram' && !(await db.customer.findUnique({ where: { telegramUserId: p.user.id }, select: { id: true } }))) return { unread: 0 };
-    return { unread: await countUnreadAppTickets(await customerId(request)) };
+    if (p.kind === 'telegram' && !(await db.customer.findUnique({ where: { telegramUserId: p.user.id }, select: { id: true } }))) return { unread: 0, feedbackUnread: 0 };
+    const id = await customerId(request);
+    // Counted apart: an app without the feedback screens must not show a badge it can never clear.
+    const [unread, chats] = await Promise.all([countUnreadAppTickets(id), listChats({ as: 'CUSTOMER', customerId: id })]);
+    return { unread, feedbackUnread: chats.filter(c => c.unread > 0).length };
   });
   app.get<{ Params: { id: string } }>('/support/:id', async request => {
     strict(request, 'support', 60);
@@ -483,6 +591,8 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     stars: z.number().int().min(1).max(5),
     reasons: z.array(z.enum(RATING_REASONS)).max(RATING_REASONS.length).optional(),
     note: z.string().trim().max(NOTE_MAX).optional(),
+    /** Sent by an app whose form says that other customers will read the text. */
+    publicText: z.boolean().optional(),
   }).strict();
   app.put<{ Params: { id: string } }>('/orders/:id/rating', async request => {
     strict(request, 'rate', 20);
@@ -495,6 +605,8 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     if (r.result === 'NOT_FOUND') throw httpError(404, 'NOT_FOUND');
     if (r.result === 'NOT_ALLOWED') throw httpError(409, 'BAHOLASH_MUMKIN_EMAS');
     if (r.result === 'CLOSED') throw httpError(409, 'BAHOLASH_MUDDATI_TUGADI');
+    const pub = await syncOrderReview({ orderId: id, stars: body.stars, reasons: body.reasons ?? [], note: body.note ?? null, publicText: body.publicText ?? false });
+    if (pub.newText) tellAdmins(order.restaurant.name, body.stars, body.note!.trim());
     return { order: await ownedView(request, id) };
   });
 
@@ -558,6 +670,12 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     const id = idParam.parse(request.params.id);
     const order = await loadCustomerOrder(owner(request), id);
     if (!order) throw httpError(404, 'NOT_FOUND');
+    const extra = order.shortages.find(s => s.status === 'PAYING')?.topUpPayment; // the difference of a changed order, paid in a test
+    if (extra?.status === 'AWAITING' && extra.isTest && extra.card?.isTest) {
+      await engine.ingestMock(extra.amountTiyin, extra.card.last4);
+      await sweepShortages();
+      return reply.send({ order: await ownedView(request, id) });
+    }
     if (order.payment?.status !== 'AWAITING' || !order.payment.card?.isTest || !order.paymentIsTest) throw httpError(409, 'MOCK_PAYMENT_NOT_AVAILABLE');
     await engine.ingestMock(order.payment.amountTiyin, order.payment.card.last4);
     await advanceMockOrder(id).catch(err => request.log.error({ err }, 'mock auto-advance failed'));

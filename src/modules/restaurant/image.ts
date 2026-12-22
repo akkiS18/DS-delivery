@@ -45,26 +45,38 @@ export const LOGO_MAX_WIDTH = 320;
 /** Pure. A square frame asks for a small copy; a request without a width (or a wide one) gets the main picture. */
 export const wantsLogo = (width: number | null): boolean => width !== null && width <= LOGO_MAX_WIDTH;
 
-export type PictureKind = 'image' | 'logo' | 'logoWide';
+export type PictureKind = 'image' | 'logo' | 'logoWide' | 'cover';
 /**
- * Pure. Which picture one frame gets (owner requests 2026-11-22). Without a logo: always the main picture, as before.
- * With a logo: small squares (?w<=320) the logo; the menu header (?slot=cover) the main picture (the wide icon background);
- * other sized requests (home card, ?w=640) the logo on its own background colour (logo-wide.ts); a request without a width
- * (staff apps showing the stored photo) the main picture.
+ * Pure. Which picture one frame gets. Without a logo or cover: always the main picture, as before.
+ * With a logo and NO cover (2-slot mode): small squares (?w<=320) get the logo; ?slot=cover gets the main picture; other sized requests
+ * (home card, ?w=640) get the logo on its own background colour (logo-wide.ts); requests without a width get the main picture.
+ * With a dedicated cover (3-slot mode): ?slot=cover gets the cover, small squares (?w<=320) get the logo, and wide home/hero cards (?w=640)
+ * keep the main picture.
  */
-export function pickPicture(width: number | null, slot: string | null, hasLogo: boolean): PictureKind {
-  if (!hasLogo || slot === 'cover' || width === null) return 'image';
-  return wantsLogo(width) ? 'logo' : 'logoWide';
+export function pickPicture(width: number | null, slot: string | null, hasLogo: boolean, hasCover = false): PictureKind {
+  if (slot === 'cover') return hasCover ? 'cover' : 'image';
+  if (width === null || !hasLogo) return 'image';
+  if (wantsLogo(width)) return 'logo';
+  return hasCover ? 'image' : 'logoWide';
 }
 
 export async function readRestaurantImage(restaurantId: string, width: number | null = null, slot: string | null = null): Promise<{ mime: string; data: Buffer; sha256: string } | null> {
-  const logo = width === null || slot === 'cover' ? null
-    : await db.restaurantLogo.findFirst({ where: { restaurantId, restaurant: { isActive: true } }, select: { mime: true, data: true, sha256: true } });
-  const kind = pickPicture(width, slot, logo !== null);
-  if (logo && kind === 'logo') return { mime: logo.mime, data: Buffer.from(logo.data), sha256: logo.sha256 };
-  if (logo && kind === 'logoWide') {
-    const plain = { mime: logo.mime, data: Buffer.from(logo.data), sha256: logo.sha256 };
-    return (await logoOnWide(plain)) ?? plain;
+  if (slot === 'cover') {
+    const cover = await db.restaurantCover.findFirst({ where: { restaurantId, restaurant: { isActive: true } }, select: { mime: true, data: true, sha256: true } });
+    if (cover) return { mime: cover.mime, data: Buffer.from(cover.data), sha256: cover.sha256 };
+  } else if (width !== null) {
+    const coverExists = wantsLogo(width)
+      ? false
+      : (await db.restaurantCover.findFirst({ where: { restaurantId, restaurant: { isActive: true } }, select: { restaurantId: true } })) !== null;
+    const logo = coverExists
+      ? null
+      : await db.restaurantLogo.findFirst({ where: { restaurantId, restaurant: { isActive: true } }, select: { mime: true, data: true, sha256: true } });
+    const kind = pickPicture(width, slot, logo !== null, coverExists);
+    if (logo && kind === 'logo') return { mime: logo.mime, data: Buffer.from(logo.data), sha256: logo.sha256 };
+    if (logo && kind === 'logoWide') {
+      const plain = { mime: logo.mime, data: Buffer.from(logo.data), sha256: logo.sha256 };
+      return (await logoOnWide(plain)) ?? plain;
+    }
   }
   const row = await db.restaurantImage.findFirst({ where: { restaurantId, restaurant: { isActive: true } }, select: { mime: true, data: true, sha256: true } });
   return row ? { mime: row.mime, data: Buffer.from(row.data), sha256: row.sha256 } : null;

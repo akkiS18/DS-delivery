@@ -1,4 +1,6 @@
 import { Markup, type Telegraf } from 'telegraf';
+import { dangerButton, okButton } from '../../bot/buttons.js';
+import { openOrderKeyboard } from '../../bot/miniapp-launch.js';
 import { isPaymentCleared } from '../payment/status.js';
 import { db } from '../../lib/db.js';
 import { isDelivered, notificationKey, sendOnce } from '../../lib/notify-once.js';
@@ -31,8 +33,8 @@ function requestKeyboard(dispatchId: string, lat?: number | null, lng?: number |
   const links = mapLinks(lat, lng);
   return Markup.inlineKeyboard([
     ...(links ? [[Markup.button.url('🗺 Yandex xarita', links.yandex), Markup.button.url('🗺 Google xarita', links.google)]] : []),
-    [Markup.button.callback('✅ Qabul qilish', callback('acc', dispatchId))],
-    [Markup.button.callback('🚫 Rad etish', callback('none', dispatchId))],
+    [okButton('✅ Qabul qilish', callback('acc', dispatchId))],
+    [dangerButton('🚫 Rad etish', callback('none', dispatchId))],
   ]);
 }
 function cancelKeyboard(dispatchId: string) {
@@ -280,7 +282,8 @@ async function notifyOutcomes(bot: Bot, onlyOrderId?: string, operatorBot: Bot =
         await db.taxiDispatch.updateMany({ where: { id: d.id, status: d.status, [key]: null }, data: { [key]: new Date() } });
         continue;
       }
-      const outcome = await sendOnce(bot, { key: notificationKey('taxi-outcome', d.id, d.status, chatId), kind: 'taxi-outcome', chatId, orderId: d.orderId, text: label });
+      const outcome = await sendOnce(bot, { key: notificationKey('taxi-outcome', d.id, d.status, chatId), kind: 'taxi-outcome', chatId, orderId: d.orderId, text: label,
+        ...(key === 'customerNotifiedAt' ? { extra: openOrderKeyboard(d.orderId) } : {}) });
       if (isDelivered(outcome)) {
         await db.taxiDispatch.updateMany({ where: { id: d.id, status: d.status, [key]: null }, data: { [key]: new Date() } });
       } else if (outcome === 'FAILED') {

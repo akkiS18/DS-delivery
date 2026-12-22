@@ -36,6 +36,21 @@ test('packaging sizes, Bobosher (3 = 5 000, 6 = 10 000): the cost is ceil(n / 3)
   }
 });
 
+test('packaging sizes, Xusniddin (1 = 3 000, 3 = 5 000): cheapest container mix for 1..30 osh', () => {
+  const sizes: PackSize[] = [{ id: 'small', capacity: 1, priceSom: 3000 }, { id: 'big', capacity: 3, priceSom: 5000 }];
+  for (let n = 1; n <= 30; n++) {
+    const u = containersFor(n, sizes);
+    const small = u.get('small') ?? 0;
+    const big = u.get('big') ?? 0;
+    const wantSmall = n % 3 === 1 ? 1 : 0;
+    const wantBig = n % 3 === 1 ? Math.floor(n / 3) : Math.ceil(n / 3);
+    assert.ok(small * 1 + big * 3 >= n, `room for ${n}`);
+    assert.equal(small, wantSmall, `small containers for ${n}`);
+    assert.equal(big, wantBig, `big containers for ${n}`);
+    assert.equal(small * 3000 + big * 5000, wantSmall * 3000 + wantBig * 5000, `cost for ${n}`);
+  }
+});
+
 test('packaging units with sizes: dishes sharing a base are summed, a base without sizes keeps one per unit, an empty size list adds nothing', () => {
   const sizes = new Map<string, PackSize[]>([
     ['oshBox', [{ id: 'oshBox', capacity: 3, priceSom: 5000 }, { id: 'oshBig', capacity: 6, priceSom: 10_000 }]],

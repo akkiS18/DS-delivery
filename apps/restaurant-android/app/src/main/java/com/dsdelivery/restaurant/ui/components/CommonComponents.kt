@@ -63,6 +63,15 @@ import com.dsdelivery.restaurant.ui.theme.BrandPrimary
 import com.dsdelivery.restaurant.ui.theme.ErrorRed
 import com.dsdelivery.restaurant.ui.theme.SuccessGreen
 import com.dsdelivery.restaurant.ui.theme.WarningOrange
+import com.dsdelivery.restaurant.ui.theme.WarningText
+import com.dsdelivery.restaurant.ui.theme.ErrorText
+import androidx.compose.material.icons.filled.Schedule
+import com.dsdelivery.restaurant.data.model.DishStatus
+import com.dsdelivery.restaurant.data.model.SaleHoursText
+import com.dsdelivery.restaurant.data.model.onSale
+import com.dsdelivery.restaurant.data.model.status
+import com.dsdelivery.restaurant.data.model.statusDetail
+import com.dsdelivery.restaurant.data.model.statusTitle
 
 @Composable
 fun ProductCard(
@@ -73,7 +82,7 @@ fun ProductCard(
     onDeleteClick: (() -> Unit)? = null,
     onToggleAvailability: ((Boolean) -> Unit)? = null
 ) {
-    val cardAlpha = if (product.isAvailable) 1f else 0.85f
+    val cardAlpha = if (product.onSale) 1f else 0.85f
 
     Card(
         modifier = modifier
@@ -81,9 +90,9 @@ fun ProductCard(
             .alpha(cardAlpha),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (product.isAvailable) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+            containerColor = if (product.onSale) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (product.isAvailable) 2.dp else 1.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (product.onSale) 2.dp else 1.dp)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Row(
@@ -161,6 +170,12 @@ fun ProductCard(
                             color = BrandPrimary
                         )
                     )
+                    SaleHoursText.label(product.saleHours)?.let {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Schedule, contentDescription = "Sotuv soati", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+                        }
+                    }
                 }
             }
 
@@ -173,9 +188,9 @@ fun ProductCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // Availability toggle switch
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Switch(
-                            checked = product.isAvailable,
+                            checked = product.onSale,
                             onCheckedChange = { onToggleAvailability?.invoke(it) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
@@ -186,13 +201,21 @@ fun ProductCard(
                             modifier = Modifier.size(width = 44.dp, height = 24.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (product.isAvailable) "Sotuvda" else "Sotuvda emas",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontSize = 13.sp,
-                            color = if (product.isAvailable) BrandPrimary else WarningOrange,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Column {
+                            Text(
+                                text = product.statusTitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = 13.sp,
+                                color = when (product.status) {
+                                    DishStatus.ON -> BrandPrimary
+                                    DishStatus.WAITING -> MaterialTheme.colorScheme.onSurface
+                                    DishStatus.SOLD_OUT -> WarningText
+                                    DishStatus.OFF -> ErrorText
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
+                            product.statusDetail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
                     }
 
                     // Action Buttons (Edit + Archive)

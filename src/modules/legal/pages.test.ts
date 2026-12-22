@@ -44,6 +44,7 @@ describe('legal pages', () => {
     const cfg = legalConfig(env({ LEGAL_OPERATOR_CONTACT: 'owner@example.uz' }))!;
     const privacy = renderLegalPage('privacy', cfg);
     assert.match(privacy, /Joylashuv/);
+    assert.match(privacy, /Google Firebase/, 'the push token and who receives it are disclosed');
     assert.match(privacy, /Profil → Hisobni o‘chirish/);
     assert.match(privacy, /\/legal\/delete-account/);
     assert.match(privacy, /owner@example\.uz/);

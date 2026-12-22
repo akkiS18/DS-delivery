@@ -1,4 +1,5 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
+import { dangerButton, okButton } from './buttons.js';
 import { isSupportAdmin, supportAdminIds } from '../modules/support/service.js';
 import { paymentsPanel, setRealPaymentsOpen } from '../modules/platform/settings.js';
 import { cashEnabled, loadCashMaxOrderSom, setCashEnabled } from '../modules/payment/method.js';
@@ -15,7 +16,8 @@ import { IMAGE_MAX_BYTES, setRestaurantImage } from '../modules/restaurant/image
 import { listPromotionsForAdmin, setPromotionActive, setPromotionCap, setPromotionProducts } from '../modules/promotions/service.js';
 import { createDemoOrder, removeDemoOrders, DEMO_MAX_AGE_MS } from '../modules/restaurant-orders/demo.js';
 import { createTaxiDemoRequest, removeTaxiDemoRequest, DEMO_TAXI_MAX_AGE_MS } from '../modules/taxi-app/demo.js';
-import { platformRatingsOverview, REASON_LABEL, setRankingEnabled, type RatingReason } from '../modules/ratings/service.js';
+import { platformRatingsOverview, REASON_LABEL, type RatingReason } from '../modules/ratings/service.js';
+import { recentReviews, setReviewHidden } from '../modules/ratings/reviews.js';
 
 const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -32,7 +34,7 @@ export async function renderPayments(): Promise<{ text: string; keyboard: Return
     lines.push('', 'Yoqib bo‘lmaydi:', ...p.blockers.map(b => `• ${escapeHtml(b)}`));
     return { text: lines.join('\n'), keyboard: null };
   }
-  const button = p.open ? Markup.button.callback('⛔ Yopish', 'pay:ask:0') : Markup.button.callback('▶️ Real to‘lovni yoqish', 'pay:ask:1');
+  const button = p.open ? dangerButton('⛔ Yopish', 'pay:ask:0') : okButton('▶️ Real to‘lovni yoqish', 'pay:ask:1');
   if (p.open) lines.push('Yopsangiz ham, allaqachon berilgan buyurtmalar to‘lovi davom etadi.');
   return { text: lines.join('\n'), keyboard: Markup.inlineKeyboard([[button]]) };
 }
@@ -77,7 +79,7 @@ export async function renderCash(): Promise<{ text: string; keyboard: ReturnType
     `Naqd buyurtmani restoran qabul qiladi, taksi operatori summani ko‘radi va pulli haydovchi yuboradi. Eng ko‘p summa: ${(await loadCashMaxOrderSom()).toLocaleString('en-US').replace(/,/g, ' ')} so‘m.`,
     'O‘chirsangiz ham, allaqachon berilgan naqd buyurtmalar davom etadi.',
   ].join('\n');
-  return { text, keyboard: Markup.inlineKeyboard([[on ? Markup.button.callback('⛔ O‘chirish', 'cash:set:0') : Markup.button.callback('▶️ Yoqish', 'cash:set:1')]]) };
+  return { text, keyboard: Markup.inlineKeyboard([[on ? dangerButton('⛔ O‘chirish', 'cash:set:0') : okButton('▶️ Yoqish', 'cash:set:1')]]) };
 }
 
 export async function renderPickup(): Promise<{ text: string; keyboard: ReturnType<typeof Markup.inlineKeyboard> }> {
@@ -91,7 +93,7 @@ export async function renderPickup(): Promise<{ text: string; keyboard: ReturnTy
     '⚠️ Faqat barcha restoran telefonlarida YANGI restoran ilovasi o‘rnatilgandan keyin yoqing: eski ilovada «Mijozga berildi» tugmasi yo‘q.',
     off ? `O‘zi o‘chirib qo‘ygan restoranlar: ${off} ta (ularda ko‘rinmaydi).` : 'Barcha restoranlarda ruxsat berilgan (restoran sozlamada o‘chira oladi).',
   ].join('\n');
-  return { text, keyboard: Markup.inlineKeyboard([[open ? Markup.button.callback('⛔ Yopish', 'pickup:set:0') : Markup.button.callback('▶️ Yoqish', 'pickup:set:1')]]) };
+  return { text, keyboard: Markup.inlineKeyboard([[open ? dangerButton('⛔ Yopish', 'pickup:set:0') : okButton('▶️ Yoqish', 'pickup:set:1')]]) };
 }
 
 export async function renderTaxiMode(): Promise<{ text: string; keyboard: ReturnType<typeof Markup.inlineKeyboard> }> {
@@ -125,9 +127,14 @@ export async function renderRatings(adminId: string): Promise<{ text: string; ke
       lines.push(`• ${escapeHtml(l.restaurant)} — ${'⭐'.repeat(l.stars)}${why ? ` — ${escapeHtml(why)}` : ''}${l.note ? `\n  «${escapeHtml(l.note)}»` : ''}`);
     }
   }
-  lines.push('', o.rankingOn ? '📈 Ro‘yxat tartibi: <b>reyting bo‘yicha</b> (yaxshi baholilar tepada).' : '🔤 Ro‘yxat tartibi: <b>alifbo bo‘yicha</b> (baho tartibga ta’sir qilmaydi).');
-  lines.push('Mijozga baho 5 ta bahodan keyin ko‘rinadi.');
-  return { text: lines.join('\n'), keyboard: Markup.inlineKeyboard([[Markup.button.callback(o.rankingOn ? '🔤 Alifbo tartibiga qaytish' : '📈 Reyting bo‘yicha tartiblash', `rate:rank:${o.rankingOn ? 0 : 1}`)]]) };
+  lines.push('', 'Ro‘yxat tartibi bahoga bog‘liq emas: kam muammo qilgan restoran yuqorida turadi.');
+  // Public texts: any app user can write one, so an administrator can take a bad one off the restaurant's page.
+  const reviews = await recentReviews({ adminId });
+  if (reviews.length) {
+    lines.push('', '💬 <b>So‘nggi sharhlar</b> (mijozlar ko‘radi)');
+    reviews.forEach((r, i) => lines.push(`${i + 1}. ${escapeHtml(r.restaurant)} — ${'⭐'.repeat(r.stars)}${r.hidden ? ' • <b>yashirilgan</b>' : ''}\n  «${escapeHtml(r.note)}»`));
+  }
+  return { text: lines.join('\n'), keyboard: Markup.inlineKeyboard(reviews.map((r, i) => Markup.button.callback(r.hidden ? `👁 ${i + 1} ni ko‘rsatish` : `🙈 ${i + 1} ni yashirish`, `rev:${r.hidden ? 's' : 'h'}:${r.id}`)), { columns: 2 }) };
 }
 
 const BLOCK_TEXT: Record<string, string> = {
@@ -250,8 +257,17 @@ export function registerPlatformAdminHandlers<C extends Context>(bot: Telegraf<C
   bot.action(/^rate:rank:([01])$/, async ctx => {
     await ctx.answerCbQuery().catch(() => undefined);
     const adminId = admin(ctx);
-    if (!adminId) return;
-    await setRankingEnabled({ adminId, enabled: (ctx.match as unknown as [string, string])[1] === '1' });
+    if (!adminId) return; // an old message's ranking button only refreshes the text now
+    const v = await renderRatings(adminId);
+    await ctx.editMessageText(v.text, { parse_mode: 'HTML', reply_markup: v.keyboard.reply_markup }).catch(() => undefined);
+  });
+
+  bot.action(/^rev:([hs]):([A-Za-z0-9_-]{1,50})$/, async ctx => {
+    const adminId = admin(ctx);
+    if (!adminId) { await ctx.answerCbQuery().catch(() => undefined); return; }
+    const [, what, reviewId] = ctx.match as unknown as [string, string, string];
+    const result = await setReviewHidden({ adminId, reviewId, hidden: what === 'h' });
+    await ctx.answerCbQuery(result === 'UNCHANGED' ? 'Allaqachon shunday' : what === 'h' ? 'Sharh yashirildi' : 'Sharh yana ko‘rinadi').catch(() => undefined);
     const v = await renderRatings(adminId);
     await ctx.editMessageText(v.text, { parse_mode: 'HTML', reply_markup: v.keyboard.reply_markup }).catch(() => undefined);
   });
@@ -330,7 +346,7 @@ export function registerPlatformAdminHandlers<C extends Context>(bot: Telegraf<C
     if (step === 'ask') {
       await edit(
         open ? '▶️ <b>Real to‘lovni yoqasizmi?</b>\nMijozlar shu daqiqadan haqiqiy pul to‘lay boshlaydi.' : '⛔ <b>Real to‘lovni yopasizmi?</b>\nYangi buyurtma olinmaydi.',
-        Markup.inlineKeyboard([[Markup.button.callback(open ? '✅ Ha, yoqaman' : '✅ Ha, yopaman', `pay:go:${open ? 1 : 0}`), Markup.button.callback('⬅️ Orqaga', 'pay:back')]]),
+        Markup.inlineKeyboard([[(open ? okButton : dangerButton)(open ? '✅ Ha, yoqaman' : '✅ Ha, yopaman', `pay:go:${open ? 1 : 0}`), Markup.button.callback('⬅️ Orqaga', 'pay:back')]]),
       );
       return;
     }
@@ -497,7 +513,7 @@ export function registerPlatformAdminHandlers<C extends Context>(bot: Telegraf<C
       const q = removalQuestion(kind, plan);
       if (!q) { await edit('Topilmadi (allaqachon o‘chirilgan bo‘lishi mumkin).'); return; }
       await edit(q, plan.result === 'DELETE' || plan.result === 'ARCHIVE'
-        ? Markup.inlineKeyboard([[Markup.button.callback(plan.result === 'DELETE' ? '🗑 Ha, o‘chiraman' : '🗄 Ha, arxivlayman', `rm:${kind}:go:${id}`)], [Markup.button.callback('⬅️ Yo‘q', 'rm:cancel:x:0')]])
+        ? Markup.inlineKeyboard([[dangerButton(plan.result === 'DELETE' ? '🗑 Ha, o‘chiraman' : '🗄 Ha, arxivlayman', `rm:${kind}:go:${id}`)], [Markup.button.callback('⬅️ Yo‘q', 'rm:cancel:x:0')]])
         : undefined);
       return;
     }
@@ -551,7 +567,7 @@ export function registerPlatformAdminHandlers<C extends Context>(bot: Telegraf<C
         `🚕 <b>${escapeHtml(r.companyName)}</b> ilovasiga sinov so‘rov yuborildi: <b>${escapeHtml(r.code)}</b>.`,
         'Operatorga ilovani ochishni ayting: so‘rov yangi buyurtmadek turadi va qo‘ng‘iroq chalinadi. «Qabul qildim» → «Taksi yuborildi» → «Yetkazildi» ni bosib ko‘rsatsin. Haydovchi bu so‘rovdan xabar topmaydi.',
         `Oxirigacha bosilsa yoki «Taksi yo‘q» bosilsa o‘zi o‘chadi, bosilmasa ${Math.round(DEMO_TAXI_MAX_AGE_MS / 60_000)} daqiqada.`,
-      ].join('\n'), Markup.inlineKeyboard([[Markup.button.callback('🗑 Tugatish', `demo:tend:${id}`)]]));
+      ].join('\n'), Markup.inlineKeyboard([[dangerButton('🗑 Tugatish', `demo:tend:${id}`)]]));
       return;
     }
     if (step === 'tend') {
@@ -570,7 +586,7 @@ export function registerPlatformAdminHandlers<C extends Context>(bot: Telegraf<C
       `🧪 <b>${escapeHtml(r.restaurantName)}</b> ilovasiga sinov buyurtma yuborildi: <b>#${escapeHtml(r.code)}</b> (${r.totalSom.toLocaleString('en-US').replace(/,/g, ' ')} so‘m).`,
       'Xodimga ilovani ochishni ayting: «Yangi» bo‘limida turibdi, qo‘ng‘iroq ham chalinadi.',
       `Unda faqat «Qabul qildim» va «Tayyor» ishlaydi. Tayyor bosilgach 5 daqiqada, bosilmasa ${Math.round(DEMO_MAX_AGE_MS / 60_000)} daqiqada o‘zi o‘chadi.`,
-    ].join('\n'), Markup.inlineKeyboard([[Markup.button.callback('🗑 Tugatish', `demo:end:${id}`)]]));
+    ].join('\n'), Markup.inlineKeyboard([[dangerButton('🗑 Tugatish', `demo:end:${id}`)]]));
   });
 
   bot.command('linkstaff', async ctx => {

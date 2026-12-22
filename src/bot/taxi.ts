@@ -1,6 +1,7 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
+import { dangerButton, okButton } from './buttons.js';
 import { db } from '../lib/db.js';
-import { completeDelivery, respondToTaxi, taxiCompanyForOperator, taxiDispatchDetails } from '../modules/taxi/service.js';
+import { completeDelivery, markTaxiArrived, respondToTaxi, taxiCompanyForOperator, taxiDispatchDetails } from '../modules/taxi/service.js';
 import { looksLikeInviteCode, redeemOperatorInvite } from '../modules/taxi/linking.js';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -25,12 +26,12 @@ const explain = (err: unknown) => (err instanceof Error ? ERRORS[err.message] ??
 
 function actionsFor(status: string, id: string) {
   const b = Markup.button.callback;
-  if (status === 'REQUESTED') return [[b('✅ Qabul qilish', `taxi:acc:${id}`)], [b('🚫 Rad etish', `taxi:none:${id}`)]];
-  if (status === 'ACCEPTED') return [[b('🚕 Taksi yuborildi', `taxi:sent:${id}`)], [b('🚫 Taksi yo‘q', `taxi:none:${id}`)]];
+  if (status === 'REQUESTED') return [[okButton('✅ Qabul qilish', `taxi:acc:${id}`)], [dangerButton('🚫 Rad etish', `taxi:none:${id}`)]];
+  if (status === 'ACCEPTED') return [[okButton('🚕 Taksi yuborildi', `taxi:sent:${id}`)], [dangerButton('🚫 Taksi yo‘q', `taxi:none:${id}`)]];
   if (status === 'CANCELLATION_PENDING' || status === 'NEEDS_HELP') {
     return [[b('🚕 Haydovchi yuborilgan', `taxi:sent:${id}`)], [b('🚫 Taksi yo‘q / yuborilmadi', `taxi:none:${id}`)]];
   }
-  if (status === 'ASSIGNED') return [[b('🏁 Yetkazildi', `taxi:dlv:${id}`)], [b('🔄 Yangilash', `taxi:view:${id}`)]];
+  if (status === 'ASSIGNED') return [[b('📍 Mijoz oldiga yetib keldi', `taxi:arr:${id}`)], [okButton('🏁 Yetkazildi', `taxi:dlv:${id}`)], [b('🔄 Yangilash', `taxi:view:${id}`)]];
   return [[b('🔄 Yangilash', `taxi:view:${id}`)]];
 }
 
@@ -59,7 +60,7 @@ export function registerTaxiHandlers<C extends Context>(bot: Telegraf<C>): void 
     ])));
   });
 
-  bot.action(/^taxi:(view|acc|sent|none|dlv|dlvok):([a-zA-Z0-9_-]+)$/, async ctx => {
+  bot.action(/^taxi:(view|acc|sent|none|arr|dlv|dlvok):([a-zA-Z0-9_-]+)$/, async ctx => {
     await ctx.answerCbQuery();
     if (!ctx.from || ctx.chat?.type !== 'private') return;
     const actor = String(ctx.from.id);
@@ -85,7 +86,7 @@ export function registerTaxiHandlers<C extends Context>(bot: Telegraf<C>): void 
       }
       await ctx.reply(`⚠️ #${n}: buyurtma mijozga haqiqatan topshirildimi?\nTasdiqlasangiz buyurtma yakunlangan hisoblanadi va qaytarib bo‘lmaydi.`,
         Markup.inlineKeyboard([
-          [Markup.button.callback('✅ Ha, yetkazildi', `taxi:dlvok:${row.id}`)],
+          [okButton('✅ Ha, yetkazildi', `taxi:dlvok:${row.id}`)],
           [Markup.button.callback('↩️ Yo‘q, ortga', `taxi:view:${row.id}`)],
         ]));
       return;
@@ -94,6 +95,11 @@ export function registerTaxiHandlers<C extends Context>(bot: Telegraf<C>): void 
       if (verb === 'dlvok') {
         const r = await completeDelivery({ actorTelegramId: actor, dispatchId });
         await ctx.reply(r.changed ? `🏁 #${n}: yetkazish tasdiqlandi. Rahmat!` : `✅ #${n}: bu yetkazish avval tasdiqlangan.`);
+        return;
+      }
+      if (verb === 'arr') {
+        const r = await markTaxiArrived({ actorTelegramId: actor, dispatchId });
+        await ctx.reply(r.changed ? `📍 #${n}: yetib kelgani belgilandi, mijoz buni buyurtma sahifasida ko‘radi. Topshirilgach „Yetkazildi“ni bosing.` : `📍 #${n}: avval belgilangan.`);
         return;
       }
       const result = await respondToTaxi({ actorTelegramId: actor, dispatchId,

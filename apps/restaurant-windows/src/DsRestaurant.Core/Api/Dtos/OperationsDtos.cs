@@ -13,7 +13,12 @@ public record OperationsResponseDto(
     [property: JsonPropertyName("isPaused")] bool? IsPaused = null,
     [property: JsonPropertyName("defaultPrepMinutes")] int? DefaultPrepMinutes = null,
     [property: JsonPropertyName("workingDays")] List<WorkingDayDto>? WorkingDays = null,
-    [property: JsonPropertyName("workingHoursSet")] bool? WorkingHoursSet = null
+    [property: JsonPropertyName("workingHoursSet")] bool? WorkingHoursSet = null,
+    [property: JsonPropertyName("customerPickupEnabled")] bool? CustomerPickupEnabled = null
+);
+
+public record UpdateCustomerPickupRequestDto(
+    [property: JsonPropertyName("enabled")] bool Enabled
 );
 
 public record UpdateStatusRequestDto(

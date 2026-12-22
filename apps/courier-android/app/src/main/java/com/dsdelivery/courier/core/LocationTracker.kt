@@ -59,7 +59,7 @@ class LocationTracker(private val context: Context) {
         runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }
             .getOrDefault(false)
 
-    /** Switches between 4s/8m active-delivery tracking and 10s/15m idle tracking cleanly. */
+    /** Switches between 1s/2m active-delivery tracking (the map follows the road smoothly) and 10s/15m idle tracking cleanly. */
     fun setHighFrequency(active: Boolean) {
         if (highFrequency == active) return
         highFrequency = active
@@ -79,8 +79,8 @@ class LocationTracker(private val context: Context) {
         mainHandler.post {
             if (listening || !hasPermission()) return@post
             var attached = false
-            val gpsMs = if (highFrequency) 4_000L else 10_000L
-            val gpsMinM = if (highFrequency) 8f else 15f
+            val gpsMs = if (highFrequency) 1_000L else 10_000L
+            val gpsMinM = if (highFrequency) 2f else 15f
             if (runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
                 runCatching {
                     lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, gpsMs, gpsMinM, listener, Looper.getMainLooper())

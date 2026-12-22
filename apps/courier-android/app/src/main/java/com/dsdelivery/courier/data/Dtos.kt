@@ -50,6 +50,8 @@ data class DeliveryInfo(
     @SerializedName("lng") val lng: Double?,
     @SerializedName("customerPhone") val customerPhone: String? = null,
     @SerializedName("map") val map: MapLinksDto?,
+    /** Metres by car from the restaurant to the customer. Null when it cannot be measured, or on an older server. */
+    @SerializedName("roadM") val roadM: Int? = null,
 )
 
 data class FoodInfo(
@@ -99,6 +101,8 @@ data class DeliveryDto(
     @SerializedName("food") val food: FoodInfo,
     @SerializedName("actions") val actions: List<String>,
     @SerializedName("deliverBlockedReason") val deliverBlockedReason: String?,
+    /** The restaurant has three digits to tell: ask for them at "Taomni oldim". */
+    @SerializedName("handoverCodeNeeded") val handoverCodeNeeded: Boolean = false,
 )
 
 data class BalanceDto(
@@ -157,6 +161,8 @@ data class OptionalLocationRequest(
     @SerializedName("lat") val lat: Double? = null,
     @SerializedName("lng") val lng: Double? = null,
     @SerializedName("mock") val mock: Boolean? = null,
+    /** Only for picked-up: the restaurant's three digits; null = without a code. */
+    @SerializedName("code") val code: String? = null,
 )
 
 /** K8: one GPS point of the route, recorded on the phone while carrying an order (also without internet). */

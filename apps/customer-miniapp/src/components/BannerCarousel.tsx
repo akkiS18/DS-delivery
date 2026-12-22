@@ -4,6 +4,8 @@ import { mediaUrl } from '../lib/platform';
 import type { Route } from '../lib/router';
 import type { Banner } from '../lib/types';
 import { PROMO_CATEGORY } from '../screens/Menu';
+import { BannerCarouselSkeleton } from './Skeletons';
+import { SmoothImage } from './SmoothImage';
 import { t } from '../i18n';
 
 const SLIDE_MS = 4500;
@@ -22,13 +24,18 @@ export const bannerRoute = (b: Banner): Route | null =>
  */
 export function BannerCarousel({ go }: { go: (r: Route) => void }) {
   const [banners, setBanners] = useState<Banner[]>([]);
+  const [loading, setLoading] = useState(true);
   const [index, setIndex] = useState(0);
   const track = useRef<HTMLDivElement>(null);
   const paused = useRef(false);
 
   useEffect(() => {
     const ac = new AbortController();
-    api.banners(ac.signal).then(r => setBanners(r.banners), () => { /* no slides: nothing to show */ });
+    setLoading(true);
+    api.banners(ac.signal).then(
+      r => { setBanners(r.banners); setLoading(false); },
+      () => { if (!ac.signal.aborted) setLoading(false); },
+    );
     return () => ac.abort();
   }, []);
 
@@ -55,6 +62,7 @@ export function BannerCarousel({ go }: { go: (r: Route) => void }) {
     return () => window.clearInterval(t);
   }, [banners.length]);
 
+  if (loading && banners.length === 0) return <BannerCarouselSkeleton />;
   if (banners.length === 0) return null;
   return (
     <section className="banners" aria-label={t('Yangiliklar va chegirmalar')} aria-roledescription="carousel">
@@ -65,9 +73,9 @@ export function BannerCarousel({ go }: { go: (r: Route) => void }) {
         {banners.map((b, i) => {
           const route = bannerRoute(b);
           return (
-            <div key={b.id} className={`banner-slide ${route ? 'tap' : ''}`} role={route ? 'button' : 'group'} tabIndex={route ? 0 : -1} aria-label={b.title} aria-roledescription="slide"
+            <div key={b.id} className={`banner-slide img-shimmer ${route ? 'tap' : ''}`} role={route ? 'button' : 'group'} tabIndex={route ? 0 : -1} aria-label={b.title} aria-roledescription="slide"
               onClick={() => { if (route) go(route); }} onKeyDown={e => { if (route && e.key === 'Enter') go(route); }}>
-              <img src={mediaUrl(b.imageUrl, 1024) ?? ''} alt={b.title} loading={i === 0 ? 'eager' : 'lazy'} decoding="async" draggable={false} referrerPolicy="no-referrer" />
+              <SmoothImage src={mediaUrl(b.imageUrl, 1024) ?? ''} alt={b.title} loading={i === 0 ? 'eager' : 'lazy'} decoding="async" draggable={false} referrerPolicy="no-referrer" />
             </div>
           );
         })}

@@ -1,7 +1,8 @@
 import type { KeyboardEvent } from 'react';
 import { AlertTriangle, CarFront, ChefHat, ChevronRight, Clock3, CreditCard, Footprints, History, MessageCircle, PackageCheck, ReceiptText, ShoppingBag, Truck, type LucideIcon } from 'lucide-react';
 import { OrdersSwitch } from '../components/OrdersSwitch';
-import { Button, Empty, ErrorBox, Icon, Skeletons } from '../components/ui';
+import { OrdersListSkeleton } from '../components/Skeletons';
+import { Button, Empty, ErrorBox, Icon } from '../components/ui';
 import { clock, som } from '../lib/format';
 import { heroSteps, STAGE_LABEL } from '../lib/order';
 import { groupOrders, needsAttention, nextAction } from '../lib/orderList';
@@ -26,7 +27,7 @@ export function Orders({ go }: { go: (r: Route) => void }) {
       <OrdersSwitch active="orders" go={go} />
     </header>
   );
-  if (!data && !error) return <>{head}<div className="page"><Skeletons n={4} /></div></>;
+  if (!data && !error) return <>{head}<div className="page"><OrdersListSkeleton n={4} /></div></>;
   if (!data) return <>{head}<div className="page"><ErrorBox error={error} onRetry={() => void refresh()} /></div></>;
   const { active, history } = groupOrders(data);
   const open = (o: OrderSummary) => go({ name: 'order', id: o.id });
@@ -37,15 +38,16 @@ export function Orders({ go }: { go: (r: Route) => void }) {
     const carrier = o.courier?.name
       ? t('Kuryer: {name}', { name: o.courier.name })
       : o.stage.startsWith('TAXI_') && o.taxi ? t('Kuryer') : null;
-    const attn = needsAttention(o.stage, o.method);
+    const attn = o.needsAnswer || needsAttention(o.stage, o.method);
+    const stage = o.needsAnswer ? t('Taom tugabdi: javobingiz kerak') : t(STAGE_LABEL[o.stage]);
     const steps = attn ? null : heroSteps(o.stage, o.deliveryMode === 'PICKUP');
     return (
       <div key={o.id} className={`ocard ${attn ? 'pay' : 'live'}`} role="button" tabIndex={0} onClick={() => open(o)} onKeyDown={key(o)}
-        aria-label={t('Buyurtma {code}, {name}, {stage}', { code: o.code, name: o.restaurantName, stage: t(STAGE_LABEL[o.stage]) })}>
+        aria-label={t('Buyurtma {code}, {name}, {stage}', { code: o.code, name: o.restaurantName, stage })}>
         <div className="ocard-head"><span className="ocard-name">#{o.code} • {o.restaurantName}</span><span className="bold mono">{som(o.foodTotalSom)}</span></div>
         <div className="ocard-mid">
-          <span className="ocard-stage"><span className="ocard-ico" aria-hidden><Icon as={STAGE_ICON[o.stage]} size={22} /></span><span>{t(STAGE_LABEL[o.stage])}</span></span>
-          <span className="ocard-go">{nextAction(o.stage, o.method)}<Icon as={ChevronRight} size={18} /></span>
+          <span className="ocard-stage"><span className="ocard-ico" aria-hidden><Icon as={STAGE_ICON[o.stage]} size={22} /></span><span>{stage}</span></span>
+          <span className="ocard-go">{o.needsAnswer ? t('Javob berish') : nextAction(o.stage, o.method)}<Icon as={ChevronRight} size={18} /></span>
         </div>
         {carrier && <div className="ocard-sub">{carrier}</div>}
         <div className="ocard-sub">{clock(o.createdAt)} • {t('{n} ta', { n: o.itemsCount })}</div>

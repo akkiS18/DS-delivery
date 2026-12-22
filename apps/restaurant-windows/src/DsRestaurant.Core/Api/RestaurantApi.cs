@@ -200,15 +200,22 @@ public class RestaurantApi
         return SendAsync(request, ct: ct);
     }
 
+    public Task<Result> SetPickedUpAsync(string id, string expectedStatus, CancellationToken ct = default)
+    {
+        var request = CreateRequest(HttpMethod.Post, $"orders/{Uri.EscapeDataString(id)}/picked-up", new DeliveredSelfRequest(expectedStatus));
+        return SendAsync(request, ct: ct);
+    }
+
     public Task<Result> VerifyPaymentAsync(string id, bool confirmReceived, string expectedStatus, CancellationToken ct = default)
     {
         var request = CreateRequest(HttpMethod.Post, $"orders/{Uri.EscapeDataString(id)}/verify-payment", new VerifyPaymentRequest(confirmReceived, expectedStatus));
         return SendAsync(request, ct: ct);
     }
 
-    public Task<Result> CancelOrderAsync(string id, string reason, string expectedStatus, CancellationToken ct = default)
+    public Task<Result> CancelOrderAsync(string id, string reason, string expectedStatus, string? note = null, CancellationToken ct = default)
     {
-        var request = CreateRequest(HttpMethod.Post, $"orders/{Uri.EscapeDataString(id)}/cancel", new CancelOrderRequest(reason, expectedStatus));
+        var trimmedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        var request = CreateRequest(HttpMethod.Post, $"orders/{Uri.EscapeDataString(id)}/cancel", new CancelOrderRequest(reason, expectedStatus, trimmedNote));
         return SendAsync(request, ct: ct);
     }
 
@@ -284,6 +291,12 @@ public class RestaurantApi
     public Task<Result<OperationsResponseDto>> UpdatePrepTimeAsync(int defaultPrepMinutes, CancellationToken ct = default)
     {
         var request = CreateRequest(HttpMethod.Patch, "operations/prep-time", new UpdatePrepTimeRequestDto(defaultPrepMinutes));
+        return SendAsync<OperationsResponseDto>(request, ct: ct);
+    }
+
+    public Task<Result<OperationsResponseDto>> UpdateCustomerPickupAsync(bool enabled, CancellationToken ct = default)
+    {
+        var request = CreateRequest(HttpMethod.Patch, "operations/customer-pickup", new UpdateCustomerPickupRequestDto(enabled));
         return SendAsync<OperationsResponseDto>(request, ct: ct);
     }
 

@@ -29,13 +29,23 @@ class WatchService : Service() {
             return START_NOT_STICKY
         }
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
-        ServiceCompat.startForeground(this, AlarmNotifier.ID_WATCH, AlarmNotifier(this).watching(), type)
+        ServiceCompat.startForeground(this, AlarmNotifier.ID_WATCH, AlarmNotifier(this).watchingNow(app.network.online.value), type)
         if (wakeLock == null) {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dsrestaurant:watch").apply { setReferenceCounted(false); acquire() }
         }
         app.alarm.watcher.start()
+        Watchdog.schedule(this)
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val app = application as RestaurantApp
+        if (app.sessionManager.sessionState.value is SessionState.LoggedIn && app.alarm.settings.enabled.value) {
+            Watchdog.schedule(applicationContext, 2_000L)
+            start(applicationContext)
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -51,6 +61,7 @@ class WatchService : Service() {
         }
 
         fun stop(context: Context) {
+            Watchdog.cancel(context)
             context.stopService(Intent(context, WatchService::class.java))
         }
     }

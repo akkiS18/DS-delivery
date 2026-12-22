@@ -30,6 +30,7 @@ import { adminLandmarkRoutes } from './modules/admin-platform/landmark-routes.js
 import { adminTodayRoutes } from './modules/admin-today/routes.js';
 import { adminReportsRoutes } from './modules/admin-reports/routes.js';
 import { adminOrderRoutes } from './modules/admin-orders/routes.js';
+import { adminRestaurantChatRoutes, restaurantChatRoutes } from './modules/restaurant-chat/routes.js';
 import { adminSupportRoutes } from './modules/admin-support/routes.js';
 import { adminTaxiRoutes } from './modules/admin-taxi/routes.js';
 import { adminCourierRoutes } from './modules/courier/admin-routes.js';
@@ -82,6 +83,7 @@ export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => P
   app.register(restaurantRatingsRoutes, { prefix: '/api/v1/restaurant' });
   app.register(restaurantOperationsRoutes, { prefix: '/api/v1/restaurant' });
   app.register(restaurantReservationRoutes, { prefix: '/api/v1/restaurant' });
+  app.register(restaurantChatRoutes, { prefix: '/api/v1/restaurant' }); // restaurant app: DS support chat, "call me", customer feedback
   app.register(restaurantCardsRoutes, { prefix: '/api/v1/restaurant' });
   app.register(adminAuthRoutes, { prefix: '/api/v1/admin' }); // DS Admin app: off (404) unless ADMIN_APP_ENABLED=true
   app.register(adminAttentionRoutes, { prefix: '/api/v1/admin' }); // DS Admin "Diqqat" list + acknowledgements
@@ -93,6 +95,7 @@ export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => P
   app.register(adminTodayRoutes, { prefix: '/api/v1/admin' }); // DS Admin: today's numbers for the home screen (read-only)
   app.register(adminReportsRoutes, { prefix: '/api/v1/admin' }); // DS Admin B2/B5: period reports and CSV export (read-only)
   app.register(adminSupportRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4a: support inbox, conversation, ticket actions
+  app.register(adminRestaurantChatRoutes, { prefix: '/api/v1/admin' }); // DS Admin: conversations with restaurants; customer feedback read-only
   app.register(adminTaxiRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4b: taxi problems and taxi companies
   app.register(adminCourierRoutes, { prefix: '/api/v1/admin' }); // DS Kuryer K0: couriers, zones, prices, restaurant points, settings
   app.register(adminRefundsRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4c: refunds (read + confirm with a note)

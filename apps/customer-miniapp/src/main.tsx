@@ -7,6 +7,7 @@ import { initTheme } from './lib/theme';
 import { AppProvider } from './state';
 import '@fontsource-variable/onest/index.css'; // Onest, served from our own files (latin, latin-ext, cyrillic); the CSP allows font-src 'self'
 import './styles.css';
+import './flow.css'; // the ordering flow (basket ... delivered)
 
 initTelegram();
 initTheme(); // sets data-theme and the Telegram header colours

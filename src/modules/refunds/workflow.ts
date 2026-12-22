@@ -6,6 +6,8 @@ export const RESTAURANT_REASONS = ['OUT_OF_STOCK', 'CANNOT_FULFIL', 'CLOSED', 'O
 export const REJECT_REASONS = ['MONEY_NOT_RECEIVED', 'ALREADY_PREPARED', 'POLICY', 'OTHER'] as const;
 
 export type RefundStatus = 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'SENT' | 'CONFIRMED' | 'DISPUTED';
+/** Kind PARTIAL = money given back for a dish that ran out; the order goes on. Every "is this order being refunded?" question asks about the others. */
+export const WHOLE_REFUND = { kind: { not: 'PARTIAL' } } as const;
 export type RefundActor = 'CUSTOMER' | 'RESTAURANT_STAFF' | 'ADMIN';
 export const OPEN_REFUND: readonly RefundStatus[] = ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'];
 

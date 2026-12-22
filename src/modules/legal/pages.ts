@@ -84,12 +84,14 @@ ${hours}`);
 <li>Yetkazishni bajaruvchi taksi operatoriga: olib ketish va yetkazish manzili, telefon raqami (va xarita nuqtasi, agar ko‘rsatgan bo‘lsangiz).</li>
 <li>Buyurtmani yetkazishga biriktirilgan DS kuryeriga: olib ketish va yetkazish manzili, xarita nuqtasi hamda telefon raqamingiz — faqat shu buyurtmani yetkazish uchun.</li>
 <li>Telegram: bildirishnomalar yuborilganda (agar Telegramdan foydalansangiz).</li>
+<li>Google Firebase: Android ilovasida bildirishnomaga ruxsat bersangiz, “taom tayyor” va “kuryer keldi” xabarlarini yetkazish uchun. Buning uchun ilovaning bildirishnoma identifikatori (push token), buyurtma raqami va restoran nomi uzatiladi; ismingiz, telefoningiz va manzilingiz uzatilmaydi.</li>
 </ul>
 <p>Qonun talab qilgan hollar bundan mustasno.</p>
 <h2>Qancha vaqt saqlanadi</h2>
 <ul>
 <li>Buyurtma va to‘lov yozuvlari hisob-kitob va nizolarni hal qilish uchun saqlanadi. Hisobingizni o‘chirsangiz, ular ismingiz, telefoningiz va manzilingizga bog‘lanmaydigan qilib saqlanadi.</li>
 <li>Telefon, manzillar va qurilma identifikatori hisobingiz o‘chirilguncha saqlanadi.</li>
+<li>Bildirishnoma identifikatori (push token) ilovadan chiqsangiz yoki hisobingizni o‘chirsangiz o‘chiriladi.</li>
 <li>Pulni qaytarish cheki rasmlari ${cfg.receiptDays} kundan keyin o‘chiriladi.</li>
 </ul>
 <h2>Huquqlaringiz va hisobni o‘chirish</h2>

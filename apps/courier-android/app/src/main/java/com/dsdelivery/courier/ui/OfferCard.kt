@@ -138,6 +138,9 @@ fun OfferSheetContent(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            offer.delivery.roadM?.let {
+                Text(s.roadDistance(routeDistance(it, s)), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A), modifier = Modifier.padding(start = 16.dp))
+            }
         }
 
         if (isCash) {
@@ -257,6 +260,9 @@ fun OfferCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(s.dropoffLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 Text(offer.delivery.address, style = MaterialTheme.typography.bodyLarge)
+                offer.delivery.roadM?.let {
+                    Text(s.roadDistance(routeDistance(it, s)), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                }
             }
 
             if (offer.payment.method == "CASH") {

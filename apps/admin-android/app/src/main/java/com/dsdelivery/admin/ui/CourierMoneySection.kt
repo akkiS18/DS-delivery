@@ -52,36 +52,45 @@ import kotlinx.coroutines.launch
 internal fun CourierMoneySection(onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
-    var overview by remember { mutableStateOf<CourierMoneyResponse?>(null) }
+    var overview by remember { mutableStateOf(app.cache.courierMoney) }
     var offline by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    val gate = remember { LoadGate() }
     var saving by remember { mutableStateOf(false) }
     var handoverFor by remember { mutableStateOf<CourierMoneyRowDto?>(null) }
     var payoutFor by remember { mutableStateOf<CourierMoneyRowDto?>(null) }
     var settleFor by remember { mutableStateOf<CourierTaxiFallbackDto?>(null) }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        when (val r = app.repository.courierMoney()) {
-            is ApiResult.Ok -> { overview = r.data; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            else -> offline = true
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.courierMoney()) {
+                is ApiResult.Ok -> { overview = r.data; app.cache.courierMoney = r.data; offline = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                else -> offline = true
+            }
         }
-        loading = false
     }
     LaunchedEffect(Unit) { load() }
 
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
             val data = overview
             if (data == null) {
-                item { ListPlaceholder(offline) { scope.launch { load() } } }
+                item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(force = true) } } }
                 return@LazyColumn
             }
 
-            item {
+            item(contentType = "totals") {
                 AdminCard {
                     Text("Umumiy hisob", style = MaterialTheme.typography.titleMedium)
                     MoneyLine("Kuryerlar qarzi (naqd)", data.totals.cashHeldTotalSom)
@@ -103,9 +112,9 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
             }
 
             if (data.couriers.isEmpty()) {
-                item { EmptyState("Hisob-kitob uçun kuryer yöq", hint = "Kuryerlar buyurtma yetkazgandan keyin balanslari şu yerda körinadi.") }
+                item(contentType = "empty") { EmptyState("Hisob-kitob uçun kuryer yöq", hint = "Kuryerlar buyurtma yetkazgandan keyin balanslari şu yerda körinadi.") }
             } else {
-                items(data.couriers, key = { it.id }) { row ->
+                items(data.couriers, key = { it.id }, contentType = { "courier_money" }) { row ->
                     val b = row.balance
                     AdminCard {
                         Text(row.name, style = MaterialTheme.typography.titleMedium)
@@ -114,13 +123,13 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
                         if (b.cashFoodHeldSom > 0L) {
                             MoneyLine("Eski ovqat puli", b.cashFoodHeldSom)
                         }
-                        MoneyLine("Kuryerga ötkażiş kerak", b.netPayoutDueSom)
+                        MoneyLine("Kuryerga ötkaziş kerak", b.netPayoutDueSom)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (b.cashHeldTotalSom > 0) {
-                                PrimaryButton("Qarzni qabul qildim", onClick = { handoverFor = row }, enabled = !saving)
+                                PrimaryButton("Qarzni qabul qildim", onClick = { handoverFor = row }, modifier = Modifier, enabled = !saving)
                             }
                             if (b.netPayoutDueSom > 0) {
-                                SecondaryButton("Tölandi", onClick = { payoutFor = row }, enabled = !saving)
+                                SecondaryButton("Tölandi", onClick = { payoutFor = row }, modifier = Modifier, enabled = !saving)
                             }
                         }
                     }
@@ -128,10 +137,10 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
             }
 
             if (data.taxiFallbacks.isNotEmpty()) {
-                item {
+                item(contentType = "header") {
                     Text("Taksi zaxira xarajatlari", style = MaterialTheme.typography.titleMedium)
                 }
-                items(data.taxiFallbacks, key = { it.id }) { fb ->
+                items(data.taxiFallbacks, key = { it.id }, contentType = { "fallback" }) { fb ->
                     AdminCard {
                         Text("#${fb.orderCode} • ${fb.restaurantName}", style = MaterialTheme.typography.titleSmall)
                         MoneyLine("Mijoz kartada töladi", fb.customerPaidFeeSom)
@@ -160,7 +169,7 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
                     if (res != null) {
                         handoverFor = null
                         onMessage("${res.courierName}: ${somText(res.amountSom)} qabul qilindi.")
-                        load()
+                        load(force = true)
                     }
                 }
             },
@@ -171,7 +180,7 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
         val expected = row.balance.netPayoutDueSom
         ConfirmDialog(
             title = "${row.name} — ${somText(expected)} tölandimi?",
-            message = "Bank ilovasidan ${somText(expected)} ötkażganingizdan keyin tasdiqlang. Qoldiq qarzi şundan uşlab qolinadi.",
+            message = "Bank ilovasidan ${somText(expected)} ötkazganingizdan keyin tasdiqlang. Qoldiq qarzi şundan uşlab qolinadi.",
             confirmText = "Ha, tölandi",
             busy = saving,
             onDismiss = { payoutFor = null },
@@ -184,7 +193,7 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
                     if (res != null) {
                         onMessage("${res.courierName}: ${somText(res.payoutSom)} tölandi deb belgilandi.")
                     }
-                    load()
+                    load(force = true)
                 }
             },
         )
@@ -203,7 +212,7 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
                     if (res != null) {
                         settleFor = null
                         onMessage("#${fb.orderCode}: taksi xarajati saqlandi.")
-                        load()
+                        load(force = true)
                     }
                 }
             },

@@ -5,14 +5,15 @@ using System.Windows.Interop;
 namespace DsRestaurant.App.Native;
 
 /// <summary>
-/// Paints the Windows title bar in the app's dark slate (#1E293B, the same as the navigation rail and the top bar) instead of the default white,
-/// with white text. Needs Windows 11; on Windows 10 the call is refused and the normal title bar stays.
+/// Paints the Windows title bar in the app's dark slate (#1E293B, the same as the navigation rail and the top bar)
+/// with white text on Windows 11+, and enables dark title bar on Windows 10 without touching Win11-only attributes.
 /// </summary>
 public static class TitleBar
 {
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+    private const int UseImmersiveDarkModeBefore20H1 = 19;
     private const int UseImmersiveDarkMode = 20;
     private const int BorderColor = 34;
     private const int CaptionColor = 35;
@@ -36,17 +37,29 @@ public static class TitleBar
         try
         {
             var hwnd = new WindowInteropHelper(window).EnsureHandle();
+            if (hwnd == IntPtr.Zero) return;
+
             var on = 1;
-            var slate = Slate;
-            var white = White;
-            DwmSetWindowAttribute(hwnd, UseImmersiveDarkMode, ref on, sizeof(int));
-            DwmSetWindowAttribute(hwnd, CaptionColor, ref slate, sizeof(int));
-            DwmSetWindowAttribute(hwnd, BorderColor, ref slate, sizeof(int));
-            DwmSetWindowAttribute(hwnd, TextColor, ref white, sizeof(int));
+            int hr = DwmSetWindowAttribute(hwnd, UseImmersiveDarkMode, ref on, sizeof(int));
+            if (hr != 0)
+            {
+                DwmSetWindowAttribute(hwnd, UseImmersiveDarkModeBefore20H1, ref on, sizeof(int));
+            }
+
+            // Caption/Border/Text color attributes (34-36) require Windows 11 (build 22000+).
+            // Applying them on Windows 10 can trigger caption rendering glitches.
+            if (Environment.OSVersion.Version.Build >= 22000)
+            {
+                var slate = Slate;
+                var white = White;
+                DwmSetWindowAttribute(hwnd, CaptionColor, ref slate, sizeof(int));
+                DwmSetWindowAttribute(hwnd, BorderColor, ref slate, sizeof(int));
+                DwmSetWindowAttribute(hwnd, TextColor, ref white, sizeof(int));
+            }
         }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        catch
         {
-            // An older Windows without these attributes: the default title bar is fine.
+            // Older Windows or DWM unavailable: keep the normal title bar.
         }
     }
 }

@@ -5,7 +5,8 @@ import { layers, namedFlavor } from '@protomaps/basemaps';
 import { PMTiles, Protocol } from 'pmtiles';
 import type { Feature, FeatureCollection, LineString } from 'geojson';
 import { MAP_BOUNDS, MAP_FILE, TOWN_CENTER } from '../lib/mapConfig';
-import { computeLabelLayout, nameStaysNear } from '../lib/mapLabels';
+import { Glider } from '../lib/glide';
+import { computeLabelLayout, nameStaysNear, overlapArea, type Rect } from '../lib/mapLabels';
 import { BufferSource, loadWholeFile } from '../lib/mapSource';
 import {
   mergePlaces,
@@ -76,8 +77,23 @@ let following = true;
 let satellite = false;
 let lastTargetKey = '';
 let lastModeKey = '';
-let lastCenteredCourier: LatLng | null = null;
-let lastCenteredInsetPx = -1;
+
+/** Where the courier is drawn right now, between two GPS points. */
+let glider: Glider | null = null;
+let glideRaf: number | null = null;
+let lastFrameMs = 0;
+/** overview: the whole route is shown; follow: the camera rides with the courier; free: the courier moved the map with a finger. */
+let camera: 'overview' | 'follow' | 'free' = 'overview';
+let overviewUntilMs = 0;
+let easeUntilMs = 0;
+let followInsetPx = -1;
+/** A finger is on the map: moving the camera now would cancel the drag that is starting. */
+let touching = false;
+/** A move is drawn for as long as the points are apart (about 1 s while delivering, 10 s while waiting), but never longer than this. */
+const GLIDE_MIN_MS = 700;
+const GLIDE_MAX_MS = 4000;
+const FRAME_MS = 30;
+const OVERVIEW_MS = 4000;
 
 let basePlaces: MapPlace[] = [];
 let liveLandmarks: ServerLandmarkInput[] = [];
@@ -236,6 +252,25 @@ function placeIconEl(place: MapPlace): HTMLElement | null {
   return el;
 }
 
+const NAME_FONT: Record<MapPlace['tier'], string> = { town: '800 12px', ds: '700 11px', poi: '600 10.5px', street: '600 10px' };
+const nameWidths = new Map<string, number>();
+let measureCtx: CanvasRenderingContext2D | null = null;
+
+/** The real width of a name: with a guessed (wider) one the name stood 20-30 px away from its icon. */
+function nameWidth(p: MapPlace): number {
+  const key = `${p.tier}|${p.name}`;
+  const hit = nameWidths.get(key);
+  if (hit !== undefined) return hit;
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return Math.min(168, p.name.length * 7);
+  measureCtx.font = `${NAME_FONT[p.tier]} ${getComputedStyle(document.body).fontFamily}`;
+  const text = p.tier === 'town' ? p.name.toUpperCase() : p.name;
+  const spacing = p.tier === 'town' ? text.length * 0.96 : 0;
+  const w = Math.min(168, Math.ceil(measureCtx.measureText(text).width + spacing) + 2);
+  nameWidths.set(key, w);
+  return w;
+}
+
 function renderPlaceLabels(): void {
   const m = map;
   if (!m || !mapLoaded || mergedPlaces.length === 0) {
@@ -273,18 +308,21 @@ function renderPlaceLabels(): void {
       x: pt.x,
       y: pt.y,
       text: p.name,
+      width: nameWidth(p),
       priority: placePriority(p, Math.hypot(pt.x - cx, pt.y - cy)),
     });
   }
 
-  const layout = computeLabelLayout(inputs, Math.max(zoom, 15.3), { width, height });
+  // Pins and the minutes bubble lie above the places, so no place is drawn half under them.
+  const obstacles: Rect[] = [...pinMarkers.values()].map(p => p.marker.getElement()).concat(etaEl ?? []).map(el => el.getBoundingClientRect());
+  const layout = computeLabelLayout(inputs, Math.max(zoom, 15.3), { width, height }, obstacles);
   const frag = document.createDocumentFragment();
-  const eta = etaEl?.getBoundingClientRect(); // the minutes and kilometres stay readable
   for (const placed of layout.placed) {
     const place = byId.get(placed.id);
     if (!place) continue;
     // The icon never leaves its point. A name without room beside it would seem to belong to another building, so it is left out (zoom in to see it).
-    if (eta && placed.x > eta.left - 9 && placed.x < eta.right + 9 && placed.y > eta.top - 9 && placed.y < eta.bottom + 9) continue;
+    const box: Rect = { left: placed.x - 9, top: placed.y - 9, right: placed.x + 9, bottom: placed.y + 9 };
+    if (obstacles.some(o => overlapArea(box, o) > 0)) continue;
     const icon = placeIconEl(place);
     if (icon) {
       icon.style.left = `${placed.x}px`;
@@ -306,12 +344,41 @@ function renderPlaceLabels(): void {
   labelsEl.replaceChildren(frag);
 }
 
+/** The zoom and centre the names were laid out for: while the map only slides, the whole layer slides with it. */
+let labelView: { zoom: number; lng: number; lat: number; x: number; y: number } | null = null;
+/** Names are laid out 48 px beyond the screen, so a slide shorter than this shows no empty edge. */
+const LABEL_SLIDE_PX = 40;
+
+function layoutPlaceLabels(): void {
+  const m = map;
+  if (!m) return;
+  const c = m.getCenter();
+  const pt = m.project(c);
+  labelView = { zoom: m.getZoom(), lng: c.lng, lat: c.lat, x: pt.x, y: pt.y };
+  labelsEl.style.transform = '';
+  renderPlaceLabels();
+}
+
 function schedulePlaceLabels(): void {
   if (labelRaf !== null) return;
   labelRaf = window.requestAnimationFrame(() => {
     labelRaf = null;
-    renderPlaceLabels();
+    layoutPlaceLabels();
   });
+}
+
+/** Cheap while the camera rides with the courier: a new layout only after a longer slide or a zoom. */
+function movePlaceLabels(): void {
+  const m = map;
+  if (!m || !labelView || Math.abs(m.getZoom() - labelView.zoom) > 0.001) {
+    schedulePlaceLabels();
+    return;
+  }
+  const pt = m.project([labelView.lng, labelView.lat]);
+  const dx = pt.x - labelView.x;
+  const dy = pt.y - labelView.y;
+  labelsEl.style.transform = `translate(${dx}px, ${dy}px)`;
+  if (Math.hypot(dx, dy) > LABEL_SLIDE_PX) schedulePlaceLabels();
 }
 
 function updateCourierMarker(courier: CourierRouteInput['courier']): void {
@@ -322,9 +389,13 @@ function updateCourierMarker(courier: CourierRouteInput['courier']): void {
     courierMarker = null;
     courierConeEl = null;
     courierArrowEl = null;
+    glider = null;
     return;
   }
-  if (!courierMarker) {
+  const now = performance.now();
+  const heading = typeof courier.bearing === 'number' && Number.isFinite(courier.bearing) ? courier.bearing : null;
+  if (!courierMarker || !glider) {
+    glider = new Glider({ lat: courier.lat, lng: courier.lng }, now, GLIDE_MIN_MS, GLIDE_MAX_MS, heading);
     const el = document.createElement('div');
     el.className = 'cr-puck';
     el.innerHTML =
@@ -343,22 +414,66 @@ function updateCourierMarker(courier: CourierRouteInput['courier']): void {
       `</span>`;
     courierConeEl = el.querySelector('.cr-puck-cone');
     courierArrowEl = el.querySelector('.cr-puck-arrow');
-    courierMarker = new maplibregl.Marker({ element: el, anchor: 'center' })
+    courierMarker = new maplibregl.Marker({ element: el, anchor: 'center', subpixelPositioning: true })
       .setLngLat([courier.lng, courier.lat])
       .addTo(m);
   } else {
-    courierMarker.setLngLat([courier.lng, courier.lat]);
+    glider.push({ lat: courier.lat, lng: courier.lng }, heading, now);
   }
+  drawCourier(now);
+  startGlide();
+}
 
-  const hasBearing = typeof courier.bearing === 'number' && Number.isFinite(courier.bearing);
-  const deg = hasBearing ? Math.round(courier.bearing!) : 0;
+function drawCourier(now: number): void {
+  if (!glider || !courierMarker) return;
+  const p = glider.position(now);
+  courierMarker.setLngLat([p.lng, p.lat]);
+  const deg = glider.angle(now);
+  courierMarker.getElement().classList.toggle('no-dir', deg === null);
   if (courierConeEl) {
-    courierConeEl.style.display = hasBearing ? 'block' : 'none';
-    if (hasBearing) courierConeEl.style.transform = `rotate(${deg}deg)`;
+    courierConeEl.style.display = deg === null ? 'none' : 'block';
+    courierConeEl.style.transform = `rotate(${(deg ?? 0).toFixed(1)}deg)`;
   }
-  if (courierArrowEl) {
-    courierArrowEl.style.transform = `rotate(${deg}deg)`;
+  if (courierArrowEl) courierArrowEl.style.transform = `rotate(${(deg ?? 0).toFixed(1)}deg)`;
+}
+
+/** Runs only while something moves; a standing courier costs no battery. */
+function startGlide(): void {
+  if (glideRaf !== null) return;
+  lastFrameMs = performance.now();
+  glideRaf = window.requestAnimationFrame(glideFrame);
+}
+
+function glideFrame(): void {
+  glideRaf = null;
+  const m = map;
+  if (!m || !glider || !courierMarker) return;
+  const now = performance.now();
+  const dt = now - lastFrameMs;
+  if (dt < FRAME_MS) {
+    glideRaf = window.requestAnimationFrame(glideFrame);
+    return;
   }
+  lastFrameMs = now;
+  drawCourier(now);
+
+  let cameraBusy = false;
+  if (following && camera === 'follow' && !touching) {
+    if (now < easeUntilMs) {
+      cameraBusy = true;
+    } else {
+      const target = glider.position(now);
+      const c = m.getCenter();
+      const a = m.project(c);
+      const b = m.project([target.lng, target.lat]);
+      if (Math.hypot(b.x - a.x, b.y - a.y) > 0.5) {
+        const k = 1 - Math.exp(-dt / 160);
+        m.jumpTo({ center: [c.lng + (target.lng - c.lng) * k, c.lat + (target.lat - c.lat) * k] });
+        cameraBusy = true;
+      }
+    }
+  }
+  if (cameraBusy || !glider.done(now)) glideRaf = window.requestAnimationFrame(glideFrame);
 }
 
 function pinDomKey(pin: RoutePinSpec, batchIndex: number | null): string {
@@ -544,6 +659,8 @@ function computeStatsAndEmit(plan: ResolvedRoutePlan, input: CourierRouteInput):
 function fitToRoute(plan: ResolvedRoutePlan, input: CourierRouteInput, duration = 450): void {
   const m = map;
   if (!m) return;
+  camera = 'overview';
+  overviewUntilMs = performance.now() + OVERVIEW_MS;
   const pts: [number, number][] = [];
   if (input.courier) pts.push([input.courier.lng, input.courier.lat]);
   for (const pin of plan.pins) pts.push([pin.lng, pin.lat]);
@@ -553,8 +670,10 @@ function fitToRoute(plan: ResolvedRoutePlan, input: CourierRouteInput, duration 
   if (pts.length >= 2) {
     const bounds = new maplibregl.LngLatBounds(pts[0]!, pts[0]!);
     for (const p of pts.slice(1)) bounds.extend(p);
+    const kept = m.getPadding();
     m.fitBounds(bounds, {
-      padding: { top: 76, left: 46, right: 46, bottom: Math.max(54, input.bottomInsetPx + 36) },
+      // MapLibre adds this to the padding left from following the courier; without taking that off the route became tiny.
+      padding: { top: 76 - (kept.top ?? 0), left: 46 - (kept.left ?? 0), right: 46 - (kept.right ?? 0), bottom: Math.max(54, input.bottomInsetPx + 36) - (kept.bottom ?? 0) },
       maxZoom: 16.5,
       duration,
     });
@@ -568,25 +687,29 @@ function fitToRoute(plan: ResolvedRoutePlan, input: CourierRouteInput, duration 
   }
 }
 
-function centerOnCourier(input: CourierRouteInput, duration = 380, force = false): void {
+function centerOnCourier(input: CourierRouteInput, duration = 450): void {
   const m = map;
-  if (!m || !input.courier) return;
-  if (
-    !force &&
-    lastCenteredCourier &&
-    lastCenteredInsetPx === input.bottomInsetPx &&
-    haversineMeters(lastCenteredCourier, input.courier) < 3
-  ) {
-    return;
-  }
-  lastCenteredCourier = { lat: input.courier.lat, lng: input.courier.lng };
-  lastCenteredInsetPx = input.bottomInsetPx;
+  if (!m || !glider) return;
+  const now = performance.now();
+  const p = glider.position(now);
+  camera = 'follow';
+  followInsetPx = input.bottomInsetPx;
+  easeUntilMs = now + duration + FRAME_MS;
   m.easeTo({
-    center: [input.courier.lng, input.courier.lat],
+    center: [p.lng, p.lat],
     zoom: Math.max(m.getZoom(), 15.6),
     padding: { top: 48, left: 16, right: 16, bottom: input.bottomInsetPx },
     duration,
   });
+  startGlide();
+}
+
+/** The overview of the route stays for a moment, then the camera rides with the courier. */
+function keepFollowing(input: CourierRouteInput): void {
+  if (touching) return;
+  if (camera === 'overview' && performance.now() < overviewUntilMs) return;
+  if (camera !== 'follow' || followInsetPx !== input.bottomInsetPx) centerOnCourier(input);
+  else startGlide();
 }
 
 function render(input: CourierRouteInput): void {
@@ -656,10 +779,11 @@ function render(input: CourierRouteInput): void {
     if (isNewMode) {
       fitToRoute(plan, input, 450);
     } else if (following && input.courier) {
-      centerOnCourier(input, 350);
+      keepFollowing(input);
     }
   } else if (following && input.courier) {
-    centerOnCourier(input, isNewMode ? 450 : 350);
+    if (isNewMode) centerOnCourier(input);
+    else keepFollowing(input);
   }
 }
 
@@ -670,10 +794,9 @@ window.dsCourierRoute = {
   },
   recenter() {
     following = true;
-    lastCenteredCourier = null;
     bridge?.followChanged(true);
     if (latestInput) {
-      if (latestInput.courier) centerOnCourier(latestInput, 400, true);
+      if (latestInput.courier) centerOnCourier(latestInput, 400);
       else fitToRoute(resolveRoutePlan(latestInput), latestInput, 400);
     }
   },
@@ -822,14 +945,28 @@ async function start(): Promise<void> {
     const pauseFollow = (ev: { originalEvent?: unknown }) => {
       if (ev.originalEvent && following) {
         following = false;
+        camera = 'free';
         bridge?.followChanged(false);
       }
     };
     map.on('movestart', pauseFollow);
     map.on('dragstart', pauseFollow);
     map.on('zoomstart', pauseFollow);
-    map.on('move', schedulePlaceLabels);
-    map.on('zoom', schedulePlaceLabels);
+    const release = () => {
+      touching = false;
+      startGlide();
+    };
+    const surface = map.getCanvasContainer();
+    surface.addEventListener('touchstart', () => { touching = true; }, { passive: true });
+    surface.addEventListener('mousedown', () => { touching = true; });
+    window.addEventListener('touchend', ev => { if (ev.touches.length === 0) release(); });
+    window.addEventListener('touchcancel', release);
+    window.addEventListener('mouseup', release);
+    // Between the map and its markers: the courier, the pins and the minutes always stay on top of the places.
+    map.getCanvas().after(labelsEl);
+
+    map.on('move', movePlaceLabels);
+    map.on('moveend', schedulePlaceLabels);
     map.on('resize', schedulePlaceLabels);
 
     map.on('error', e => {

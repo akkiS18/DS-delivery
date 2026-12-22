@@ -17,17 +17,11 @@ export function methodChoices(options: PaymentOptions | null | undefined): Metho
   };
 }
 
-/** The preselected method: card normally; cash when the payee card is busy (or missing) and cash is offered. The customer can always change it. */
-export function defaultMethod(options: PaymentOptions | null | undefined): PaymentMethod {
+/**
+ * The way to pay that is really chosen, or null. Nothing is ever pre-selected (owner 2026-12-22): the order cannot be sent before the customer
+ * tapped one, not even when only one way is offered. A choice that is no longer offered is no answer either: the customer picks again.
+ */
+export function chosenMethod(chosen: PaymentMethod | null, options: PaymentOptions | null | undefined): PaymentMethod | null {
   const c = methodChoices(options);
-  if (c.cash && (c.cardBusy || !c.card)) return 'CASH';
-  return 'CARD';
-}
-
-/** What is actually sent: a choice that is no longer offered falls back to the default. */
-export function effectiveMethod(chosen: PaymentMethod | null, options: PaymentOptions | null | undefined): PaymentMethod {
-  const c = methodChoices(options);
-  if (chosen === 'CASH' && c.cash) return 'CASH';
-  if (chosen === 'CARD' && c.card) return 'CARD';
-  return defaultMethod(options);
+  return (chosen === 'CASH' && c.cash) || (chosen === 'CARD' && c.card) ? chosen : null;
 }

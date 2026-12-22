@@ -45,16 +45,20 @@ private enum class SwitchAsk { MODE_ON, MODE_OFF, TAXI_ON, TAXI_OFF, PLATFORM_CA
 internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
-    var settings by remember { mutableStateOf<CourierSettingsDto?>(null) }
+    var settings by remember { mutableStateOf(app.cache.courierSettings) }
     var offline by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    val gate = remember { LoadGate() }
     var saving by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf<SwitchAsk?>(null) }
 
-    suspend fun load() {
-        when (val r = app.repository.courierSettings()) {
-            is ApiResult.Ok -> { settings = r.data.settings; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            else -> offline = true
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.courierSettings()) {
+                is ApiResult.Ok -> { settings = r.data.settings; app.cache.courierSettings = r.data.settings; offline = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                else -> offline = true
+            }
         }
     }
     LaunchedEffect(Unit) { load() }
@@ -65,17 +69,32 @@ internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
         scope.launch {
             val res = unwrapCourier(app.repository.setCourierSettings(patch), onMessage)
             saving = false
-            if (res != null) { settings = res.settings; onMessage(done) } else load()
+            if (res != null) {
+                settings = res.settings
+                app.cache.courierSettings = res.settings
+                onMessage(done)
+            } else {
+                load(force = true)
+            }
         }
     }
 
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
             val s = settings
-            if (s == null) { item { ListPlaceholder(offline) { scope.launch { load() } } }; return@LazyColumn }
+            if (s == null) { item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(force = true) } } }; return@LazyColumn }
 
-            item {
+            item(contentType = "setting_card") {
                 AdminCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -87,7 +106,7 @@ internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
                         }
                         Switch(checked = s.modeEnabled, enabled = !saving, onCheckedChange = { ask = if (it) SwitchAsk.MODE_ON else SwitchAsk.MODE_OFF })
                     }
-                    Notice("Kuryer rejimi yoqilganda barça restoranlarni platforma kartasiga ötkażiş tavsiya etiladi.", Tone.INFO)
+                    Notice("Kuryer rejimi yoqilganda barça restoranlarni platforma kartasiga ötkaziş tavsiya etiladi.", Tone.INFO)
                 }
             }
             item {
@@ -130,10 +149,10 @@ internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
                 AdminCard {
                     Text("Platforma kartasi rejimi", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Kuryerlar işga tuşganda mijoz kartada tölav qilganda yetkaziş puli ham DSga tuşişi uçun barça faol restoranlar DS kartalariga ötkażiladi.",
+                        "Kuryerlar işga tuşganda mijoz kartada tölov qilganda yetkaziş puli ham DSga tuşişi uçun barça faol restoranlar DS kartalariga ötkaziladi.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    SecondaryButton("Barça restoranlarni ötkażiş", { ask = SwitchAsk.PLATFORM_CARDS }, Modifier.fillMaxWidth(), enabled = !saving)
+                    SecondaryButton("Barça restoranlarni ötkaziş", { ask = SwitchAsk.PLATFORM_CARDS }, Modifier.fillMaxWidth(), enabled = !saving)
                 }
             }
         }
@@ -145,7 +164,7 @@ internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
             SwitchAsk.MODE_OFF -> Triple("Kuryer rejimini öçirasizmi?", "Buyurtmalar taksi orqali yetkaziladi.", "Ha, öçiraman")
             SwitchAsk.TAXI_ON -> Triple("Taksi zaxirani yoqasizmi?", "Kuryer topilmasa, buyurtma taksi kompaniyasiga ötadi (taksi haqini DS tölaydi).", "Ha, yoqaman")
             SwitchAsk.TAXI_OFF -> Triple("Taksi zaxirani öçirasizmi?", "Kuryer topilmasa, buyurtma taksiga ötmaydi: administrator qölda hal qiladi.", "Ha, öçiraman")
-            SwitchAsk.PLATFORM_CARDS -> Triple("Platforma kartasiga ötkażasizmi?", "Barça faol restoranlar (oçiq karta tölovi bölmasa) DS platforma kartalariga ötkażiladi.", "Ha, ötkażaman")
+            SwitchAsk.PLATFORM_CARDS -> Triple("Platforma kartasiga ötkazasizmi?", "Barça faol restoranlar (oçiq karta tölovi bölmasa) DS platforma kartalariga ötkaziladi.", "Ha, ötkazaman")
         }
         ConfirmDialog(
             title = title, message = text, confirmText = confirm, busy = saving, onDismiss = { ask = null },
@@ -162,7 +181,7 @@ internal fun CourierSettingsSection(onMessage: (String) -> Unit) {
                             val res = unwrapCourier(app.repository.switchAllRestaurantsToPlatformCards(), onMessage)
                             saving = false
                             if (res != null) {
-                                val msg = "${res.switched.size} ta restoran ötkażildi, ${res.alreadyOn} tasi tayyor edi" +
+                                val msg = "${res.switched.size} ta restoran ötkazildi, ${res.alreadyOn} tasi tayyor edi" +
                                     if (res.skipped.isNotEmpty()) ", ${res.skipped.size} tasida oçiq tölov bor." else "."
                                 onMessage(msg)
                             }

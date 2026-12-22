@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon (white shape only): a food bag. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M8,8V7a4,4 0,0 1,8 0v1h3l1,12a1.5,1.5 0,0 1,-1.5 1.6h-13A1.5,1.5 0,0 1,4 20L5,8zM10,8h4V7a2,2 0,0 0,-4 0z" />
+</vector>

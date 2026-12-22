@@ -1,12 +1,13 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { isSupportAdmin } from '../support/service.js';
-import { publicRating, rankingScore, ratingConfig } from './score.js';
+import { rankingScore, ratingConfig } from './score.js';
 
 /**
  * A customer rates the FOOD / restaurant of one delivered order (not the taxi). Rules (owner decisions 2026-10-26):
  * the app asks nothing at "Ha, oldim"; the card in the orders list offers the stars; 24 hours after the delivery to give or change the rating;
- * 1-3 stars may carry quick reasons and a short note that only the restaurant and the platform admins see; one rating per order.
+ * 1-3 stars may carry quick reasons; one rating per order. The stars also count in the public review of the restaurant (reviews.ts, 2026-12-22);
+ * a note becomes public only from an app version whose form says so.
  */
 export const RATE_WINDOW_MS = 24 * 60 * 60_000;
 export const NOTE_MAX = 200;
@@ -15,9 +16,15 @@ export type RatingReason = (typeof RATING_REASONS)[number];
 export const REASON_LABEL: Record<RatingReason, string> = {
   COLD: 'Sovuq edi', TASTELESS: 'Mazasiz', WRONG_ITEM: 'Noto‘g‘ri taom', PACKAGING: 'Qadoq', LATE_COOKING: 'Kech tayyorlandi', OTHER: 'Boshqa',
 };
-export const RANKING_KEY = 'rating_ranking_enabled';
 
 type Tx = Prisma.TransactionClient | typeof db;
+
+/**
+ * Order filter of everything a rating or a restaurant's record is counted from: on production an order marked as a test (paymentIsTest; also how
+ * the owner's launch tests were archived on 2026-12-22) does not count. Local and staging run on MOCK payments, where every order is a test.
+ */
+export const realOrdersOnly = (env: NodeJS.ProcessEnv = process.env): { paymentIsTest?: false } =>
+  (env.NODE_ENV === 'production' || (env.BOT_PAYMENT_MODE?.trim() || 'MOCK') === 'REAL' ? { paymentIsTest: false } : {});
 
 /** When the delivery counts from: the operator-confirmed time, else the customer's own "received", else (a completed order without either) its last update. */
 export function ratingWindow(input: { stage: string; deliveredAt: Date | null; receivedAt: Date | null; completedAt: Date }, now: Date): { canRate: boolean; until: Date | null } {
@@ -53,50 +60,6 @@ export async function rateOrder(input: RateInput, window: { canRate: boolean }, 
   return { result: 'SAVED', created: before === null };
 }
 
-/** Public numbers for a list of restaurants: { avg, count } only once enough people rated. One query. */
-export async function publicRatings(restaurantIds: readonly string[], tx: Tx = db): Promise<Map<string, { avg: number; count: number }>> {
-  const out = new Map<string, { avg: number; count: number }>();
-  if (!restaurantIds.length) return out;
-  const cfg = ratingConfig();
-  const rows = await tx.orderRating.groupBy({ by: ['restaurantId'], where: { restaurantId: { in: [...restaurantIds] } }, _sum: { stars: true }, _count: { _all: true } });
-  for (const r of rows) {
-    const p = publicRating(r._sum.stars ?? 0, r._count._all, cfg);
-    if (p) out.set(r.restaurantId, p);
-  }
-  return out;
-}
-
-export async function rankingEnabled(tx: Tx = db): Promise<boolean> {
-  return (await tx.platformSetting.findUnique({ where: { key: RANKING_KEY }, select: { value: true } }))?.value === 'true';
-}
-
-export async function setRankingEnabled(input: { adminId: string; enabled: boolean }): Promise<'CHANGED' | 'UNCHANGED'> {
-  if (!isSupportAdmin(input.adminId)) throw new Error('ADMIN_RUXSAT_YOQ');
-  return db.$transaction(async tx => {
-    const before = await rankingEnabled(tx);
-    if (before === input.enabled) return 'UNCHANGED' as const;
-    await tx.platformSetting.upsert({ where: { key: RANKING_KEY }, create: { key: RANKING_KEY, value: String(input.enabled), updatedBy: input.adminId }, update: { value: String(input.enabled), updatedBy: input.adminId } });
-    await tx.adminAuditEvent.create({ data: { actorId: input.adminId, action: 'RATING_RANKING_CHANGED', targetType: 'PlatformSetting', targetId: RANKING_KEY, details: { previous: before, enabled: input.enabled } } });
-    return 'CHANGED' as const;
-  });
-}
-
-/** Ranking scores for the given restaurants (recent ratings only: older than ~6 half-lives weigh under 2%). */
-export async function rankingScores(restaurantIds: readonly string[], now = new Date(), tx: Tx = db): Promise<Map<string, number>> {
-  const cfg = ratingConfig();
-  const since = new Date(now.getTime() - cfg.halfLifeDays * 6 * 86_400_000);
-  const rows = restaurantIds.length
-    ? await tx.orderRating.findMany({ where: { restaurantId: { in: [...restaurantIds] }, createdAt: { gte: since } }, select: { restaurantId: true, stars: true, createdAt: true }, take: 20000 })
-    : [];
-  const by = new Map<string, Array<{ stars: number; createdAt: Date }>>();
-  for (const r of rows) {
-    const list = by.get(r.restaurantId) ?? [];
-    list.push(r);
-    by.set(r.restaurantId, list);
-  }
-  return new Map(restaurantIds.map(id => [id, rankingScore(by.get(id) ?? [], now, cfg)]));
-}
-
 export interface RestaurantRatingReport {
   count: number; avg: number | null; last30: { count: number; avg: number | null };
   stars: Record<1 | 2 | 3 | 4 | 5, number>; reasons: Record<RatingReason, number>;
@@ -105,9 +68,12 @@ export interface RestaurantRatingReport {
 
 /** What the restaurant itself sees: its numbers, the reason tags, and the latest low ratings with their notes. No customer identity. */
 export async function restaurantReport(restaurantId: string, now = new Date(), tx: Tx = db): Promise<RestaurantRatingReport> {
-  const rows = await tx.orderRating.findMany({
-    where: { restaurantId }, orderBy: { createdAt: 'desc' }, take: 1000, select: { stars: true, reasons: true, note: true, createdAt: true },
-  });
+  const [byOrder, byPage] = await Promise.all([
+    tx.orderRating.findMany({ where: { restaurantId, order: realOrdersOnly() }, orderBy: { createdAt: 'desc' }, take: 1000, select: { stars: true, reasons: true, note: true, createdAt: true } }),
+    // Reviews written on the restaurant's page; the ones made from an order are already in byOrder.
+    tx.restaurantReview.findMany({ where: { restaurantId, fromOrderId: null, hiddenAt: null }, orderBy: { ratedAt: 'desc' }, take: 1000, select: { stars: true, reasons: true, note: true, ratedAt: true } }),
+  ]);
+  const rows = [...byOrder, ...byPage.map(({ ratedAt, ...r }) => ({ ...r, createdAt: ratedAt }))].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const mean = (xs: number[]): number | null => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
   const month = rows.filter(r => now.getTime() - r.createdAt.getTime() <= 30 * 86_400_000);
   const stars = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -123,18 +89,21 @@ export async function restaurantReport(restaurantId: string, now = new Date(), t
 }
 
 export interface PlatformRatingsOverview {
-  rankingOn: boolean;
+  /** Always false: ratings no longer decide the list order (owner 2026-12-22). Kept because installed admin apps read it. */
+  rankingOn: false;
   restaurants: Array<{ name: string; slug: string; count: number; avg: number | null; last30: { count: number; avg: number | null }; score: number }>;
   lowRecent: Array<{ restaurant: string; stars: number; reasons: string[]; note: string | null; at: string }>;
 }
 
-/** For the platform admins (Telegram /ratings): every restaurant that has ratings, with the ranking score, and the newest low ratings. */
+/** For the platform admins (Telegram /ratings): every restaurant that has ratings, with its trusted-average score (information only), and the newest low ratings. */
 export async function platformRatingsOverview(admin: { adminId: string }, now = new Date()): Promise<PlatformRatingsOverview> {
   if (!isSupportAdmin(admin.adminId)) throw new Error('ADMIN_RUXSAT_YOQ');
-  const rows = await db.orderRating.findMany({
-    orderBy: { createdAt: 'desc' }, take: 5000,
-    select: { stars: true, reasons: true, note: true, createdAt: true, restaurant: { select: { id: true, name: true, slug: true } } },
-  });
+  const restaurant = { select: { id: true, name: true, slug: true } } as const;
+  const [byOrder, byPage] = await Promise.all([
+    db.orderRating.findMany({ where: { order: realOrdersOnly() }, orderBy: { createdAt: 'desc' }, take: 5000, select: { stars: true, reasons: true, note: true, createdAt: true, restaurant } }),
+    db.restaurantReview.findMany({ where: { fromOrderId: null, hiddenAt: null }, orderBy: { ratedAt: 'desc' }, take: 5000, select: { stars: true, reasons: true, note: true, ratedAt: true, restaurant } }),
+  ]);
+  const rows = [...byOrder, ...byPage.map(({ ratedAt, ...r }) => ({ ...r, createdAt: ratedAt }))].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const cfg = ratingConfig();
   const by = new Map<string, { name: string; slug: string; rows: typeof rows }>();
   for (const r of rows) {
@@ -151,7 +120,7 @@ export async function platformRatingsOverview(admin: { adminId: string }, now = 
     };
   }).sort((a, b) => b.score - a.score);
   return {
-    rankingOn: await rankingEnabled(), restaurants,
+    rankingOn: false, restaurants,
     lowRecent: rows.filter(r => r.stars <= 3).slice(0, 8).map(r => ({ restaurant: r.restaurant.name, stars: r.stars, reasons: r.reasons, note: r.note, at: r.createdAt.toISOString() })),
   };
 }

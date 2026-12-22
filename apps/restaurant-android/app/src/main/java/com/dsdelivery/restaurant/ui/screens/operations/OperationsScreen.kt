@@ -57,7 +57,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.restaurant.BuildConfig
 import com.dsdelivery.restaurant.data.model.PayeeCard
+import androidx.compose.material.icons.automirrored.filled.Chat
+import com.dsdelivery.restaurant.data.model.PauseChoice
 import com.dsdelivery.restaurant.data.model.WorkingDay
+import com.dsdelivery.restaurant.ui.components.PauseSheet
+import com.dsdelivery.restaurant.ui.screens.manager.LocalManagerCode
+import com.dsdelivery.restaurant.ui.screens.manager.ManagerArea
+import com.dsdelivery.restaurant.ui.screens.manager.run
 import com.dsdelivery.restaurant.ui.components.ActionConfirmDialog
 import com.dsdelivery.restaurant.ui.components.PullRefresh
 import com.dsdelivery.restaurant.ui.components.ServerConfigDialog
@@ -74,10 +80,15 @@ fun OperationsScreen(
     reservationsViewModel: ReservationsViewModel,
     onLoggedOut: () -> Unit,
     modifier: Modifier = Modifier,
+    chatUnread: Int = 0,
+    onOpenContact: () -> Unit = {},
     onOpenRatings: () -> Unit = {},
+    onOpenMissed: () -> Unit = {},
+    onOpenPrinter: () -> Unit = {},
     onOpenFinance: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
+    val manager = LocalManagerCode.current
     val reservations by reservationsViewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -92,16 +103,17 @@ fun OperationsScreen(
         state = state,
         snackbarHostState = snackbarHostState,
         onTogglePause = viewModel::requestTogglePause,
-        onConfirmTogglePause = viewModel::confirmTogglePause,
+        onPause = viewModel::pause,
+        onResume = viewModel::resume,
         onDismissPauseDialog = viewModel::dismissPauseDialog,
         onPrepMinutesChange = viewModel::onPrepMinutesChange,
-        onEditWorkingDay = viewModel::onEditWorkingDay,
+        onEditWorkingDay = { manager.run(ManagerArea.HOURS) { viewModel.onEditWorkingDay(it) } },
         onDismissWorkingDayDialog = viewModel::dismissWorkingDayDialog,
         onSaveWorkingDay = viewModel::onSaveWorkingDay,
         onOpenServerConfig = { viewModel.showServerConfig(true) },
         onCloseServerConfig = { viewModel.showServerConfig(false) },
         onSaveServerUrl = viewModel::updateBaseUrl,
-        onOpenLogoutDialog = { viewModel.showLogoutDialog(true) },
+        onOpenLogoutDialog = { manager.run(ManagerArea.LOGOUT) { viewModel.showLogoutDialog(true) } },
         onDismissLogoutDialog = { viewModel.showLogoutDialog(false) },
         onConfirmLogout = { viewModel.logout(onLoggedOut) },
         onDismissNotice = viewModel::dismissNotice,
@@ -110,9 +122,13 @@ fun OperationsScreen(
         onSubmitCard = viewModel::submitCard,
         onToggleCard = viewModel::toggleCard,
         onReloadCards = { viewModel.loadOperations(); viewModel.loadCards() },
+        chatUnread = chatUnread,
+        onOpenContact = onOpenContact,
         onOpenRatings = onOpenRatings,
+        onOpenMissed = onOpenMissed,
+        onOpenPrinter = onOpenPrinter,
         onOpenFinance = onOpenFinance,
-        onSaveSchedule = viewModel::saveShownWorkingHours,
+        onSaveSchedule = { manager.run(ManagerArea.HOURS) { viewModel.saveShownWorkingHours() } },
         onToggleCustomerPickup = viewModel::setCustomerPickup,
         reservationSection = {
             ReservationSettingsSection(
@@ -120,6 +136,7 @@ fun OperationsScreen(
                 busy = reservations.settingsBusy,
                 error = reservations.settingsError,
                 onSave = reservationsViewModel::saveSettings,
+                guard = { then -> manager.run(ManagerArea.RESERVATIONS, then) },
                 onDismissError = reservationsViewModel::dismissSettingsError
             )
         },
@@ -171,7 +188,8 @@ fun OperationsContent(
     state: OperationsUiState,
     snackbarHostState: SnackbarHostState,
     onTogglePause: (Boolean) -> Unit,
-    onConfirmTogglePause: () -> Unit,
+    onPause: (PauseChoice) -> Unit,
+    onResume: () -> Unit,
     onDismissPauseDialog: () -> Unit,
     onPrepMinutesChange: (Int) -> Unit,
     onEditWorkingDay: (WorkingDay) -> Unit,
@@ -190,7 +208,11 @@ fun OperationsContent(
     onToggleCard: (PayeeCard) -> Unit,
     onReloadCards: () -> Unit,
     modifier: Modifier = Modifier,
+    chatUnread: Int = 0,
+    onOpenContact: () -> Unit = {},
     onOpenRatings: () -> Unit = {},
+    onOpenMissed: () -> Unit = {},
+    onOpenPrinter: () -> Unit = {},
     onOpenFinance: () -> Unit = {},
     onSaveSchedule: () -> Unit = {},
     onToggleCustomerPickup: (Boolean) -> Unit = {},
@@ -223,6 +245,20 @@ fun OperationsContent(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
+            // 0. Help first: whoever looks for DS opens the settings.
+            SettingsSection(title = "DS bilan aloqa") {
+                Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onOpenContact() }, verticalAlignment = Alignment.CenterVertically) {
+                    Icon(imageVector = Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = BrandPrimary, modifier = Modifier.size(22.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Aloqa va xabarlar", style = MaterialTheme.typography.bodyLarge)
+                        Text("Yozish yoki qo‘ng‘iroq qilish", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (chatUnread > 0) androidx.compose.material3.Badge { Text(chatUnread.toString()) }
+                    Icon(imageVector = Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+                }
+            }
+
             // 1. Are we taking orders right now?
             SettingsSection(
                 title = "Butun restoran",
@@ -236,7 +272,7 @@ fun OperationsContent(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Buyurtma qabul qilish", style = MaterialTheme.typography.bodyLarge)
                         if (state.isPaused) {
-                            Text("To‘xtatilgan", style = MaterialTheme.typography.bodyMedium, color = WarningText)
+                            Text(state.timedPause?.let { "${it.untilText} da o‘zi ochiladi" } ?: "To‘xtatilgan", style = MaterialTheme.typography.bodyMedium, color = WarningText)
                         }
                     }
                     Switch(
@@ -277,6 +313,17 @@ fun OperationsContent(
             // 1b. The kitchen bell
             BellSection()
 
+            // 1c. The receipt printer of this phone
+            SettingsSection(title = "Chek printeri (faqat shu telefon)") {
+                Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onOpenPrinter() }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Bluetooth printer", style = MaterialTheme.typography.bodyLarge)
+                        Text("Buyurtma cheki o‘zi chiqadi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+                }
+            }
+
             // 2. Payee cards: hidden (owner 2026-11-22: every restaurant is paid through the platform card now). PayeeCardsSection is kept
             //    so it can come back; set SHOW_PAYEE_CARDS = true.
             if (SHOW_PAYEE_CARDS) {
@@ -311,6 +358,30 @@ fun OperationsContent(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(24.dp)
                     )
+                }
+                val manager = LocalManagerCode.current
+                if (manager != null) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    Row(modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { manager.openSettings() }, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Rahbar kodi", style = MaterialTheme.typography.bodyLarge)
+                            Text("Narx, ish vaqti va chiqish", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+                    }
+                }
+            }
+
+            SettingsSection(title = "Hisobot") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onOpenMissed() },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("O‘tkazib yuborilgan buyurtmalar", style = MaterialTheme.typography.bodyLarge)
+                        Text("Nega va qancha savdo ketdi", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
                 }
             }
 
@@ -426,13 +497,15 @@ fun OperationsContent(
             )
         }
 
-        if (state.showPauseConfirmDialog) {
+        if (state.showPauseConfirmDialog && state.pendingPauseState) {
+            PauseSheet(onPause = onPause, onDismiss = onDismissPauseDialog)
+        } else if (state.showPauseConfirmDialog) {
             ActionConfirmDialog(
-                title = if (state.pendingPauseState) "Qabulni to‘xtatasizmi?" else "Qabulni yoqasizmi?",
-                message = if (state.pendingPauseState) "Yangi buyurtmalar kelmaydi." else "Mijozlar yana buyurtma bera oladi.",
-                confirmText = if (state.pendingPauseState) "To‘xtatish" else "Yoqish",
-                confirmButtonColor = if (state.pendingPauseState) WarningOrange else BrandPrimary,
-                onConfirm = onConfirmTogglePause,
+                title = "Qabulni yoqasizmi?",
+                message = "Mijozlar yana buyurtma bera oladi.",
+                confirmText = "Yoqish",
+                confirmButtonColor = BrandPrimary,
+                onConfirm = onResume,
                 onDismiss = onDismissPauseDialog
             )
         }
@@ -567,7 +640,8 @@ private fun OperationsScreenPreview() {
             ),
             snackbarHostState = remember { SnackbarHostState() },
             onTogglePause = {},
-            onConfirmTogglePause = {},
+            onPause = {},
+            onResume = {},
             onDismissPauseDialog = {},
             onPrepMinutesChange = {},
             onEditWorkingDay = {},

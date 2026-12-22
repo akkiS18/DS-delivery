@@ -59,6 +59,7 @@ services:
       GMAIL_CREDENTIALS_FILE: /app/data/gmail/credentials.json
       GMAIL_TOKEN_FILE: /app/data/gmail/gmail-token.json
       HUMO_TG_SESSION_FILE: /app/data/gmail/humo-session.txt   # Humocard reader login (only used when HUMO_TG_ENABLED=true in production.env); installed by deploy/bin/install-humo-session.sh
+      FCM_SERVICE_ACCOUNT_FILE: /app/data/gmail/fcm-service-account.json   # Firebase service account (only read when FCM_ENABLED=true in production.env)
     depends_on:
       db: { condition: service_healthy }
     networks:

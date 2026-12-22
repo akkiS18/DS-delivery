@@ -1,287 +1,272 @@
 package com.dsdelivery.admin.ui
 
-import com.dsdelivery.admin.ui.kit.EmptyState
-import com.dsdelivery.admin.ui.kit.DetailHeader
-import com.dsdelivery.admin.ui.kit.SecondaryButton
-import com.dsdelivery.admin.ui.kit.ListPlaceholder
-import com.dsdelivery.admin.ui.kit.SectionHeader
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.admin.AdminApp
+import com.dsdelivery.admin.core.RESTAURANT_CHAT
 import com.dsdelivery.admin.data.ApiResult
 import com.dsdelivery.admin.data.InboxResponse
-import com.dsdelivery.admin.data.ThreadDto
-import com.dsdelivery.admin.data.TicketActionResponse
 import com.dsdelivery.admin.data.TicketRowDto
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import com.dsdelivery.admin.ui.kit.DsIcons
+import com.dsdelivery.admin.ui.kit.EmptyState
+import com.dsdelivery.admin.ui.kit.ListPlaceholder
+import com.dsdelivery.admin.ui.kit.Notice
+import com.dsdelivery.admin.ui.kit.SecondaryButton
+import com.dsdelivery.admin.ui.kit.SwipeTabStrip
 import java.util.UUID
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
-private const val MAX_REPLY = 1000
+internal const val MAX_REPLY = 1000
 
 /** One id per tap. A tap that is retried (no answer was seen) reuses it, so the server applies it only once. */
-private fun newKey(): String = UUID.randomUUID().toString().replace("-", "")
+internal fun newKey(): String = UUID.randomUUID().toString().replace("-", "")
 
-private fun statusLabel(t: TicketRowDto): String = when (t.status) {
-    "OPEN" -> "🆕 Oçiq"
-    "IN_PROGRESS" -> if (t.mine) "Sizda" else "${t.assignedAdminName ?: "Jarayonda"}"
-    else -> "Hal qilindi"
+/**
+ * "Murojaatlar" (owner 2026-12-21): two lists swiped sideways like the chat folders of Telegram, Faol and Tarix, and a conversation that takes the whole
+ * screen. The rules of who may answer are the server's, the same as in the bot. [openId] and [query] live in MainScreen, which hides its bars for a chat
+ * and holds the search box. The lists keep their place while a conversation is open.
+ */
+@Composable
+fun SupportPane(openId: String?, onOpen: (String?) -> Unit, query: String, onMessage: (String) -> Unit) {
+    val app = AdminApp.instance
+    val kept = rememberSaveableStateHolder()
+    val history = remember { TicketHistory { cursor, q -> app.repository.ticketHistory(cursor, q) } }
+    val found = remember { TicketHistory { cursor, q -> app.repository.ticketHistory(cursor, q) } }
+    if (openId?.startsWith(NEW_RESTAURANT_CHAT) == true) NewRestaurantChat(openId, onBack = { onOpen(null) }, onSent = { onOpen(it) }, onMessage = onMessage)
+    else if (openId?.startsWith(RESTAURANT_CHAT) == true) RestaurantChatScreen(openId, onBack = { onOpen(null) }, onMessage = onMessage)
+    else if (openId != null) TicketScreen(id = openId, onBack = { onOpen(null) }, onMessage = onMessage)
+    else kept.SaveableStateProvider("inbox") { Inbox(history, found, query.trim(), onOpen) }
 }
 
-/** Support inbox. Same rules as the bot's /tickets and its buttons; the app only adds a conversation view. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SupportPane(onMessage: (String) -> Unit) {
-    var openId by rememberSaveable { mutableStateOf<String?>(null) }
-    val id = openId
-    BackHandler(enabled = id != null) { openId = null }
-    if (id == null) InboxList(onOpen = { openId = it }, onMessage = onMessage)
-    else TicketScreen(id = id, onBack = { openId = null }, onMessage = onMessage)
-}
-
-@Composable
-private fun InboxList(onOpen: (String) -> Unit, onMessage: (String) -> Unit) {
+private fun Inbox(history: TicketHistory, found: TicketHistory, query: String, onOpen: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
-    var inbox by remember { mutableStateOf<InboxResponse?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    var inbox by remember { mutableStateOf(app.cache.tickets) }
+    val gate = remember { LoadGate() }
     var offline by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        when (val r = app.repository.tickets()) {
-            is ApiResult.Ok -> { inbox = r.data; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            else -> offline = true
-        }
-        loading = false
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            load()
-            delay(10_000)
-        }
-    }
-
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (offline) item { Banner("Ulaniş yöq — röyxat eskirgan bölişi mumkin") }
-            val data = inbox
-            if (data == null) {
-                item { ListPlaceholder(offline) { scope.launch { load() } } }
-            } else {
-                if (data.active.isEmpty()) item { EmptyState(title = "Oçiq murojaat yöq", hint = "Mijoz yozsa, şu yerda körinadi.") }
-                items(data.active.size) { i -> TicketCard(data.active[i]) { onOpen(data.active[i].id) } }
-                if (data.resolved.isNotEmpty()) {
-                    item { Text("Hal qilingan (oxirgi 7 kun)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    items(data.resolved.size) { i -> TicketCard(data.resolved[i]) { onOpen(data.resolved[i].id) } }
-                }
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.tickets()) {
+                is ApiResult.Ok -> { inbox = r.data; app.cache.tickets = r.data; offline = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                else -> offline = true
             }
         }
     }
-}
+    suspend fun first(list: TicketHistory, q: String) { if (list.start(q) is ApiResult.Unauthorized) app.watcher.signOutLocally() }
 
-@Composable
-private fun TicketCard(t: TicketRowDto, onClick: () -> Unit) {
-    Card(Modifier.clickable(onClick = onClick)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("#${t.number} • ${t.restaurantName}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            Text(statusLabel(t), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-        }
-        Text("Buyurtma #${t.orderCode}" + (t.customerName?.let { " • $it" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(t.lastText, style = MaterialTheme.typography.bodyLarge, maxLines = 2)
-        if (t.waiting) {
-            Text("Mijoz yozdi ${stampOf(t.lastAt)} — javob kutmoqda", style = MaterialTheme.typography.bodyMedium, color = WarnColor, fontWeight = FontWeight.SemiBold)
-        } else {
-            Text("${if (t.lastFrom == "ADMIN") "Administrator" else "Mijoz"} • ${stampOf(t.lastAt)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
+    LifecyclePollEffect(intervalMs = 8_000) { load() }
 
-private data class Confirm(val title: String, val text: String, val button: String, val run: () -> Unit)
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TicketScreen(id: String, onBack: () -> Unit, onMessage: (String) -> Unit) {
-    val app = AdminApp.instance
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val me = app.session.account.value?.telegramUserId
-    var thread by remember { mutableStateOf<ThreadDto?>(null) }
-    var offline by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var draft by rememberSaveable { mutableStateOf("") }
-    var replyKey by remember { mutableStateOf(newKey()) }
-    var confirm by remember { mutableStateOf<Confirm?>(null) }
-    val listState = rememberLazyListState()
-
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        when (val r = app.repository.ticket(id)) {
-            is ApiResult.Ok -> { thread = r.data; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            is ApiResult.Failed -> if (r.code == 404) { onMessage("Murojaat topilmadi."); onBack() } else offline = true
-            else -> offline = true
-        }
-        loading = false
+    fun refresh(list: TicketHistory, q: String) {
+        if (refreshing) return
+        refreshing = true
+        scope.launch { try { load(force = true); first(list, q) } finally { refreshing = false } }
     }
 
-    LaunchedEffect(id) {
-        while (true) {
-            load()
-            delay(5_000)
+    if (query.isNotEmpty()) {
+        LaunchedEffect(query) { delay(350); first(found, query) }
+        val rows = rememberLazyListState()
+        LoadMore(rows, found)
+        PullRefresh(onRefresh = { refresh(found, query) }, refreshing = refreshing, modifier = Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = rows, contentPadding = PaddingValues(bottom = 16.dp)) {
+                val active = inbox?.active.orEmpty().filter { matchesTicket(it, query) }
+                if (active.isNotEmpty()) {
+                    item(key = "h-active", contentType = "header") { GroupTitle("Faol") }
+                    items(active, key = { it.id }, contentType = { "ticket" }) { TicketRow(it, query) { onOpen(it.id) } }
+                }
+                val old = found.rows.orEmpty()
+                if (old.isNotEmpty()) item(key = "h-old", contentType = "header") { GroupTitle("Tarix") }
+                items(old, key = { "old-${it.id}" }, contentType = { "ticket" }) { TicketRow(it, query) { onOpen(it.id) } }
+                if (active.isEmpty() && old.isEmpty() && found.rows != null && !found.loading) {
+                    item(key = "none") { EmptyState(title = "Heç narsa topilmadi", hint = "Ism, telefon, buyurtma kodi, restoran yoki yozişmadagi söz böyiça qidiring.") }
+                } else historyEnd(found, showEnd = false) { scope.launch { if (found.rows == null) first(found, query) else found.more() } }
+            }
         }
-    }
-    val count = thread?.messages?.size ?: 0
-    LaunchedEffect(count) { if (count > 0) listState.animateScrollToItem(count - 1) }
-
-    /** Runs one ticket action; whatever the answer, the thread is reloaded (a refusal usually means someone else changed it first). */
-    fun act(done: String?, call: suspend (key: String) -> ApiResult<TicketActionResponse>) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            val res = unwrap(call(newKey()), onMessage)
-            busy = false
-            if (res != null && done != null) onMessage(done)
-            load()
-        }
-    }
-
-    fun send() {
-        if (busy) return
-        val text = draft.trim()
-        if (text.isEmpty()) return
-        busy = true
-        scope.launch {
-            val res = unwrap(app.repository.replyTicket(id, replyKey, text), onMessage)
-            busy = false
-            if (res != null) { draft = ""; replyKey = newKey() } // on a failure the same key is kept: resending cannot double the message
-            load()
-        }
+        return
     }
 
+    val pager = rememberPagerState { 3 }
     Column(Modifier.fillMaxSize()) {
-        val t = thread
-        DetailHeader(if (t != null) "#${t.ticket.number} • ${statusLabel(t.ticket)}" else "Murojaat", onBack)
-        if (offline) Banner("Ulaniş yöq — suhbat eskirgan bölişi mumkin")
-        if (t == null) {
-            ListPlaceholder(offline) { scope.launch { load() } }
-        } else {
-            Card(Modifier.padding(horizontal = 16.dp)) {
-                Text("Buyurtma #${t.order.code} • ${t.order.restaurantName} • ${somText(t.order.totalSom)} (${t.order.status})", style = MaterialTheme.typography.bodyMedium)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        (t.customer.name ?: "Mijoz") + (t.customer.phone?.let { " • $it" } ?: "") + if (t.customer.viaApp) " • ilovadan" else " • Telegram",
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
-                    )
-                    val phone = t.customer.phone?.takeIf { dialable(it).isNotEmpty() }
-                    if (phone != null) TextButton(onClick = {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${dialable(phone)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }) { Text("Qönğiroq") }
-                }
-            }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(t.messages.size) { i ->
-                    val m = t.messages[i]
-                    val admin = m.from == "ADMIN"
-                    Box(Modifier.fillMaxWidth(), contentAlignment = if (admin) Alignment.CenterEnd else Alignment.CenterStart) {
-                        Column(
-                            Modifier.fillMaxWidth(0.85f)
-                                .background(if (admin) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
-                                .padding(10.dp),
-                        ) {
-                            Text(m.text, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                (if (admin) (m.byName ?: "Administrator") else "Mijoz") + " • " + stampOf(m.at) + if (m.failed) " • ⚠️ yetkazilmadi" else "",
-                                style = MaterialTheme.typography.bodyMedium, color = if (m.failed) UrgentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+        SwipeTabStrip(pager, listOf("Faol" to (inbox?.active?.size ?: 0), "Restoranlar" to (app.cache.restaurantChats.orEmpty().count { it.unread > 0 || it.callWaiting }), "Tarix" to 0), fill = true) { scope.launch { pager.animateScrollToPage(it) } }
+        PullRefresh(onRefresh = { refresh(history, "") }, refreshing = refreshing, modifier = Modifier.weight(1f).fillMaxWidth()) {
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondBoundsPageCount = 1, key = { it }, verticalAlignment = Alignment.Top) { page ->
+                if (page == 0) ActiveList(inbox, offline, onRetry = { scope.launch { load(force = true) } }, onOpen)
+                else if (page == 1) RestaurantChatList(onOpen)
+                else {
+                    LaunchedEffect(Unit) { first(history, "") }
+                    val rows = rememberLazyListState()
+                    LoadMore(rows, history)
+                    LazyColumn(Modifier.fillMaxSize(), state = rows, contentPadding = PaddingValues(bottom = 16.dp)) {
+                        val list = history.rows
+                        if (list == null) item(key = "wait", contentType = "placeholder") {
+                            Box(Modifier.padding(16.dp)) { ListPlaceholder(history.failed) { scope.launch { first(history, "") } } }
+                        } else if (list.isEmpty()) item(key = "none") { EmptyState(title = "Tarix böş", hint = "Hal qilingan murojaatlar şu yerda saqlanadi.") }
+                        else {
+                            items(list, key = { it.id }, contentType = { "ticket" }) { TicketRow(it) { onOpen(it.id) } }
+                            historyEnd(history, showEnd = true) { scope.launch { history.more() } }
                         }
-                    }
-                }
-            }
-            val status = t.ticket.status
-            val canWrite = status == "OPEN" || (status == "IN_PROGRESS" && t.ticket.mine)
-            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (canWrite) {
-                    if (status == "OPEN") Text("Javob yozsangiz, murojaat sizga ötadi.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = draft, onValueChange = { if (it.length <= MAX_REPLY) draft = it }, label = { Text("Mijozga javob") },
-                            maxLines = 4, modifier = Modifier.weight(1f),
-                        )
-                        Button(enabled = !busy && draft.isNotBlank(), onClick = { send() }) { Text("Yuboriş") }
-                    }
-                } else if (status == "IN_PROGRESS") {
-                    Text("Bu murojaat ${t.ticket.assignedAdminName ?: "boshqa administrator"} da. Javobni faqat egasi yozadi.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when {
-                        status == "OPEN" -> SecondaryButton("Men oldim", { act("Murojaat sizga olindi.") { app.repository.claimTicket(id, it) } }, Modifier, enabled = !busy)
-                        status == "IN_PROGRESS" && t.ticket.mine -> {
-                            OutlinedButton(enabled = !busy, onClick = {
-                                confirm = Confirm("Hal qilindimi?", "Mijozga «murojaatingiz hal qilindi» deb xabar boradi.", "Ha, hal qilindi") { act("Hal qilindi.") { app.repository.resolveTicket(id, it) } }
-                            }) { Text("Hal qilindi") }
-                            t.others.forEach { o ->
-                                OutlinedButton(enabled = !busy, onClick = {
-                                    confirm = Confirm("Ötkazilsinmi?", "Murojaat ${o.name} ga ötadi; unga xabar boradi.", "Ha, ötkaziş") { act("${o.name} ga ötkazildi.") { k -> app.repository.reassignTicket(id, k, o.telegramId) } }
-                                }) { Text("${o.name} ga") }
-                            }
-                        }
-                        status == "IN_PROGRESS" && me != null -> OutlinedButton(enabled = !busy, onClick = {
-                            confirm = Confirm("Menga ötkazilsinmi?", "Murojaat ${t.ticket.assignedAdminName ?: "boshqa administrator"} dan sizga ötadi.", "Ha, menga") { act("Murojaat sizga ötdi.") { k -> app.repository.reassignTicket(id, k, me) } }
-                        }) { Text("Menga ötkaziş") }
-                        status == "RESOLVED" -> SecondaryButton("Qayta oçiş", { act("Murojaat qayta oçildi.") { app.repository.reopenTicket(id, it) } }, Modifier, enabled = !busy)
                     }
                 }
             }
         }
     }
+}
 
-    confirm?.let { c ->
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text(c.title) }, text = { Text(c.text) },
-            confirmButton = { TextButton(onClick = { confirm = null; c.run() }) { Text(c.button) } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Yöq") } },
+@Composable
+private fun ActiveList(inbox: InboxResponse?, offline: Boolean, onRetry: () -> Unit, onOpen: (String) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        if (inbox == null) {
+            item(key = "wait", contentType = "placeholder") { Box(Modifier.padding(16.dp)) { ListPlaceholder(offline, onRetry) } }
+            return@LazyColumn
+        }
+        if (offline) item(key = "offline", contentType = "notice") { Box(Modifier.padding(16.dp)) { Notice("Ulaniş yöq — röyxat eskirgan bölişi mumkin", Tone.URGENT) } }
+        if (inbox.active.isEmpty()) item(key = "none") { EmptyState(title = "Faol murojaat yöq", hint = "Mijoz yozsa, şu yerda körinadi.") }
+        items(inbox.active, key = { it.id }, contentType = { "ticket" }) { TicketRow(it) { onOpen(it.id) } }
+    }
+}
+
+/** Asks for the next ten when the last rows come into view. */
+@Composable
+private fun LoadMore(state: LazyListState, list: TicketHistory) {
+    LaunchedEffect(state, list) {
+        snapshotFlow {
+            val lastSeen = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            // The row count is part of the value: after a page that did not fill the screen the next one is asked for as well.
+            if (lastSeen >= state.layoutInfo.totalItemsCount - 3 && !list.loading && !list.failed && !list.ended) list.rows?.size else null
+        }.distinctUntilChanged().collect { if (it != null) list.more() }
+    }
+}
+
+/** The last line of a paged list: it is loading, it could not load, or there is nothing older. */
+private fun LazyListScope.historyEnd(list: TicketHistory, showEnd: Boolean, onRetry: () -> Unit) {
+    item(key = "end", contentType = "end") {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when {
+                list.failed && !list.loading -> SecondaryButton("Yuklanmadi. Qayta uriniş", onRetry, Modifier)
+                !list.ended -> {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Yuklanmoqda", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                showEnd -> Text("Tarix şu yerda tugaydi", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupTitle(text: String) =
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+
+/** The first letter in a circle: customers have no pictures here. */
+@Composable
+internal fun Initial(name: String?, size: Dp, strong: Boolean = true) {
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.size(size).background(if (strong) colors.primaryContainer else colors.surfaceVariant, CircleShape), contentAlignment = Alignment.Center) {
+        Text(
+            name?.trim()?.firstOrNull()?.uppercase() ?: "?",
+            style = if (size >= 44.dp) MaterialTheme.typography.titleMedium else MaterialTheme.typography.labelLarge,
+            color = if (strong) colors.onPrimaryContainer else colors.onSurfaceVariant,
         )
+    }
+}
+
+/** [text] with every place that matches the search in the warm colour. */
+@Composable
+private fun marked(text: String, query: String): AnnotatedString {
+    if (query.isEmpty()) return AnnotatedString(text)
+    val color = WarnColor
+    return buildAnnotatedString {
+        append(text)
+        var at = text.indexOf(query, ignoreCase = true)
+        while (at >= 0) {
+            addStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold), at, at + query.length)
+            at = text.indexOf(query, at + query.length, ignoreCase = true)
+        }
+    }
+}
+
+@Composable
+private fun TicketRow(t: TicketRowDto, query: String = "", onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val done = t.status == "RESOLVED"
+    val name = t.customerName?.ifBlank { null } ?: "Ismsiz mijoz"
+    val ours = t.lastFrom == "ADMIN"
+    val count = t.unanswered ?: if (t.waiting) 1 else 0
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Initial(name, 50.dp, strong = !done)
+        Column(Modifier.weight(1f)) {
+            Column(Modifier.padding(end = 14.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(marked(name, query), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    if (ours && !done) Icon(
+                        if (t.seen == true) DsIcons.Read else DsIcons.Sent, contentDescription = if (t.seen == true) "Öqildi" else "Yuborildi",
+                        tint = OkColor, modifier = Modifier.size(17.dp),
+                    )
+                    Text(listTime(t.lastAt), style = MaterialTheme.typography.labelMedium.merge(AmountStyle), color = if (count > 0) colors.primary else colors.onSurfaceVariant, maxLines = 1)
+                }
+                Text(marked(aboutLine(t), query), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        marked((if (ours) "Siz: " else "") + t.lastText.replace('\n', ' '), query), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        style = if (count > 0) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium, color = if (count > 0) colors.onSurface else colors.onSurfaceVariant,
+                    )
+                    if (count > 0) Box(Modifier.defaultMinSize(minWidth = 22.dp, minHeight = 22.dp).background(colors.primary, CircleShape).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
+                        Text(if (count > 99) "99+" else count.toString(), style = MaterialTheme.typography.labelSmall.merge(AmountStyle), color = colors.onPrimary)
+                    }
+                }
+            }
+            HorizontalDivider(color = colors.outline.copy(alpha = 0.5f))
+        }
     }
 }

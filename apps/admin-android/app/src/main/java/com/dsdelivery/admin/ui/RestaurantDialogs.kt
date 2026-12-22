@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.dp
 import com.dsdelivery.admin.data.CredentialResponse
 import com.dsdelivery.admin.data.FinancePinResponse
 import com.dsdelivery.admin.data.RemovalPlanDto
+import com.dsdelivery.admin.ui.kit.FormField
+
+private val TG_ID_RE = Regex("^\\d{5,20}$")
 
 /** Add a restaurant: the same three fields the Telegram /newrestaurant asked for. The photo is added afterwards from the restaurant's card. */
 @Composable
@@ -32,7 +35,7 @@ fun NewRestaurantDialog(busy: Boolean, onDismiss: () -> Unit, onCreate: (name: S
     var name by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    val phoneOk = phone.isBlank() || Regex("^\\+?\\d{9,15}$").matches(phone.trim())
+    val phoneOk = typedPhone(phone) != null
     val ready = name.trim().length >= 2 && address.trim().length >= 3 && phoneOk
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -42,7 +45,7 @@ fun NewRestaurantDialog(busy: Boolean, onDismiss: () -> Unit, onCreate: (name: S
                 OutlinedTextField(value = name, onValueChange = { if (it.length <= 80) name = it }, label = { Text("Nomi") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = address, onValueChange = { if (it.length <= 200) address = it }, label = { Text("Olib ketiş manzili (taksi şu yerga keladi)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
-                    value = phone, onValueChange = { if (it.length <= 16) phone = it }, label = { Text("Telefon (ixtiyoriy)") }, singleLine = true, isError = !phoneOk,
+                    value = phone, onValueChange = { if (it.length <= 20) phone = it }, label = { Text("Telefon (ixtiyoriy)") }, singleLine = true, isError = !phoneOk,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
@@ -51,7 +54,35 @@ fun NewRestaurantDialog(busy: Boolean, onDismiss: () -> Unit, onCreate: (name: S
                 )
             }
         },
-        confirmButton = { TextButton(enabled = !busy && ready, onClick = { onCreate(name, address, phone) }) { Text("Qöşiş") } },
+        confirmButton = { TextButton(enabled = !busy && ready, onClick = { onCreate(name, address, typedPhone(phone).orEmpty()) }) { Text("Qöşiş") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Bekor qiliş") } },
+    )
+}
+
+/** The phone and pick-up address of a restaurant that is already on the platform. */
+@Composable
+fun RestaurantContactDialog(name: String, phone: String?, address: String?, busy: Boolean, onDismiss: () -> Unit, onSave: (address: String, phone: String) -> Unit) {
+    var number by remember { mutableStateOf(phone?.let { phoneText(it) }.orEmpty()) }
+    var addressText by remember { mutableStateOf(address.orEmpty()) }
+    val cleanPhone = typedPhone(number)
+    val addressOk = addressText.trim().length >= 3
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FormField(
+                    number, { if (it.length <= 20) number = it }, "Telefon", keyboardType = KeyboardType.Phone, enabled = !busy,
+                    hint = "Bu raqamni mijoz, taksi va kuryer ham köradi. Boş qoldirilsa, raqam olib taşlanadi.",
+                    error = if (cleanPhone == null) "Raqam notöğri, masalan +998 90 123 45 67." else null,
+                )
+                FormField(
+                    addressText, { if (it.length <= 200) addressText = it }, "Olib ketiş manzili", singleLine = false, enabled = !busy,
+                    hint = "Taksi va kuryer şu yerga keladi.", error = if (addressOk) null else "Manzilni yozing (kamida 3 belgi).",
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = !busy && addressOk && cleanPhone != null, onClick = { onSave(addressText, cleanPhone.orEmpty()) }) { Text("Saqlaş") } },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Bekor qiliş") } },
     )
 }
@@ -145,7 +176,7 @@ fun ResetPasswordDialog(name: String, busy: Boolean, onDismiss: () -> Unit, onCo
 @Composable
 fun LinkStaffDialog(name: String, busy: Boolean, onDismiss: () -> Unit, onLink: (telegramId: String) -> Unit) {
     var id by remember { mutableStateOf("") }
-    val ok = Regex("^\\d{5,20}$").matches(id.trim())
+    val ok = TG_ID_RE.matches(id.trim())
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("$name: Telegram xodimi") },

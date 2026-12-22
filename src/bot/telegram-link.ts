@@ -1,4 +1,5 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
+import { dangerButton, okButton } from './buttons.js';
 import { bindFromBot, botDecision, LINK_START_PREFIX } from '../modules/miniapp/telegram-link.js';
 
 const INVALID = 'Bog‘lash havolasi yaroqsiz yoki muddati tugagan. Ilovada “Telegramga bog‘lash” tugmasini qaytadan bosing.';
@@ -19,7 +20,7 @@ export async function handleLinkStart<C extends Context>(ctx: C, payload: string
     `🔗 DS Delivery ilovasidagi profilni shu Telegram akkauntga bog‘lashni xohlaysizmi?\n\n` +
     (r.existingAccount ? 'Bu akkauntda oldingi buyurtmalar bor: ilovadagi ma’lumotlar shu akkauntga qo‘shiladi.\n\n' : '') +
     'Faqat ilovani o‘zingiz ochgan bo‘lsangiz tasdiqlang. Keyin ilovaga qaytib, bog‘lashni yana bir marta tasdiqlaysiz.',
-    Markup.inlineKeyboard([[Markup.button.callback('✅ Ha, bog‘lash', `lnk:y:${r.attemptId}`), Markup.button.callback('❌ Bekor qilish', `lnk:n:${r.attemptId}`)]]));
+    Markup.inlineKeyboard([[okButton('✅ Ha, bog‘lash', `lnk:y:${r.attemptId}`), dangerButton('❌ Bekor qilish', `lnk:n:${r.attemptId}`)]]));
 }
 
 export function registerTelegramLinkHandlers<C extends Context>(bot: Telegraf<C>): void {

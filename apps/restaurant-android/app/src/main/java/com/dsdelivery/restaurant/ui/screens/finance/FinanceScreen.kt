@@ -139,7 +139,7 @@ private fun FinanceMain(state: FinanceUiState, viewModel: FinanceViewModel, modi
 }
 
 @Composable
-private fun NoPinNotice(onRetry: () -> Unit) {
+internal fun NoPinNotice(onRetry: () -> Unit, title: String = "Moliya kodi berilmagan") {
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -147,7 +147,7 @@ private fun NoPinNotice(onRetry: () -> Unit) {
     ) {
         IconBadge(Icons.Default.Lock, size = 72.dp)
         Spacer(Modifier.height(20.dp))
-        Text("Moliya kodi berilmagan", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = BrandDark, textAlign = TextAlign.Center)
+        Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = BrandDark, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text("4 xonali kodni administratordan oling.", style = MaterialTheme.typography.bodyMedium, color = TextSecondary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(20.dp))
@@ -184,7 +184,7 @@ fun HistoryCodeGate(viewModel: FinanceViewModel, onOpened: () -> Unit) {
 
 // ---- the 4-digit code
 @Composable
-private fun PinPad(
+internal fun PinPad(
     state: FinanceUiState,
     onDigit: (Char) -> Unit,
     onBackspace: () -> Unit,

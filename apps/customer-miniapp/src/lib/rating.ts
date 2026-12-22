@@ -1,4 +1,4 @@
-import { T } from '../i18n';
+import { T, t } from '../i18n';
 import type { Restaurant } from './types';
 
 /** Quick reasons offered for 1-3 stars (the codes are the server's RATING_REASONS). Labels are shown through t(label). */
@@ -13,10 +13,15 @@ export const RATING_REASONS = [
 export type ReasonCode = (typeof RATING_REASONS)[number]['code'];
 export const NOTE_MAX = 200;
 
-/** 1-3 stars ask "what went wrong?"; 4-5 are saved with one tap. */
+/** 1-3 stars also ask "what went wrong?". */
 export const needsReasons = (stars: number): boolean => stars <= 3;
 
-/** "4.7 (128)" or null while the restaurant has fewer than the minimum number of ratings (the server then sends no rating). */
+/** "18 ta baho • 7 ta sharh" (an older backend sends no number of texts: then only the ratings). */
+export function ratingParts(r: NonNullable<Restaurant['rating']>): string {
+  return [t('{n} ta baho', { n: r.count }), ...(r.reviews ? [t('{n} ta sharh', { n: r.reviews })] : [])].join(' • ');
+}
+
+/** "4.7 (128)" or null while nobody rated the restaurant. */
 export function ratingText(r: Restaurant['rating'] | undefined): string | null {
   return r ? `${r.avg.toFixed(1)} (${r.count})` : null;
 }

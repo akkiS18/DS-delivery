@@ -1,6 +1,7 @@
 import type { Context, Telegraf } from 'telegraf';
 import { notificationKey, sendOnce, type Sender } from '../lib/notify-once.js';
 import { TELEGRAM_COPY_KINDS, computeAttention, type AttentionItem } from '../modules/admin-attention/service.js';
+import { withAdminTopic } from './admin-topics.js';
 import { supportAdminIds } from '../modules/support/service.js';
 
 const escapeHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -28,7 +29,7 @@ export async function deliverAttention(bot: Sender, now = new Date(), only?: (it
       if (sent >= MAX_SENDS_PER_CYCLE) return sent;
       const key = notificationKey('attn', item.key, item.since ? Date.parse(item.since) : 0, admin);
       const silent = snap.quietActive && item.severity !== 'CRITICAL';
-      const outcome = await sendOnce(bot, { key, kind: 'ADMIN_ATTENTION', chatId: admin, text: renderAttention(item),
+      const outcome = await sendOnce(withAdminTopic(bot, 'ATTENTION'), { key, kind: 'ADMIN_ATTENTION', chatId: admin, text: renderAttention(item),
         extra: { parse_mode: 'HTML', ...(silent ? { disable_notification: true } : {}) } }, now);
       if (outcome === 'SENT') sent++;
     }

@@ -12,7 +12,12 @@ data class Product(
     val categoryId: String?,
     val isAvailable: Boolean = true,
     val archivedAt: String? = null,
-    val version: Int = 1
+    val version: Int = 1,
+    val isPackaging: Boolean = false,
+    /** The weekly sale hours; null = whenever the restaurant is open. */
+    val saleHours: SaleHours? = null,
+    /** On sale now or not, as the server computed it; null = an older server without sale hours. */
+    val sale: SaleState? = null
 ) {
     val formattedPrice: String
         get() {

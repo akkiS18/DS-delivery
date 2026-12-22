@@ -9,7 +9,6 @@ import { setRealPaymentsOpen } from '../platform/settings.js';
 import { FEE_MODES } from '../pricing/fee.js';
 import { setFeeMode } from '../pricing/config.js';
 import { listRestaurantsForAdmin, setRestaurantActive } from '../restaurant/admin.js';
-import { setRankingEnabled } from '../ratings/service.js';
 import { setTaxiMode } from '../taxi/mode.js';
 import { notifyAdmins, ratingsSnapshot, settingsSnapshot } from './service.js';
 
@@ -102,10 +101,10 @@ export async function adminPlatformRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.put('/settings/ranking', async request => {
-    const s = await requireAdminSession(request);
-    const body = rankingSchema.parse(request.body);
-    const result = await setRankingEnabled({ adminId: s.telegramUserId, enabled: body.enabled });
-    return { ok: true, result, settings: await settingsSnapshot() };
+    // Retired 2026-12-22: ratings no longer order the list. Installed admin apps still have the switch; it stays off.
+    await requireAdminSession(request);
+    rankingSchema.parse(request.body);
+    return { ok: true, result: 'UNCHANGED' as const, settings: await settingsSnapshot() };
   });
 
   app.get('/ratings', async request => {

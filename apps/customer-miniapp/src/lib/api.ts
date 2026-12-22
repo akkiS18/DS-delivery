@@ -2,7 +2,7 @@ import { ApiError } from './apiError';
 import { apiOrigin, isAndroidApp } from './platform';
 import { dropGuestToken, getGuestToken } from './session';
 import { getInitData } from './telegram';
-import type { Address, AppConfig, Banner, LinkStatus, MenuResponse, OrderSummary, OrderView, Profile, QuoteResponse, ReservationView, Restaurant, SearchResponse, TaxiOption, TicketSummary, TicketThread } from './types';
+import type { FeedbackChat, FeedbackOptions, FeedbackThread, Address, AppConfig, Banner, LinkStatus, MenuResponse, OrderSummary, OrderView, ShortageChange, ShortageQuote, Profile, QuoteResponse, ReservationView, Restaurant, ReviewsResponse, SearchResponse, TaxiOption, TicketSummary, TicketThread } from './types';
 import type { Landmark } from './landmarks';
 
 export { ApiError };
@@ -97,6 +97,7 @@ export const api = {
   me: (signal?: AbortSignal) => request<Profile>('/me', { signal }),
   deleteAccount: () => request<{ deleted: true; result: 'DELETED' | 'ALREADY_DELETED' } | undefined>('/me', { method: 'DELETE' }),
   setPhone: (phone: string) => request<{ phone: string }>('/me/phone', { method: 'PUT', body: { phone } }),
+  setPushToken: (token: string) => request<void>('/me/push-token', { method: 'PUT', body: { token } }),
   addAddress: (a: { label?: string; addressText: string; lat?: number; lng?: number; makeDefault?: boolean }) => request<Address>('/me/addresses', { method: 'POST', body: a }),
   updateAddress: (id: string, a: { label?: string; addressText: string; lat?: number; lng?: number }) => request<Address>(`/me/addresses/${id}`, { method: 'PUT', body: a }),
   deleteAddress: (id: string) => request<void>(`/me/addresses/${id}`, { method: 'DELETE' }),
@@ -126,6 +127,11 @@ export const api = {
   orders: (signal?: AbortSignal) => request<{ orders: OrderSummary[] }>('/orders', { signal }),
   order: (id: string, signal?: AbortSignal) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}`, { signal }),
   cancelOrder: (id: string, reasonCode?: string) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: reasonCode ? { reasonCode } : {} }),
+  /** A dish ran out: what a change costs, make it (or start paying the difference), leave that payment, or cancel the order. */
+  shortageQuote: (id: string, change: ShortageChange, signal?: AbortSignal) => request<ShortageQuote>(`/orders/${encodeURIComponent(id)}/shortage/quote`, { method: 'POST', body: change, signal }),
+  shortageKeep: (id: string, change: ShortageChange, expectedTotalSom: number) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/shortage/keep`, { method: 'POST', body: { ...change, expectedTotalSom } }),
+  shortageBack: (id: string) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/shortage/back`, { method: 'POST', body: {} }),
+  shortageCancel: (id: string) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/shortage/cancel`, { method: 'POST', body: {} }),
   /** "Rekvizit band": the queued card order becomes a cash order (the restaurant then accepts it). */
   payCash: (id: string) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/pay-cash`, { method: 'POST', body: {} }),
   confirmReceived: (id: string) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/received`, { method: 'POST', body: {} }),
@@ -137,16 +143,25 @@ export const api = {
   cancelTelegramLink: (id: string) => request<LinkStatus>(`/me/telegram-link/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
   /** The bank-receipt photo the restaurant attached to a sent refund (base64 JSON; the order's own customer only). */
   refundReceipt: (id: string, signal?: AbortSignal) => request<{ mime: string; dataBase64: string; sentAt: string | null }>(`/orders/${encodeURIComponent(id)}/refund/receipt`, { signal }),
+  /** The food, to the restaurant: the caller's conversations and what they may write about; an older server has none of it (404). */
+  feedback: (signal?: AbortSignal) => request<{ chats: FeedbackChat[]; options: FeedbackOptions }>('/feedback', { signal }),
+  feedbackThread: (id: string, signal?: AbortSignal) => request<FeedbackThread>(`/feedback/${encodeURIComponent(id)}`, { signal }),
+  openFeedback: (about: { orderId: string } | { restaurantId: string }, text: string, clientKey: string) => request<{ chatId: string }>('/feedback', { method: 'POST', body: { ...about, text, clientKey } }),
+  sendFeedback: (id: string, text: string, clientKey: string) => request<{ chatId: string }>(`/feedback/${encodeURIComponent(id)}/messages`, { method: 'POST', body: { text, clientKey } }),
+  askRefund: (id: string) => request<{ ticketId: string }>(`/feedback/${encodeURIComponent(id)}/refund`, { method: 'POST', body: {} }),
   /** Support chat: the caller's tickets, one conversation (opening it marks it read), a new ticket for an order, a message, and the unread count. */
   tickets: (signal?: AbortSignal) => request<{ tickets: TicketSummary[] }>('/support', { signal }),
-  ticketsUnread: (signal?: AbortSignal) => request<{ unread: number }>('/support/unread', { signal }),
+  ticketsUnread: (signal?: AbortSignal) => request<{ unread: number; feedbackUnread?: number }>('/support/unread', { signal }),
   ticket: (id: string, signal?: AbortSignal) => request<TicketThread>(`/support/${encodeURIComponent(id)}`, { signal }),
   openTicket: (orderId: string, message: string) => request<{ ticketId: string; number: number; created: boolean }>(`/orders/${encodeURIComponent(orderId)}/support`, { method: 'POST', body: { message } }),
   /** A general question that is about no order (the server keeps one unresolved of these per customer and returns it when it already exists). */
   openGeneralTicket: (message: string) => request<{ ticketId: string; number: number; created: boolean }>('/support', { method: 'POST', body: { message } }),
   sendTicketMessage: (id: string, text: string, clientKey: string) => request<{ sent: boolean }>(`/support/${encodeURIComponent(id)}/messages`, { method: 'POST', body: { text, clientKey } }),
-  /** Rate the food of a delivered order (1-5; reasons and a short note only matter for 1-3). */
-  rateOrder: (id: string, body: { stars: number; reasons?: string[]; note?: string }) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/rating`, { method: 'PUT', body }),
+  reviews: (restaurantId: string, cursor?: string, signal?: AbortSignal) => request<ReviewsResponse>(`/restaurants/${encodeURIComponent(restaurantId)}/reviews${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, { signal }),
+  /** The caller's one review of a restaurant (a second call changes it); no order needed. */
+  reviewRestaurant: (restaurantId: string, body: { stars: number; reasons?: string[]; note?: string }) => request<ReviewsResponse>(`/restaurants/${encodeURIComponent(restaurantId)}/review`, { method: 'PUT', body }),
+  /** Rate the food of a delivered order. publicText: this app's form says that other customers read the text. */
+  rateOrder: (id: string, body: { stars: number; reasons?: string[]; note?: string; publicText?: boolean }) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/rating`, { method: 'PUT', body }),
   /** Table reservations: a deposit paid to the restaurant's card books the table. */
   createReservation: (body: ReservationBody) => request<{ reservation: ReservationView; replayed: boolean }>('/reservations', { method: 'POST', body }),
   reservations: (signal?: AbortSignal) => request<{ reservations: ReservationView[] }>('/reservations', { signal }),

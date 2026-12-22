@@ -48,6 +48,15 @@ public record TaxiDto(
     [property: JsonPropertyName("deliveredAt")] string? DeliveredAt = null
 );
 
+public record CourierDto(
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("name")] string? Name = null,
+    [property: JsonPropertyName("phone")] string? Phone = null,
+    [property: JsonPropertyName("assignedAt")] string? AssignedAt = null,
+    [property: JsonPropertyName("pickedUpAt")] string? PickedUpAt = null,
+    [property: JsonPropertyName("deliveredAt")] string? DeliveredAt = null
+);
+
 public record LocationDto(
     [property: JsonPropertyName("lat")] double? Lat = null,
     [property: JsonPropertyName("lng")] double? Lng = null
@@ -57,7 +66,8 @@ public record DeliveryDto(
     [property: JsonPropertyName("preference")] string? Preference = null,
     [property: JsonPropertyName("mode")] string? Mode = null,
     [property: JsonPropertyName("selfDeliveredAt")] string? SelfDeliveredAt = null,
-    [property: JsonPropertyName("location")] LocationDto? Location = null
+    [property: JsonPropertyName("location")] LocationDto? Location = null,
+    [property: JsonPropertyName("pickedUpAt")] string? PickedUpAt = null
 );
 
 /// <summary>The bank-side signal the server matched to this order (Gmail / Humocard message). It is a hint, never proof of a bank credit.</summary>
@@ -138,7 +148,8 @@ public record OrderDto(
     [property: JsonPropertyName("serverNow")] string? ServerNow = null,
     [property: JsonPropertyName("prep")] PrepDto? Prep = null,
     [property: JsonPropertyName("paymentVerifiedAt")] string? PaymentVerifiedAt = null,
-    [property: JsonPropertyName("readyAt")] string? ReadyAt = null
+    [property: JsonPropertyName("readyAt")] string? ReadyAt = null,
+    [property: JsonPropertyName("courier")] CourierDto? Courier = null
 );
 
 public record AcceptOrderRequest(
@@ -177,7 +188,8 @@ public record VerifyPaymentRequest(
 
 public record CancelOrderRequest(
     [property: JsonPropertyName("reason")] string Reason,
-    [property: JsonPropertyName("expectedStatus")] string ExpectedStatus
+    [property: JsonPropertyName("expectedStatus")] string ExpectedStatus,
+    [property: JsonPropertyName("note")] string? Note = null
 );
 
 public record ApproveRefundRequest(

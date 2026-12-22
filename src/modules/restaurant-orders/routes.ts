@@ -3,6 +3,7 @@ import { RECEIPT_MAX_BYTES, RECEIPT_TYPES } from '../refunds/receipts.js';
 import type { PaymentEngineV3 } from '../payment/engine.js';
 import { requireRestaurantSession } from '../restaurant-auth/routes.js';
 import { requireFinanceUnlocked } from '../restaurant-finance/pin.js';
+import { askSchema, askShortage, seeShortage, ShortageError, unseenAnswers, withdrawShortage } from '../order-shortage/service.js';
 import {
   acceptBodySchema, cancelBodySchema, getOrderView, listOrders, listQuerySchema, orderIdSchema, performOrderAction, prepTimeBodySchema, preparingBodySchema,
   pickedUpBodySchema, readyBodySchema, refundDecisionBodySchema, selfDeliveredBodySchema, refundReceiptQuerySchema, rejectBodySchema, verifyBodySchema,
@@ -60,6 +61,19 @@ export async function restaurantOrdersRoutes(app: FastifyInstance, engine: Payme
     const x = refundDecisionBodySchema.parse({ ...(b as object), decision: 'REJECT' });
     return { rejectReason: x.rejectReason, expectedStatus: x.expectedStatus };
   });
+  app.get('/shortage-answers', async request => ({ answers: await unseenAnswers((await requireRestaurantSession(request)).restaurant.id) }));
+  // "Bitta taom tugagan": ask the customer / take the question back / "Tushundim" on the answer. The order as it is now comes back.
+  const shortage = (path: string, run: (s: Awaited<ReturnType<typeof requireRestaurantSession>>, id: string, body: unknown) => Promise<unknown>) =>
+    app.post<{ Params: { id: string } }>(`/orders/:id/shortage${path}`, async (request, reply) => {
+      const s = await requireRestaurantSession(request);
+      const id = orderIdSchema.parse(request.params.id);
+      try { await run(s, id, request.body ?? {}); }
+      catch (err) { if (err instanceof ShortageError) return reply.code(err.statusCode).send({ error: err.message }); throw err; }
+      return (await getOrderView(s.restaurant.id, id)) ?? reply.code(404).send({ error: 'NOT_FOUND' });
+    });
+  shortage('', (s, orderId, b) => askShortage({ restaurantId: s.restaurant.id, sessionId: s.sessionId, orderId, ...askSchema.parse(b) }));
+  shortage('/withdraw', (s, orderId) => withdrawShortage({ restaurantId: s.restaurant.id, orderId }));
+  shortage('/seen', (s, orderId) => seeShortage({ restaurantId: s.restaurant.id, orderId }));
   // "Qaytarildi" from older restaurant apps. Owner decision 2026-11-22: the administrator sends every refund, so this is always refused
   // (409 REFUND_BY_PLATFORM, or 404 for another restaurant's order) and the photo is never stored. Authentication runs BEFORE the body is read,
   // so an anonymous caller cannot make the server buffer 5 MB.

@@ -7,82 +7,89 @@
              xmlns:controls="clr-namespace:DsRestaurant.App.Controls"
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance vm:OrdersViewModel}"
-             Background="#0F172A">
+             Background="#0F172A"
+             Focusable="True"
+             KeyDown="OrdersView_KeyDown">
 
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- TOP BAR: TABS & SILENCE BANNER. The open tab is solid green. -->
-        <Border Grid.Row="0" Background="#1E293B" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="20,12">
+        <!-- TOP BAR: TABS & SILENCE BANNER -->
+        <Border Grid.Row="0" Background="#1E293B" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="14,10">
             <Grid>
-                <!-- Tabs -->
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Tabs (wrap cleanly on narrow laptop screens) -->
+                <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Yangi -->
-                    <Button Style="{StaticResource TabButtonStyle}" Click="Tab_Click" Tag="new" Margin="0,0,8,0"
+                    <Button Style="{StaticResource TabButtonStyle}" Click="Tab_Click" Tag="new" Margin="0,2,6,2"
                             controls:Ui.IsActive="{Binding SelectedTab, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=new}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Yangi" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <Border Background="#EF4444" CornerRadius="10" MinWidth="22" Height="22" Padding="6,0" Margin="8,0,0,0"
+                            <TextBlock Text="Yangi" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Border Background="#EF4444" CornerRadius="10" MinWidth="20" Height="20" Padding="5,0" Margin="6,0,0,0"
                                     Visibility="{Binding NewCount, Converter={x:Static vm:CountToVisibilityConverter.Instance}}">
-                                <TextBlock Text="{Binding NewCount}" Foreground="#FFFFFF" FontSize="12" FontWeight="Bold"
+                                <TextBlock Text="{Binding NewCount}" Foreground="#FFFFFF" FontSize="11" FontWeight="Bold"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                         </StackPanel>
                     </Button>
 
                     <!-- Tayyorlanmoqda -->
-                    <Button Style="{StaticResource TabButtonStyle}" Click="Tab_Click" Tag="cooking" Margin="0,0,8,0"
+                    <Button Style="{StaticResource TabButtonStyle}" Click="Tab_Click" Tag="cooking" Margin="0,2,6,2"
                             controls:Ui.IsActive="{Binding SelectedTab, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=cooking}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Tayyorlanmoqda" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <Border Background="#F59E0B" CornerRadius="10" MinWidth="22" Height="22" Padding="6,0" Margin="8,0,0,0"
+                            <TextBlock Text="Tayyorlanmoqda" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Border Background="#F59E0B" CornerRadius="10" MinWidth="20" Height="20" Padding="5,0" Margin="6,0,0,0"
                                     Visibility="{Binding CookingCount, Converter={x:Static vm:CountToVisibilityConverter.Instance}}">
-                                <TextBlock Text="{Binding CookingCount}" Foreground="#000000" FontSize="12" FontWeight="Bold"
+                                <TextBlock Text="{Binding CookingCount}" Foreground="#000000" FontSize="11" FontWeight="Bold"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                         </StackPanel>
                     </Button>
 
                     <!-- Tayyor -->
-                    <Button Style="{StaticResource TabButtonStyle}" Click="Tab_Click" Tag="ready" Margin="0,0,8,0"
+                    <Button Style="{StaticResource TabButtonStyle}" Click="Tab_Click" Tag="ready" Margin="0,2,6,2"
                             controls:Ui.IsActive="{Binding SelectedTab, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=ready}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Tayyor" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <Border Background="#22C55E" CornerRadius="10" MinWidth="22" Height="22" Padding="6,0" Margin="8,0,0,0"
+                            <TextBlock Text="Tayyor" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Border Background="#22C55E" CornerRadius="10" MinWidth="20" Height="20" Padding="5,0" Margin="6,0,0,0"
                                     Visibility="{Binding ReadyCount, Converter={x:Static vm:CountToVisibilityConverter.Instance}}">
-                                <TextBlock Text="{Binding ReadyCount}" Foreground="#052E16" FontSize="12" FontWeight="Bold"
+                                <TextBlock Text="{Binding ReadyCount}" Foreground="#052E16" FontSize="11" FontWeight="Bold"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                         </StackPanel>
                     </Button>
 
                     <!-- Kutilmoqda -->
-                    <Button Style="{StaticResource TabButtonStyle}" Click="Tab_Click" Tag="waiting" Margin="0,0,8,0"
+                    <Button Style="{StaticResource TabButtonStyle}" Click="Tab_Click" Tag="waiting" Margin="0,2,6,2"
                             controls:Ui.IsActive="{Binding SelectedTab, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=waiting}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Kutilmoqda" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <Border Background="#64748B" CornerRadius="10" MinWidth="22" Height="22" Padding="6,0" Margin="8,0,0,0"
+                            <TextBlock Text="Kutilmoqda" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Border Background="#64748B" CornerRadius="10" MinWidth="20" Height="20" Padding="5,0" Margin="6,0,0,0"
                                     Visibility="{Binding WaitingCount, Converter={x:Static vm:CountToVisibilityConverter.Instance}}">
-                                <TextBlock Text="{Binding WaitingCount}" Foreground="#FFFFFF" FontSize="12" FontWeight="Bold"
+                                <TextBlock Text="{Binding WaitingCount}" Foreground="#FFFFFF" FontSize="11" FontWeight="Bold"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                         </StackPanel>
                     </Button>
 
                     <!-- Tarix -->
-                    <Button Style="{StaticResource TabButtonStyle}" Click="Tab_Click" Tag="history"
+                    <Button Style="{StaticResource TabButtonStyle}" Click="Tab_Click" Tag="history" Margin="0,2,6,2"
                             controls:Ui.IsActive="{Binding SelectedTab, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=history}">
-                        <TextBlock Text="Tarix" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <TextBlock Text="Tarix" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </Button>
-                </StackPanel>
+                </WrapPanel>
 
                 <!-- Right Action Bar: Silence bell & Refresh -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <!-- Silence Button (Prominent when Ringing) -->
-                    <Button Command="{Binding SilenceCommand}" Height="38" Padding="14,0" Margin="0,0,12,0"
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <Button Command="{Binding SilenceCommand}" Height="36" Padding="12,0" Margin="0,0,8,0"
                             Background="#DC2626" BorderThickness="0" Cursor="Hand" Foreground="#FFFFFF"
                             Visibility="{Binding IsRinging, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
                         <Button.Resources>
@@ -91,8 +98,8 @@
                             </Style>
                         </Button.Resources>
                         <StackPanel Orientation="Horizontal">
-                            <controls:Icon Data="{StaticResource Ic.BellOff}" Width="18" Height="18" Margin="0,0,8,0" />
-                            <TextBlock Text="Ovozni o‘chirish (30 s)" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+                            <controls:Icon Data="{StaticResource Ic.BellOff}" Width="16" Height="16" Margin="0,0,6,0" />
+                            <TextBlock Text="Ovozni o‘chirish (30 s)" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
 
@@ -103,302 +110,605 @@
             </Grid>
         </Border>
 
-        <!-- MAIN MASTER-DETAIL WORKSPACE -->
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="440" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <!-- LEFT COLUMN: ORDERS LIST -->
-            <Border Grid.Column="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="0,0,1,0">
-                <Grid>
-                    <!-- Empty list state -->
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
-                                Visibility="{Binding Orders.Count, Converter={x:Static vm:ZeroToVisibilityConverter.Instance}}">
-                        <controls:Icon Data="{StaticResource Ic.Inbox}" Width="44" Height="44" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,12" />
-                        <TextBlock Text="Hozircha buyurtma yo‘q" Foreground="#94A3B8" FontSize="15" FontWeight="SemiBold" />
-                    </StackPanel>
-
-                    <!-- Orders Cards List -->
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel Margin="14,14,14,20">
-                            <ItemsControl ItemsSource="{Binding Orders}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:OrderDetailViewModel}">
-                                        <Border x:Name="card" CornerRadius="12" Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
-                                                Margin="0,0,0,12" Cursor="Hand" MouseLeftButtonDown="OrderCard_Click">
-                                            <Grid>
-                                                <!-- The open order: green bar on the left, green outline, tinted background -->
-                                                <Border x:Name="bar" Width="5" HorizontalAlignment="Left" Background="#22C55E" CornerRadius="12,0,0,12" Visibility="Collapsed" />
-                                                <Grid Margin="16,14,14,14">
-                                                    <Grid.RowDefinitions>
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="Auto" />
-                                                        <RowDefinition Height="Auto" />
-                                                    </Grid.RowDefinitions>
-
-                                                    <!-- Top Row: Code, status & age -->
-                                                    <Grid Grid.Row="0">
-                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                            <TextBlock Text="{Binding CodeDisplay}" Foreground="#F8FAFC" FontSize="19" FontWeight="Bold" />
-                                                            <Border Background="#F59E0B" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
-                                                                    Visibility="{Binding IsTest, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
-                                                                <TextBlock Text="TEST" Foreground="#000000" FontSize="11" FontWeight="Bold" />
-                                                            </Border>
-                                                        </StackPanel>
-
-                                                        <TextBlock Text="{Binding AgeText}" Foreground="{Binding UrgencyColor}"
-                                                                   FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                    </Grid>
-                                                    <TextBlock Grid.Row="1" Text="{Binding StatusTitle}" Foreground="#94A3B8" FontSize="13" Margin="0,2,0,0" />
-
-                                                    <!-- What to cook: every dish with its quantity, large, on a green panel -->
-                                                    <Border Grid.Row="2" Background="#1F16A34A" BorderBrush="#4016A34A" BorderThickness="1" CornerRadius="10" Padding="12,10" Margin="0,10,0,0">
-                                                        <StackPanel>
-                                                            <ItemsControl ItemsSource="{Binding Items}">
-                                                                <ItemsControl.ItemTemplate>
-                                                                    <DataTemplate>
-                                                                        <Grid Margin="0,3">
-                                                                            <Grid.ColumnDefinitions>
-                                                                                <ColumnDefinition Width="Auto" />
-                                                                                <ColumnDefinition Width="*" />
-                                                                            </Grid.ColumnDefinitions>
-                                                                            <Border Background="#16A34A" CornerRadius="6" MinWidth="40" Padding="8,2" VerticalAlignment="Center">
-                                                                                <TextBlock Text="{Binding Quantity, StringFormat='{}{0}×'}" Foreground="#FFFFFF" FontSize="17"
-                                                                                           FontWeight="ExtraBold" HorizontalAlignment="Center" />
-                                                                            </Border>
-                                                                            <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="#F8FAFC" FontSize="16" FontWeight="Bold"
-                                                                                       TextWrapping="Wrap" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                                                        </Grid>
-                                                                    </DataTemplate>
-                                                                </ItemsControl.ItemTemplate>
-                                                            </ItemsControl>
-
-                                                            <Border Height="1" Background="#4016A34A" Margin="0,8,0,8" />
-                                                            <Grid>
-                                                                <TextBlock Text="Jami" Foreground="#CBD5E1" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                                                <TextBlock Text="{Binding TotalFormatted}" Foreground="#4ADE80" FontSize="21" FontWeight="ExtraBold"
-                                                                           HorizontalAlignment="Right" VerticalAlignment="Center" />
-                                                            </Grid>
-                                                        </StackPanel>
-                                                    </Border>
-
-                                                    <!-- Bottom: payment & delivery badges -->
-                                                    <WrapPanel Grid.Row="3" Margin="0,10,0,0">
-                                                        <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,0,6,0">
-                                                            <TextBlock Text="{Binding PaymentBadge}" Foreground="#CBD5E1" FontSize="12" />
-                                                        </Border>
-                                                        <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8,3">
-                                                            <TextBlock Text="{Binding DeliveryBadge}" Foreground="#CBD5E1" FontSize="12" />
-                                                        </Border>
-                                                    </WrapPanel>
-                                                </Grid>
-                                            </Grid>
-                                        </Border>
-                                        <DataTemplate.Triggers>
-                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                <Setter TargetName="card" Property="BorderBrush" Value="#22C55E" />
-                                                <Setter TargetName="card" Property="Background" Value="#172F27" />
-                                                <Setter TargetName="bar" Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding IsSelected}" Value="False" />
-                                                    <Condition Binding="{Binding IsMouseOver, ElementName=card}" Value="True" />
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter TargetName="card" Property="BorderBrush" Value="#64748B" />
-                                                <Setter TargetName="card" Property="Background" Value="#243247" />
-                                            </MultiDataTrigger>
-                                        </DataTemplate.Triggers>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <!-- Load More Button (Tarix) -->
-                            <Button Content="Yana yuklash" Command="{Binding LoadMoreCommand}" Height="40"
-                                    Background="#1E293B" BorderBrush="#334155" BorderThickness="1" Foreground="#38BDF8"
-                                    Cursor="Hand" Margin="0,8,0,0"
-                                    Visibility="{Binding HasMore, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
-                                <Button.Resources>
-                                    <Style TargetType="Border">
-                                        <Setter Property="CornerRadius" Value="8" />
-                                    </Style>
-                                </Button.Resources>
-                            </Button>
-                        </StackPanel>
-                    </ScrollViewer>
-                </Grid>
+        <!-- STATUS / ERROR BANNERS -->
+        <StackPanel Grid.Row="1">
+            <!-- Restaurant Paused Banner -->
+            <Border Background="#450A0A" BorderBrush="#DC2626" BorderThickness="0,0,0,1" Padding="16,9"
+                    Visibility="{Binding IsRestaurantPaused, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                <StackPanel Orientation="Horizontal">
+                    <controls:Icon Data="{StaticResource Ic.Warning}" Width="16" Height="16" Foreground="#FCA5A5" Margin="0,0,8,0" VerticalAlignment="Center" />
+                    <TextBlock Text="Buyurtmalar qabuli to‘xtatilgan — mijozlar yangi buyurtma yubora olmaydi."
+                               Foreground="#FECACA" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </StackPanel>
             </Border>
 
-            <!-- RIGHT COLUMN: ORDER DETAIL PANE -->
-            <Grid Grid.Column="1" Background="#0F172A">
-                <!-- If no order selected -->
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
-                            Visibility="{Binding SelectedOrder, Converter={x:Static vm:NullToVisibilityConverter.Instance}}">
-                    <controls:Icon Data="{StaticResource Ic.Pointer}" Width="44" Height="44" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,12" />
-                    <TextBlock Text="Buyurtmani ko‘rish uchun ro‘yxatdan tanlang" Foreground="#94A3B8" FontSize="15" FontWeight="SemiBold" />
-                </StackPanel>
+            <!-- Action / Fetch Error Banner -->
+            <Border Background="#451A03" BorderBrush="#D97706" BorderThickness="0,0,0,1" Padding="16,9"
+                    Visibility="{Binding ActionErrorMessage, Converter={x:Static vm:StringNullOrEmptyToVisibilityConverter.Instance}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <controls:Icon Data="{StaticResource Ic.Warning}" Width="16" Height="16" Foreground="#FBBF24" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding ActionErrorMessage}" Foreground="#FDE68A" FontSize="13" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Command="{Binding DismissErrorCommand}" Style="{StaticResource IconButtonStyle}"
+                            Width="28" Height="28" Background="Transparent" BorderBrush="Transparent" Foreground="#FDE68A"
+                            ToolTip="Yopish" AutomationProperties.Name="Xatolikni yopish">
+                        <controls:Icon Data="{StaticResource Ic.Close}" Width="14" Height="14" />
+                    </Button>
+                </Grid>
+            </Border>
+        </StackPanel>
 
-                <!-- Order Selected Detail Content -->
-                <Grid DataContext="{Binding SelectedOrder}"
-                      Visibility="{Binding Converter={x:Static vm:NotNullToVisibilityConverter.Instance}}">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+        <!-- MAIN WORKSPACE + TARIX PIN GATE -->
+        <Grid Grid.Row="2">
+            <!-- MASTER-DETAIL WORKSPACE (hidden while Tarix PIN gate is active) -->
+            <Grid Visibility="{Binding ShowHistoryPinGate, Converter={x:Static vm:InverseBooleanToVisibilityConverter.Instance}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="0.42*" MinWidth="270" MaxWidth="440" />
+                    <ColumnDefinition Width="4" />
+                    <ColumnDefinition Width="0.58*" MinWidth="300" />
+                </Grid.ColumnDefinitions>
 
-                    <!-- Order Header -->
-                    <Border Grid.Row="0" Background="#1E293B" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="24,18">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding CodeDisplay}" Foreground="#F8FAFC" FontSize="24" FontWeight="Bold" />
-                            <Border Background="{Binding StatusColor}" CornerRadius="6" Padding="10,3" Margin="14,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding StatusTitle}" Foreground="#FFFFFF" FontSize="14" FontWeight="Bold" />
-                            </Border>
-                            <TextBlock Text="{Binding AgeText}" Foreground="{Binding UrgencyColor}" FontSize="14" FontWeight="SemiBold"
-                                       Margin="14,0,0,0" VerticalAlignment="Center" />
+                <!-- LEFT COLUMN: ORDERS LIST -->
+                <Border Grid.Column="0" Background="#0F172A">
+                    <Grid>
+                        <!-- Empty list state -->
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16"
+                                    Visibility="{Binding Orders.Count, Converter={x:Static vm:ZeroToVisibilityConverter.Instance}}">
+                            <controls:Icon Data="{StaticResource Ic.Inbox}" Width="44" Height="44" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,12" />
+                            <TextBlock Text="Hozircha buyurtma yo‘q" Foreground="#94A3B8" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center" />
                         </StackPanel>
-                    </Border>
 
-                    <!-- Body: Items Table, Customer, Taxi, Payment -->
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="24,20">
-                        <StackPanel>
-                            <!-- Paid and cooking, not yet acknowledged: one tap (no preparation time is asked) -->
-                            <Border Background="#1AF59E0B" BorderBrush="#F59E0B" BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,16"
-                                    Visibility="{Binding CanAcknowledge, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
-                                <StackPanel Orientation="Horizontal">
-                                    <controls:Icon Data="{StaticResource Ic.Info}" Foreground="#FBBF24" Margin="0,0,12,0" VerticalAlignment="Top" />
-                                    <TextBlock Foreground="#FDE68A" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="560"
-                                               Text="To‘lov qabul qilindi. Buyurtmani qabul qiling — shundan keyin mijoz uni bekor qila olmaydi. Tayyorlashni boshlang." />
-                                </StackPanel>
-                            </Border>
+                        <!-- Orders Cards List -->
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="12,12,12,20">
+                                <ItemsControl ItemsSource="{Binding Orders}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:OrderDetailViewModel}">
+                                            <Border x:Name="card" CornerRadius="12" Background="#1E293B" BorderBrush="#334155" BorderThickness="1"
+                                                    Margin="0,0,0,10" Cursor="Hand" MouseLeftButtonDown="OrderCard_Click">
+                                                <Grid>
+                                                    <!-- The open order: green bar on the left, green outline, tinted background -->
+                                                    <Border x:Name="bar" Width="5" HorizontalAlignment="Left" Background="#22C55E" CornerRadius="12,0,0,12" Visibility="Collapsed" />
+                                                    <Grid Margin="14,12,12,12">
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" />
+                                                        </Grid.RowDefinitions>
 
-                            <!-- Items: what to cook, large, with quantities -->
-                            <Border Background="#1F16A34A" BorderBrush="#4016A34A" CornerRadius="12" Padding="20" BorderThickness="1" Margin="0,0,0,16">
-                                <StackPanel>
-                                    <TextBlock Text="Taomlar ro‘yxati" Foreground="#86EFAC" FontSize="14" FontWeight="Bold" Margin="0,0,0,12" />
+                                                        <!-- Top Row: Code & age -->
+                                                        <Grid Grid.Row="0">
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding CodeDisplay}" Foreground="#F8FAFC" FontSize="18" FontWeight="Bold" />
+                                                                <Border Background="#F59E0B" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                        Visibility="{Binding IsTest, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                                                                    <TextBlock Text="TEST" Foreground="#000000" FontSize="11" FontWeight="Bold" />
+                                                                </Border>
+                                                            </StackPanel>
 
-                                    <ItemsControl ItemsSource="{Binding Items}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Grid Margin="0,5">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding AgeText}" Foreground="{Binding UrgencyColor}"
+                                                                       FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                        </Grid>
+                                                        <TextBlock Grid.Row="1" Text="{Binding StatusTitle}" Foreground="{Binding StatusColor}" FontSize="13" FontWeight="SemiBold" Margin="0,2,0,0" />
 
-                                                    <Border Grid.Column="0" Background="#16A34A" CornerRadius="7" MinWidth="46" Padding="9,3" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding Quantity, StringFormat='{}{0}×'}" Foreground="#FFFFFF" FontSize="19"
-                                                                   FontWeight="ExtraBold" HorizontalAlignment="Center" />
-                                                    </Border>
-                                                    <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="#F8FAFC" FontSize="18" FontWeight="Bold"
-                                                               TextWrapping="Wrap" Margin="14,0,0,0" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="2" Text="{Binding UnitSom, StringFormat='{}{0:N0} so‘m'}"
-                                                               Foreground="#94A3B8" FontSize="13" Margin="14,0" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="3" Text="{Binding SubtotalSom, StringFormat='{}{0:N0} so‘m'}"
-                                                               Foreground="#F8FAFC" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                        <!-- What to cook: every dish with its quantity, large, on a green panel -->
+                                                        <Border Grid.Row="2" Background="#1F16A34A" BorderBrush="#4016A34A" BorderThickness="1" CornerRadius="10" Padding="10,9" Margin="0,8,0,0">
+                                                            <StackPanel>
+                                                                <ItemsControl ItemsSource="{Binding Items}">
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <Grid Margin="0,2">
+                                                                                <Grid.ColumnDefinitions>
+                                                                                    <ColumnDefinition Width="Auto" />
+                                                                                    <ColumnDefinition Width="*" />
+                                                                                </Grid.ColumnDefinitions>
+                                                                                <Border Background="#16A34A" CornerRadius="6" MinWidth="36" Padding="7,2" VerticalAlignment="Center">
+                                                                                    <TextBlock Text="{Binding Quantity, StringFormat='{}{0}×'}" Foreground="#FFFFFF" FontSize="16"
+                                                                                               FontWeight="ExtraBold" HorizontalAlignment="Center" />
+                                                                                </Border>
+                                                                                <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="#F8FAFC" FontSize="15" FontWeight="Bold"
+                                                                                           TextWrapping="Wrap" Margin="9,0,0,0" VerticalAlignment="Center" />
+                                                                            </Grid>
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+
+                                                                <Border Height="1" Background="#4016A34A" Margin="0,7,0,7" />
+                                                                <Grid>
+                                                                    <TextBlock Text="Jami" Foreground="#CBD5E1" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                                    <TextBlock Text="{Binding TotalFormatted}" Foreground="#4ADE80" FontSize="19" FontWeight="ExtraBold"
+                                                                               HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                                </Grid>
+                                                            </StackPanel>
+                                                        </Border>
+
+                                                        <!-- Cash instruction line when cash -->
+                                                        <TextBlock Grid.Row="3" Text="{Binding CashNoteText}" Foreground="#FDE68A" FontSize="12" FontWeight="SemiBold"
+                                                                   TextWrapping="Wrap" Margin="0,8,0,0"
+                                                                   Visibility="{Binding IsCash, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+
+                                                        <!-- Bottom: payment & delivery / pickup / courier badges -->
+                                                        <WrapPanel Grid.Row="4" Margin="0,8,0,0">
+                                                            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,2,6,2">
+                                                                <TextBlock Text="{Binding PaymentBadge}" Foreground="#CBD5E1" FontSize="12" />
+                                                            </Border>
+
+                                                            <!-- Violet Pickup badge -->
+                                                            <Border Background="#3B0764" BorderBrush="#9333EA" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,2,6,2"
+                                                                    Visibility="{Binding IsPickup, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                                                                <TextBlock Text="O‘zim olib ketaman" Foreground="#E9D5FF" FontSize="12" FontWeight="SemiBold" />
+                                                            </Border>
+
+                                                            <!-- DS Kuryer badge -->
+                                                            <Border x:Name="courierBadge" Background="#14532D" BorderBrush="#22C55E" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,2,6,2"
+                                                                    Visibility="{Binding IsCourier, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                                                                <TextBlock x:Name="courierBadgeText" Text="{Binding CourierBadgeText}" Foreground="#DCFCE7" FontSize="12" FontWeight="SemiBold" />
+                                                            </Border>
+
+                                                            <!-- Default delivery badge (Taxi / Self) -->
+                                                            <Border Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="8,3" Margin="0,2,0,2">
+                                                                <Border.Style>
+                                                                    <Style TargetType="Border">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsPickup}" Value="True">
+                                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding IsCourier}" Value="True">
+                                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Border.Style>
+                                                                <TextBlock Text="{Binding DeliveryBadge}" Foreground="#CBD5E1" FontSize="12" />
+                                                            </Border>
+                                                        </WrapPanel>
+                                                    </Grid>
                                                 </Grid>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                                            </Border>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsCourierAlert}" Value="True">
+                                                    <Setter TargetName="courierBadge" Property="Background" Value="#450A0A" />
+                                                    <Setter TargetName="courierBadge" Property="BorderBrush" Value="#EF4444" />
+                                                    <Setter TargetName="courierBadgeText" Property="Foreground" Value="#FECACA" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                    <Setter TargetName="card" Property="BorderBrush" Value="#22C55E" />
+                                                    <Setter TargetName="card" Property="Background" Value="#172F27" />
+                                                    <Setter TargetName="bar" Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsSelected}" Value="False" />
+                                                        <Condition Binding="{Binding IsMouseOver, ElementName=card}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter TargetName="card" Property="BorderBrush" Value="#64748B" />
+                                                    <Setter TargetName="card" Property="Background" Value="#243247" />
+                                                </MultiDataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
 
-                                    <Border Height="1" Background="#5016A34A" Margin="0,14,0,12" />
+                                <!-- Load More Button (Tarix) -->
+                                <Button Content="Yana yuklash" Command="{Binding LoadMoreCommand}" Height="40"
+                                        Background="#1E293B" BorderBrush="#334155" BorderThickness="1" Foreground="#38BDF8"
+                                        Cursor="Hand" Margin="0,8,0,0"
+                                        Visibility="{Binding HasMore, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                                    <Button.Resources>
+                                        <Style TargetType="Border">
+                                            <Setter Property="CornerRadius" Value="8" />
+                                        </Style>
+                                    </Button.Resources>
+                                </Button>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
 
-                                    <!-- Total row -->
+                <!-- GRID SPLITTER -->
+                <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                              Background="#334155" ShowsPreview="True" />
+
+                <!-- RIGHT COLUMN: ORDER DETAIL PANE -->
+                <Grid Grid.Column="2" Background="#0F172A">
+                    <!-- If no order selected -->
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="16"
+                                Visibility="{Binding SelectedOrder, Converter={x:Static vm:NullToVisibilityConverter.Instance}}">
+                        <controls:Icon Data="{StaticResource Ic.Pointer}" Width="44" Height="44" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,0,0,12" />
+                        <TextBlock Text="Buyurtmani ko‘rish uchun ro‘yxatdan tanlang" Foreground="#94A3B8" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
+                    </StackPanel>
+
+                    <!-- Order Selected Detail Content -->
+                    <Grid DataContext="{Binding SelectedOrder}"
+                          Visibility="{Binding Converter={x:Static vm:NotNullToVisibilityConverter.Instance}}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Order Header -->
+                        <Border Grid.Row="0" Background="#1E293B" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="20,14">
+                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding CodeDisplay}" Foreground="#F8FAFC" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" />
+                                <Border Background="{Binding StatusColor}" CornerRadius="6" Padding="10,3" Margin="12,2,0,2" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding StatusTitle}" Foreground="#FFFFFF" FontSize="13" FontWeight="Bold" />
+                                </Border>
+                                <TextBlock Text="{Binding AgeText}" Foreground="{Binding UrgencyColor}" FontSize="13" FontWeight="SemiBold"
+                                           Margin="12,2,0,2" VerticalAlignment="Center" />
+                            </WrapPanel>
+                        </Border>
+
+                        <!-- Body: Items Table, Courier/Taxi, Refund, Payment, Customer -->
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="18,16">
+                            <StackPanel>
+                                <!-- Paid and cooking, not yet acknowledged: one tap -->
+                                <Border Background="#1A2563EB" BorderBrush="#3B82F6" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,14"
+                                        Visibility="{Binding CanAcknowledge, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <controls:Icon Data="{StaticResource Ic.Info}" Foreground="#60A5FA" Margin="0,0,10,0" VerticalAlignment="Top" />
+                                        <TextBlock Foreground="#DBEAFE" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"
+                                                   Text="To‘lov keldi. Qabul qiling — shundan keyin mijoz uni bekor qila olmaydi." />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Pickup Info Box -->
+                                <Border Background="#2E1065" BorderBrush="#9333EA" BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,14"
+                                        Visibility="{Binding IsPickup, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                                    <TextBlock Foreground="#E9D5FF" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap"
+                                               Text="O‘zim olib ketaman: mijoz buyurtmani restoranning o‘zidan olib ketadi (taksi chaqirilmaydi)." />
+                                </Border>
+
+                                <!-- Items: what to cook, large, with quantities -->
+                                <Border Background="#1F16A34A" BorderBrush="#4016A34A" CornerRadius="12" Padding="18" BorderThickness="1" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="Taomlar ro‘yxati" Foreground="#86EFAC" FontSize="14" FontWeight="Bold" Margin="0,0,0,10" />
+
+                                        <ItemsControl ItemsSource="{Binding Items}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,4">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <Border Grid.Column="0" Background="#16A34A" CornerRadius="7" MinWidth="42" Padding="8,2" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Quantity, StringFormat='{}{0}×'}" Foreground="#FFFFFF" FontSize="18"
+                                                                       FontWeight="ExtraBold" HorizontalAlignment="Center" />
+                                                        </Border>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="#F8FAFC" FontSize="17" FontWeight="Bold"
+                                                                   TextWrapping="Wrap" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="2" Text="{Binding UnitSom, StringFormat='{}{0:N0} so‘m'}"
+                                                                   Foreground="#94A3B8" FontSize="13" Margin="12,0" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="3" Text="{Binding SubtotalSom, StringFormat='{}{0:N0} so‘m'}"
+                                                                   Foreground="#F8FAFC" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <Border Height="1" Background="#5016A34A" Margin="0,12,0,10" />
+
+                                        <!-- Total row -->
+                                        <Grid>
+                                            <TextBlock Text="Jami summa" Foreground="#CBD5E1" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding TotalFormatted}" Foreground="#4ADE80" FontSize="24" FontWeight="ExtraBold"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- DS Kuryer Progress Card -->
+                                <Border Background="#1E293B" CornerRadius="10" Padding="16" BorderBrush="#334155" BorderThickness="1" Margin="0,0,0,14"
+                                        Visibility="{Binding IsCourier, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,8">
+                                            <TextBlock Text="{Binding CourierTitle}" Foreground="#F8FAFC" FontSize="15" FontWeight="Bold" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding CourierStatusText}" Foreground="#4ADE80" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <TextBlock Text="{Binding CourierPhone, StringFormat='Telefon: {0}'}" Foreground="#38BDF8" FontSize="13" FontWeight="SemiBold"
+                                                   Margin="0,0,0,10"
+                                                   Visibility="{Binding HasCourierPhone, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+
+                                        <StackPanel>
+                                            <!-- Step 1: Searching -->
+                                            <StackPanel Orientation="Horizontal" Margin="0,2">
+                                                <controls:Icon Data="{StaticResource Ic.Check}" Width="16" Height="16" Foreground="#22C55E" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                                <TextBlock Text="Kuryer qidirilmoqda" Foreground="#E2E8F0" FontSize="13" VerticalAlignment="Center" />
+                                            </StackPanel>
+
+                                            <!-- Step 2: Assigned -->
+                                            <StackPanel Orientation="Horizontal" Margin="0,2">
+                                                <controls:Icon Data="{StaticResource Ic.Check}" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                    <controls:Icon.Style>
+                                                        <Style TargetType="controls:Icon">
+                                                            <Setter Property="Foreground" Value="#475569" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CourierAssignedDone}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#22C55E" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </controls:Icon.Style>
+                                                </controls:Icon>
+                                                <TextBlock Text="Kuryer tayinlandi" FontSize="13" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#64748B" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CourierAssignedDone}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#E2E8F0" />
+                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+
+                                            <!-- Step 3: Picked up -->
+                                            <StackPanel Orientation="Horizontal" Margin="0,2">
+                                                <controls:Icon Data="{StaticResource Ic.Check}" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                    <controls:Icon.Style>
+                                                        <Style TargetType="controls:Icon">
+                                                            <Setter Property="Foreground" Value="#475569" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CourierPickedUpDone}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#22C55E" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </controls:Icon.Style>
+                                                </controls:Icon>
+                                                <TextBlock Text="Taomni oldi" FontSize="13" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#64748B" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CourierPickedUpDone}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#E2E8F0" />
+                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+
+                                            <!-- Step 4: Delivered -->
+                                            <StackPanel Orientation="Horizontal" Margin="0,2">
+                                                <controls:Icon Data="{StaticResource Ic.Check}" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                    <controls:Icon.Style>
+                                                        <Style TargetType="controls:Icon">
+                                                            <Setter Property="Foreground" Value="#475569" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CourierDeliveredDone}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#22C55E" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </controls:Icon.Style>
+                                                </controls:Icon>
+                                                <TextBlock Text="Yetkazildi" FontSize="13" VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#64748B" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding CourierDeliveredDone}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#E2E8F0" />
+                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Taxi Card -->
+                                <Border Background="#1E293B" CornerRadius="10" Padding="16" BorderBrush="#334155" BorderThickness="1" Margin="0,0,0,14"
+                                        Visibility="{Binding HasTaxi, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
                                     <Grid>
-                                        <TextBlock Text="Jami summa" Foreground="#CBD5E1" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding TotalFormatted}" Foreground="#4ADE80" FontSize="26" FontWeight="ExtraBold"
-                                                   HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding TaxiCompanyDisplay}" Foreground="#F8FAFC" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding TaxiStageText}" Foreground="#38BDF8" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" />
                                     </Grid>
-                                </StackPanel>
-                            </Border>
+                                </Border>
 
-                            <!-- Customer & Delivery Card -->
-                            <Border Background="#1E293B" CornerRadius="10" Padding="18" BorderBrush="#334155" BorderThickness="1" Margin="0,0,0,16">
-                                <StackPanel>
-                                    <TextBlock Text="Yetkazib berish ma‘lumotlari" Foreground="#E2E8F0" FontSize="15" FontWeight="Bold" Margin="0,0,0,12" />
-                                    <Grid Margin="0,0,0,8">
-                                        <TextBlock Text="Mijoz:" Foreground="#94A3B8" FontSize="14" />
-                                        <TextBlock Text="{Binding CustomerName}" Foreground="#F8FAFC" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" />
-                                    </Grid>
-                                    <Grid Margin="0,0,0,8">
-                                        <TextBlock Text="Telefon:" Foreground="#94A3B8" FontSize="14" />
-                                        <TextBlock Text="{Binding CustomerPhone}" Foreground="#38BDF8" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" />
-                                    </Grid>
-                                    <Grid>
-                                        <TextBlock Text="Manzil:" Foreground="#94A3B8" FontSize="14" />
-                                        <TextBlock Text="{Binding AddressText}" Foreground="#F8FAFC" FontSize="14" HorizontalAlignment="Right" TextWrapping="Wrap" MaxWidth="360" />
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
+                                <!-- Refund Card -->
+                                <Border Background="#451A03" BorderBrush="#D97706" BorderThickness="1" CornerRadius="10" Padding="16" Margin="0,0,0,14"
+                                        Visibility="{Binding HasRefund, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock Text="Qaytarish so‘rovi" Foreground="#FDE68A" FontSize="14" FontWeight="Bold" />
+                                            <TextBlock Text="{Binding RefundAmountText}" Foreground="#FCD34D" FontSize="14" FontWeight="Bold" HorizontalAlignment="Right" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding RefundStatusText}" Foreground="#FEF3C7" FontSize="13" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
 
-                            <!-- Payment Information Card -->
-                            <Border Background="#1E293B" CornerRadius="10" Padding="18" BorderBrush="#334155" BorderThickness="1" Margin="0,0,0,16">
-                                <StackPanel>
-                                    <TextBlock Text="To‘lov holati" Foreground="#E2E8F0" FontSize="15" FontWeight="Bold" Margin="0,0,0,12" />
-                                    <Grid Margin="0,0,0,8">
-                                        <TextBlock Text="To‘lov usuli:" Foreground="#94A3B8" FontSize="14" />
-                                        <TextBlock Text="{Binding PaymentBadge}" Foreground="#F8FAFC" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" />
-                                    </Grid>
-                                    <Grid>
-                                        <TextBlock Text="Yetkazish varianti:" Foreground="#94A3B8" FontSize="14" />
-                                        <TextBlock Text="{Binding DeliveryBadge}" Foreground="#F8FAFC" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" />
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                    </ScrollViewer>
+                                <!-- Customer & Delivery Card -->
+                                <Border Background="#1E293B" CornerRadius="10" Padding="16" BorderBrush="#334155" BorderThickness="1" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="Yetkazib berish ma‘lumotlari" Foreground="#E2E8F0" FontSize="15" FontWeight="Bold" Margin="0,0,0,10" />
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Mijoz:" Foreground="#94A3B8" FontSize="14" Margin="0,0,12,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding CustomerName}" Foreground="#F8FAFC" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Telefon:" Foreground="#94A3B8" FontSize="14" Margin="0,0,12,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding CustomerPhone}" Foreground="#38BDF8" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="Manzil:" Foreground="#94A3B8" FontSize="14" Margin="0,0,12,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding AddressText}" Foreground="#F8FAFC" FontSize="14" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
 
-                    <!-- Bottom Actions Bar: strictly derived from AllowedActions (Plan section 74) -->
-                    <Border Grid.Row="2" Background="#1E293B" BorderBrush="#334155" BorderThickness="0,1,0,0" Padding="24,14">
-                        <WrapPanel HorizontalAlignment="Right">
-                            <!-- Qabul qilish -->
-                            <Button Content="Qabul qilish" Click="Accept_Click" Style="{StaticResource ActionButtonSuccess}"
-                                    Visibility="{Binding CanAccept, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                                <!-- Payment Information Card -->
+                                <Border Background="#1E293B" CornerRadius="10" Padding="16" BorderBrush="#334155" BorderThickness="1" Margin="0,0,0,14">
+                                    <StackPanel>
+                                        <TextBlock Text="To‘lov holati" Foreground="#E2E8F0" FontSize="15" FontWeight="Bold" Margin="0,0,0,10" />
+                                        <Grid Margin="0,0,0,8">
+                                            <TextBlock Text="To‘lov usuli:" Foreground="#94A3B8" FontSize="14" />
+                                            <TextBlock Text="{Binding PaymentBadge}" Foreground="#F8FAFC" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                                        </Grid>
+                                        <Grid>
+                                            <TextBlock Text="Yetkazish varianti:" Foreground="#94A3B8" FontSize="14" />
+                                            <TextBlock Text="{Binding DeliveryBadge}" Foreground="#F8FAFC" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding CashNoteText}" Foreground="#FDE68A" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,0"
+                                                   Visibility="{Binding IsCash, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
 
-                            <!-- Tayyorlashni boshlash -->
-                            <Button Content="Tayyorlashni boshlash" Click="Preparing_Click" Style="{StaticResource ActionButtonSuccess}"
-                                    Visibility="{Binding CanStartPreparing, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                        <!-- Bottom Actions Bar: strictly derived from AllowedActions -->
+                        <Border Grid.Row="2" Background="#1E293B" BorderBrush="#334155" BorderThickness="0,1,0,0" Padding="16,12">
+                            <WrapPanel HorizontalAlignment="Right">
+                                <!-- Qabul qilish -->
+                                <Button Content="Qabul qilish" Click="Accept_Click" Style="{StaticResource ActionButtonSuccess}" Margin="4"
+                                        Visibility="{Binding CanAccept, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
 
-                            <!-- Qabul qildim: the kitchen has seen the paid order (also silences the bell) -->
-                            <Button Content="Qabul qildim" Click="SetPrepTime_Click" Style="{StaticResource ActionButtonSuccess}"
-                                    Visibility="{Binding CanAcknowledge, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                                <!-- Tayyorlashni boshlash -->
+                                <Button Content="Tayyorlashni boshlash" Click="Preparing_Click" Style="{StaticResource ActionButtonSuccess}" Margin="4"
+                                        Visibility="{Binding CanStartPreparing, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
 
-                            <!-- To'lovni tasdiqlash -->
-                            <Button Content="To‘lovni tasdiqlash" Click="VerifyPayment_Click" Style="{StaticResource ActionButtonWarning}"
-                                    Visibility="{Binding CanVerifyPayment, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                                <!-- Qabul qildim: the kitchen has seen the paid order (also silences the bell) -->
+                                <Button Content="Qabul qildim" Click="SetPrepTime_Click" Style="{StaticResource ActionButtonInfo}" Margin="4"
+                                        Visibility="{Binding CanAcknowledge, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
 
-                            <!-- Tayyor -->
-                            <Button Content="Tayyor" Click="MarkReady_Click" Style="{StaticResource ActionButtonSuccess}"
-                                    Visibility="{Binding CanMarkReady, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                                <!-- To'lovni tasdiqlash -->
+                                <Button Content="To‘lovni tasdiqlash" Click="VerifyPayment_Click" Style="{StaticResource ActionButtonWarning}" Margin="4"
+                                        Visibility="{Binding CanVerifyPayment, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
 
-                            <!-- O'zimiz yetkazdik -->
-                            <Button Content="Yetkazildi" Click="SelfDelivered_Click" Style="{StaticResource ActionButtonSuccess}"
-                                    Visibility="{Binding CanSelfDeliver, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                                <!-- Tayyor -->
+                                <Button Content="Tayyor" Click="MarkReady_Click" Style="{StaticResource ActionButtonSuccess}" Margin="4"
+                                        Visibility="{Binding CanMarkReady, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
 
-                            <!-- Bekor qilish -->
-                            <Button Content="Bekor qilish" Click="Cancel_Click" Style="{StaticResource ActionButtonDanger}"
-                                    Visibility="{Binding CanCancel, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                                <!-- O'zimiz yetkazdik -->
+                                <Button Content="Yetkazildi" Click="SelfDelivered_Click" Style="{StaticResource ActionButtonSuccess}" Margin="4"
+                                        Visibility="{Binding CanSelfDeliver, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
 
-                            <!-- Rad etish -->
-                            <Button Content="Rad etish" Click="Reject_Click" Style="{StaticResource ActionButtonDanger}"
-                                    Visibility="{Binding CanReject, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                                <!-- Mijozga berildi (O'zim olib ketaman) -->
+                                <Button Content="Mijozga berildi" Click="PickedUp_Click" Style="{StaticResource ActionButtonSuccess}" Margin="4"
+                                        Visibility="{Binding CanMarkPickedUp, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
 
-                            <!-- Qaytarishni tasdiqlash -->
-                            <Button Content="Qaytarishni tasdiqlash" Click="ApproveRefund_Click" Style="{StaticResource ActionButtonSuccess}"
-                                    Visibility="{Binding CanApproveRefund, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                                <!-- Bekor qilish -->
+                                <Button Content="Bekor qilish" Click="Cancel_Click" Style="{StaticResource ActionButtonDanger}" Margin="4"
+                                        Visibility="{Binding CanCancel, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
 
-                            <!-- Qaytarishni rad etish -->
-                            <Button Content="Qaytarishni rad etish" Click="RejectRefund_Click" Style="{StaticResource ActionButtonDanger}"
-                                    Visibility="{Binding CanRejectRefund, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
-                        </WrapPanel>
-                    </Border>
+                                <!-- Rad etish -->
+                                <Button Content="Rad etish" Click="Reject_Click" Style="{StaticResource ActionButtonDanger}" Margin="4"
+                                        Visibility="{Binding CanReject, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+
+                                <!-- Qaytarishni tasdiqlash -->
+                                <Button Content="Qaytarishni tasdiqlash" Click="ApproveRefund_Click" Style="{StaticResource ActionButtonSuccess}" Margin="4"
+                                        Visibility="{Binding CanApproveRefund, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+
+                                <!-- Qaytarishni rad etish -->
+                                <Button Content="Qaytarishni rad etish" Click="RejectRefund_Click" Style="{StaticResource ActionButtonDanger}" Margin="4"
+                                        Visibility="{Binding CanRejectRefund, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}" />
+                            </WrapPanel>
+                        </Border>
+                    </Grid>
                 </Grid>
             </Grid>
+
+            <!-- TARIX FINANCE PIN GATE OVERLAY -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Visibility="{Binding ShowHistoryPinGate, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                <Grid Margin="16">
+                    <Border Background="#1E293B" CornerRadius="16" Padding="28" BorderBrush="#334155" BorderThickness="1"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" Width="360">
+                        <StackPanel HorizontalAlignment="Center">
+                            <controls:Icon Data="{StaticResource Ic.Lock}" Width="36" Height="36" Foreground="#22C55E" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                            <TextBlock Text="Tarix — Moliya kodi" FontSize="19" FontWeight="Bold" Foreground="#F8FAFC" HorizontalAlignment="Center" />
+                            <TextBlock Text="Buyurtmalar tarixini ko‘rish uchun 4 xonali kodni kiriting" FontSize="13" Foreground="#94A3B8"
+                                       TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,18" />
+
+                            <!-- PIN Indicator (4 Dots) -->
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,20">
+                                <Border Width="16" Height="16" CornerRadius="8" Margin="8,0"
+                                        Background="{Binding HistoryDot1Filled, Converter={x:Static vm:DotToColorConverter.Instance}}" />
+                                <Border Width="16" Height="16" CornerRadius="8" Margin="8,0"
+                                        Background="{Binding HistoryDot2Filled, Converter={x:Static vm:DotToColorConverter.Instance}}" />
+                                <Border Width="16" Height="16" CornerRadius="8" Margin="8,0"
+                                        Background="{Binding HistoryDot3Filled, Converter={x:Static vm:DotToColorConverter.Instance}}" />
+                                <Border Width="16" Height="16" CornerRadius="8" Margin="8,0"
+                                        Background="{Binding HistoryDot4Filled, Converter={x:Static vm:DotToColorConverter.Instance}}" />
+                            </StackPanel>
+
+                            <!-- Error or Blocked Banner -->
+                            <Border Background="#450A0A" BorderBrush="#DC2626" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,14"
+                                    Visibility="{Binding HistoryPinError, Converter={x:Static vm:StringNullOrEmptyToVisibilityConverter.Instance}}">
+                                <TextBlock Text="{Binding HistoryPinError}" Foreground="#FCA5A5" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" FontWeight="SemiBold" />
+                            </Border>
+
+                            <!-- 3x4 Keypad Grid -->
+                            <Grid Width="240" HorizontalAlignment="Center">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="52" />
+                                    <RowDefinition Height="52" />
+                                    <RowDefinition Height="52" />
+                                    <RowDefinition Height="52" />
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Button Grid.Row="0" Grid.Column="0" Content="1" Style="{StaticResource PinButtonStyle}" Click="HistoryKeypadDigit_Click" />
+                                <Button Grid.Row="0" Grid.Column="1" Content="2" Style="{StaticResource PinButtonStyle}" Click="HistoryKeypadDigit_Click" />
+                                <Button Grid.Row="0" Grid.Column="2" Content="3" Style="{StaticResource PinButtonStyle}" Click="HistoryKeypadDigit_Click" />
+
+                                <Button Grid.Row="1" Grid.Column="0" Content="4" Style="{StaticResource PinButtonStyle}" Click="HistoryKeypadDigit_Click" />
+                                <Button Grid.Row="1" Grid.Column="1" Content="5" Style="{StaticResource PinButtonStyle}" Click="HistoryKeypadDigit_Click" />
+                                <Button Grid.Row="1" Grid.Column="2" Content="6" Style="{StaticResource PinButtonStyle}" Click="HistoryKeypadDigit_Click" />
+
+                                <Button Grid.Row="2" Grid.Column="0" Content="7" Style="{StaticResource PinButtonStyle}" Click="HistoryKeypadDigit_Click" />
+                                <Button Grid.Row="2" Grid.Column="1" Content="8" Style="{StaticResource PinButtonStyle}" Click="HistoryKeypadDigit_Click" />
+                                <Button Grid.Row="2" Grid.Column="2" Content="9" Style="{StaticResource PinButtonStyle}" Click="HistoryKeypadDigit_Click" />
+
+                                <Button Grid.Row="3" Grid.Column="0" Content="C" Style="{StaticResource PinButtonStyle}" Command="{Binding ClearHistoryPinCommand}" />
+                                <Button Grid.Row="3" Grid.Column="1" Content="0" Style="{StaticResource PinButtonStyle}" Click="HistoryKeypadDigit_Click" />
+                                <Button Grid.Row="3" Grid.Column="2" Style="{StaticResource PinButtonStyle}" Command="{Binding HistoryPinBackspaceCommand}" ToolTip="O‘chirish" AutomationProperties.Name="O‘chirish">
+                                    <controls:Icon Data="{StaticResource Ic.Backspace}" Width="22" Height="22" />
+                                </Button>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </ScrollViewer>
         </Grid>
     </Grid>
 </UserControl>

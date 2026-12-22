@@ -20,6 +20,8 @@ import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.PUT
 import retrofit2.http.Query
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -37,12 +39,30 @@ interface AdminApi {
         @Query("q") q: String?,
         @Query("offset") offset: Int,
         @Query("limit") limit: Int,
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null,
+        @Query("restaurantId") restaurantId: String? = null,
+        @Query("payment") payment: String? = null,
+        @Query("delivery") delivery: String? = null,
     ): Response<OrderHistoryResponse>
+    @GET("api/v1/admin/reports") suspend fun reports(
+        @Query("from") from: String?,
+        @Query("to") to: String?,
+        @Query("all") all: String?,
+        @Query("restaurantId") restaurantId: String?,
+    ): Response<AdminReportResponse>
+    @GET("api/v1/admin/reports/export.csv") suspend fun exportReportCsv(
+        @Query("from") from: String?,
+        @Query("to") to: String?,
+        @Query("all") all: String?,
+        @Query("restaurantId") restaurantId: String?,
+    ): Response<ResponseBody>
     @POST("api/v1/admin/attention/ack") suspend fun ack(@Body body: AckRequest): Response<AckResponse>
     @POST("api/v1/admin/attention/resolve") suspend fun resolve(@Body body: ResolveRequest): Response<ResolveResponse>
     @PUT("api/v1/admin/attention/quiet-hours") suspend fun quietHours(@Body body: QuietRequest): Response<QuietResponse>
 
     @GET("api/v1/admin/money") suspend fun money(): Response<MoneyResponse>
+    @POST("api/v1/admin/money/reviews/{id}/link") suspend fun linkReview(@Path("id") id: String, @Body body: LinkRequest): Response<LinkResponse>
     @POST("api/v1/admin/money/reviews/{id}/handle") suspend fun handleReview(@Path("id") id: String, @Body body: HandleReviewRequest): Response<HandleReviewResponse>
     @GET("api/v1/admin/cards") suspend fun cards(): Response<CardsResponse>
     @GET("api/v1/admin/cards/{id}") suspend fun cardDetail(@Path("id") id: String): Response<CardDetailDto>
@@ -62,6 +82,7 @@ interface AdminApi {
     @GET("api/v1/admin/restaurants") suspend fun restaurants(): Response<RestaurantsResponse>
     @PUT("api/v1/admin/restaurants/{id}/active") suspend fun setRestaurantActive(@Path("id") id: String, @Body body: ActiveRequest): Response<ActiveResponse>
     @POST("api/v1/admin/restaurants") suspend fun createRestaurant(@Body body: CreateRestaurantRequest): Response<CredentialResponse>
+    @PUT("api/v1/admin/restaurants/{id}/contact") suspend fun setRestaurantContact(@Path("id") id: String, @Body body: RestaurantContactRequest): Response<NameResponse>
     @POST("api/v1/admin/restaurants/{id}/password") suspend fun resetPassword(@Path("id") id: String): Response<CredentialResponse>
     @POST("api/v1/admin/restaurants/{id}/finance-pin") suspend fun issueFinancePin(@Path("id") id: String): Response<FinancePinResponse>
     @PUT("api/v1/admin/restaurants/{id}/staff") suspend fun linkStaff(@Path("id") id: String, @Body body: StaffRequest): Response<NameResponse>
@@ -69,12 +90,21 @@ interface AdminApi {
     @GET("api/v1/admin/restaurants/{id}/removal") suspend fun removalPlan(@Path("id") id: String): Response<RemovalPlanResponse>
     @POST("api/v1/admin/restaurants/{id}/remove") suspend fun removeRestaurant(@Path("id") id: String, @Body body: RemoveRequest): Response<RemoveResponse>
     @GET("api/v1/admin/tickets") suspend fun tickets(): Response<InboxResponse>
+    @GET("api/v1/admin/tickets/history") suspend fun ticketHistory(@Query("cursor") cursor: String?, @Query("q") q: String?): Response<TicketHistoryResponse>
     @GET("api/v1/admin/tickets/{id}") suspend fun ticket(@Path("id") id: String): Response<ThreadDto>
     @POST("api/v1/admin/tickets/{id}/claim") suspend fun claimTicket(@Path("id") id: String, @Body body: KeyRequest): Response<TicketActionResponse>
     @POST("api/v1/admin/tickets/{id}/resolve") suspend fun resolveTicket(@Path("id") id: String, @Body body: KeyRequest): Response<TicketActionResponse>
     @POST("api/v1/admin/tickets/{id}/reopen") suspend fun reopenTicket(@Path("id") id: String, @Body body: KeyRequest): Response<TicketActionResponse>
     @POST("api/v1/admin/tickets/{id}/reassign") suspend fun reassignTicket(@Path("id") id: String, @Body body: ReassignRequest): Response<TicketActionResponse>
     @POST("api/v1/admin/tickets/{id}/reply") suspend fun replyTicket(@Path("id") id: String, @Body body: ReplyRequest): Response<TicketActionResponse>
+    @POST("api/v1/admin/tickets/{id}/messages/{messageId}/delete") suspend fun deleteTicketMessage(@Path("id") id: String, @Path("messageId") messageId: String): Response<TicketActionResponse>
+    @POST("api/v1/admin/orders/{code}/act") suspend fun adminOrderAct(@Path("code") code: String, @Body body: AdminActRequest): Response<AdminActResponse>
+    @POST("api/v1/admin/orders/{code}/chat") suspend fun orderChat(@Path("code") code: String, @Body body: ReplyRequest): Response<OrderChatResponse>
+    @GET("api/v1/admin/restaurant-chats") suspend fun restaurantChats(@Query("kind") kind: String): Response<RestaurantChatsResponse>
+    @GET("api/v1/admin/restaurant-chats/{id}") suspend fun restaurantChat(@Path("id") id: String): Response<RestaurantThreadDto>
+    @POST("api/v1/admin/restaurant-chats/{id}/messages") suspend fun replyRestaurant(@Path("id") id: String, @Body body: ReplyRequest): Response<TicketActionResponse>
+    @POST("api/v1/admin/restaurant-chats/calls/{id}/done") suspend fun restaurantCallDone(@Path("id") id: String): Response<RestaurantChatSentDto>
+    @POST("api/v1/admin/restaurants/{id}/chat") suspend fun writeToRestaurant(@Path("id") id: String, @Body body: ReplyRequest): Response<RestaurantChatSentDto>
     @GET("api/v1/admin/taxi/problems") suspend fun taxiProblems(): Response<ProblemsResponse>
     @GET("api/v1/admin/taxi/problems/{id}") suspend fun taxiProblem(@Path("id") id: String): Response<ProblemDetailDto>
     @POST("api/v1/admin/taxi/problems/{id}/recover") suspend fun taxiRecover(@Path("id") id: String, @Body body: RecoverRequest): Response<RecoverResponse>
@@ -87,9 +117,14 @@ interface AdminApi {
     @GET("api/v1/admin/refunds/{id}") suspend fun refund(@Path("id") id: String): Response<RefundDetailDto>
     @POST("api/v1/admin/refunds/{id}/confirm") suspend fun confirmRefund(@Path("id") id: String, @Body body: ConfirmRefundRequest): Response<OkResponse>
     @POST("api/v1/admin/refunds/{id}/sent") suspend fun sentRefund(@Path("id") id: String, @Body body: SentRefundRequest): Response<OkResponse>
-    @GET("api/v1/admin/payouts") suspend fun payouts(@Query("days") days: Int): Response<PayoutsResponse>
+    @GET("api/v1/admin/payouts") suspend fun payouts(
+        @Query("days") days: Int? = null,
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null,
+    ): Response<PayoutsResponse>
     @GET("api/v1/admin/payouts/{date}/{restaurantId}") suspend fun payoutDay(@Path("date") date: String, @Path("restaurantId") restaurantId: String): Response<PayoutDetailDto>
     @POST("api/v1/admin/payouts/{date}/{restaurantId}/paid") suspend fun markPaid(@Path("date") date: String, @Path("restaurantId") restaurantId: String, @Body body: PaidRequest): Response<PaidResponse>
+    @POST("api/v1/admin/payout-cards/{restaurantId}") suspend fun setPayoutCard(@Path("restaurantId") restaurantId: String, @Body body: PayoutCardRequest): Response<PayoutCardResponse>
     @POST("api/v1/admin/payouts/{date}/{restaurantId}/unpaid") suspend fun unmarkPaid(@Path("date") date: String, @Path("restaurantId") restaurantId: String, @Body body: NoteRequest): Response<OkResponse>
     @GET("api/v1/admin/customers") suspend fun customers(@Query("q") q: String?): Response<CustomersResponse>
     @GET("api/v1/admin/customers/{id}") suspend fun customer(@Path("id") id: String): Response<CustomerDetailDto>
@@ -230,8 +265,67 @@ class Repository(private val session: SessionStore) {
     suspend fun logoutAll(): ApiResult<LogoutAllResponse> = call { api.logoutAll() }
     suspend fun attention(): ApiResult<AttentionResponse> = call { api.attention() }
     suspend fun today(): ApiResult<TodayDto> = call { api.today() }
-    suspend fun orderHistory(period: String = "ALL", stage: String = "ALL", q: String? = null, offset: Int = 0, limit: Int = 30): ApiResult<OrderHistoryResponse> =
-        call { api.orderHistory(period, stage, q?.trim()?.ifEmpty { null }, offset, limit) }
+    suspend fun orderHistory(
+        period: String = "ALL",
+        stage: String = "ALL",
+        q: String? = null,
+        offset: Int = 0,
+        limit: Int = 30,
+        from: String? = null,
+        to: String? = null,
+        restaurantId: String? = null,
+        payment: String? = null,
+        delivery: String? = null,
+    ): ApiResult<OrderHistoryResponse> = call {
+        api.orderHistory(
+            period = period,
+            stage = stage,
+            q = q?.trim()?.ifEmpty { null },
+            offset = offset,
+            limit = limit,
+            from = from,
+            to = to,
+            restaurantId = restaurantId,
+            payment = payment,
+            delivery = delivery,
+        )
+    }
+    suspend fun reports(
+        from: String? = null,
+        to: String? = null,
+        all: Boolean = false,
+        restaurantId: String? = null,
+    ): ApiResult<AdminReportResponse> = call {
+        api.reports(
+            from = if (all) null else from,
+            to = if (all) null else to,
+            all = if (all) "1" else null,
+            restaurantId = restaurantId,
+        )
+    }
+    suspend fun exportReportCsv(
+        from: String? = null,
+        to: String? = null,
+        all: Boolean = false,
+        restaurantId: String? = null,
+    ): ApiResult<ByteArray> = when (val r = call {
+        api.exportReportCsv(
+            from = if (all) null else from,
+            to = if (all) null else to,
+            all = if (all) "1" else null,
+            restaurantId = restaurantId,
+        )
+    }) {
+        is ApiResult.Ok -> try {
+            ApiResult.Ok(withContext(Dispatchers.IO) { r.data.bytes() })
+        } catch (_: IOException) {
+            ApiResult.Offline
+        }
+        is ApiResult.Unauthorized -> r
+        is ApiResult.Locked -> r
+        is ApiResult.Failed -> r
+        is ApiResult.Offline -> r
+    }
     suspend fun ack(key: String, minutes: Int?): ApiResult<AckResponse> = call { api.ack(AckRequest(key, minutes)) }
     suspend fun resolve(key: String): ApiResult<ResolveResponse> = call { api.resolve(ResolveRequest(key)) }
     suspend fun setQuietHours(off: Boolean, from: String?, to: String?): ApiResult<QuietResponse> =
@@ -240,6 +334,7 @@ class Repository(private val session: SessionStore) {
     suspend fun money(): ApiResult<MoneyResponse> = call { api.money() }
     suspend fun handleReview(id: String, action: String, note: String): ApiResult<HandleReviewResponse> =
         call { api.handleReview(id, HandleReviewRequest(action, note.trim())) }
+    suspend fun linkReview(id: String, orderId: String): ApiResult<LinkResponse> = call { api.linkReview(id, LinkRequest(orderId)) }
     suspend fun cards(): ApiResult<CardsResponse> = call { api.cards() }
     suspend fun cardDetail(id: String): ApiResult<CardDetailDto> = call { api.cardDetail(id) }
     suspend fun decideCard(id: String, approve: Boolean): ApiResult<DecisionResponse> =
@@ -262,6 +357,8 @@ class Repository(private val session: SessionStore) {
     suspend fun setRestaurantActive(id: String, active: Boolean): ApiResult<ActiveResponse> = call { api.setRestaurantActive(id, ActiveRequest(active)) }
     suspend fun createRestaurant(name: String, address: String, phone: String): ApiResult<CredentialResponse> =
         call { api.createRestaurant(CreateRestaurantRequest(name.trim(), address.trim(), phone.trim().ifEmpty { null })) }
+    suspend fun setRestaurantContact(id: String, address: String, phone: String): ApiResult<NameResponse> =
+        call { api.setRestaurantContact(id, RestaurantContactRequest(address.trim(), phone)) }
     suspend fun resetPassword(id: String): ApiResult<CredentialResponse> = call { api.resetPassword(id) }
     suspend fun issueFinancePin(id: String): ApiResult<FinancePinResponse> = call { api.issueFinancePin(id) }
     suspend fun linkStaff(id: String, telegramId: String): ApiResult<NameResponse> = call { api.linkStaff(id, StaffRequest(telegramId.trim())) }
@@ -271,12 +368,24 @@ class Repository(private val session: SessionStore) {
     suspend fun removalPlan(id: String): ApiResult<RemovalPlanResponse> = call { api.removalPlan(id) }
     suspend fun removeRestaurant(id: String, expected: String): ApiResult<RemoveResponse> = call { api.removeRestaurant(id, RemoveRequest(expected)) }
     suspend fun tickets(): ApiResult<InboxResponse> = call { api.tickets() }
+    suspend fun ticketHistory(cursor: String?, q: String): ApiResult<TicketHistoryResponse> = call { api.ticketHistory(cursor, q.trim().ifEmpty { null }) }
     suspend fun ticket(id: String): ApiResult<ThreadDto> = call { api.ticket(id) }
     suspend fun claimTicket(id: String, key: String): ApiResult<TicketActionResponse> = call { api.claimTicket(id, KeyRequest(key)) }
     suspend fun resolveTicket(id: String, key: String): ApiResult<TicketActionResponse> = call { api.resolveTicket(id, KeyRequest(key)) }
     suspend fun reopenTicket(id: String, key: String): ApiResult<TicketActionResponse> = call { api.reopenTicket(id, KeyRequest(key)) }
     suspend fun reassignTicket(id: String, key: String, target: String): ApiResult<TicketActionResponse> = call { api.reassignTicket(id, ReassignRequest(key, target)) }
     suspend fun replyTicket(id: String, key: String, text: String): ApiResult<TicketActionResponse> = call { api.replyTicket(id, ReplyRequest(key, text.trim())) }
+    /** Takes back one of our messages: the customer stops seeing it (repeating it is harmless). */
+    suspend fun deleteTicketMessage(id: String, messageId: String): ApiResult<TicketActionResponse> = call { api.deleteTicketMessage(id, messageId) }
+    /** Writes to the customer of an order: continues the order's open conversation or starts one. */
+    suspend fun orderChat(code: String, key: String, text: String): ApiResult<OrderChatResponse> = call { api.orderChat(code, ReplyRequest(key, text.trim())) }
+    suspend fun restaurantChats(kind: String): ApiResult<RestaurantChatsResponse> = call { api.restaurantChats(kind) }
+    suspend fun restaurantChat(id: String): ApiResult<RestaurantThreadDto> = call { api.restaurantChat(id) }
+    suspend fun replyRestaurant(id: String, key: String, text: String): ApiResult<TicketActionResponse> = call { api.replyRestaurant(id, ReplyRequest(key, text.trim())) }
+    suspend fun restaurantCallDone(messageId: String): ApiResult<RestaurantChatSentDto> = call { api.restaurantCallDone(messageId) }
+    suspend fun writeToRestaurant(restaurantId: String, key: String, text: String): ApiResult<RestaurantChatSentDto> = call { api.writeToRestaurant(restaurantId, ReplyRequest(key, text.trim())) }
+    /** Presses a restaurant / taxi button for them ("Boşqariş"). */
+    suspend fun adminOrderAct(code: String, body: AdminActRequest): ApiResult<AdminActResponse> = call { api.adminOrderAct(code, body) }
     suspend fun taxiProblems(): ApiResult<ProblemsResponse> = call { api.taxiProblems() }
     suspend fun taxiProblem(id: String): ApiResult<ProblemDetailDto> = call { api.taxiProblem(id) }
     suspend fun taxiRecover(id: String, action: String, note: String, companyId: String? = null): ApiResult<RecoverResponse> =
@@ -290,10 +399,12 @@ class Repository(private val session: SessionStore) {
     suspend fun refund(id: String): ApiResult<RefundDetailDto> = call { api.refund(id) }
     suspend fun sentRefund(id: String, bankReference: String): ApiResult<OkResponse> = call { api.sentRefund(id, SentRefundRequest(bankReference.trim())) }
     suspend fun confirmRefund(id: String, note: String): ApiResult<OkResponse> = call { api.confirmRefund(id, ConfirmRefundRequest(note.trim())) }
-    suspend fun payouts(days: Int = 7): ApiResult<PayoutsResponse> = call { api.payouts(days) }
+    suspend fun payouts(days: Int): ApiResult<PayoutsResponse> = call { api.payouts(days = days) }
+    suspend fun payoutsRange(from: String, to: String): ApiResult<PayoutsResponse> = call { api.payouts(from = from, to = to) }
     suspend fun payoutDay(date: String, restaurantId: String): ApiResult<PayoutDetailDto> = call { api.payoutDay(date, restaurantId) }
     suspend fun markPaid(date: String, restaurantId: String, expectedSom: Long, note: String): ApiResult<PaidResponse> =
         call { api.markPaid(date, restaurantId, PaidRequest(expectedSom, note.trim().ifEmpty { null })) }
+    suspend fun setPayoutCard(restaurantId: String, number: String): ApiResult<PayoutCardResponse> = call { api.setPayoutCard(restaurantId, PayoutCardRequest(number)) }
     suspend fun unmarkPaid(date: String, restaurantId: String, note: String): ApiResult<OkResponse> = call { api.unmarkPaid(date, restaurantId, NoteRequest(note.trim())) }
     suspend fun customers(q: String?): ApiResult<CustomersResponse> = call { api.customers(q?.trim()?.ifEmpty { null }) }
     suspend fun customer(id: String): ApiResult<CustomerDetailDto> = call { api.customer(id) }

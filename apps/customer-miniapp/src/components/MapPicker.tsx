@@ -1,28 +1,23 @@
-import {
-  ArrowLeft, Check, Layers, MapPin, Maximize2, Minimize2, Minus, Navigation, Plus, Search, X,
-} from 'lucide-react';
+import { ArrowLeft, Layers, LocateFixed, Map as MapIcon, Search, X } from 'lucide-react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { t } from '../i18n';
 import { api } from '../lib/api';
 import { filterLandmarks, landmarkMeta } from '../lib/landmarkKinds';
-import { addressHint, CHIP_COUNT, CHIP_RADIUS_METERS, NOTE_RADIUS_METERS, nearbyLandmarks, roundedMeters, type Landmark } from '../lib/landmarks';
+import { addressHint, autoAddress, roundedMeters, type Landmark } from '../lib/landmarks';
 import { locateBest, ROUGH_METERS } from '../lib/locate';
-import { insideBounds, MAP_BOUNDS, roundPoint, TOWN_CENTER, type LatLng, type MapState } from '../lib/mapConfig';
+import { insideBounds, MAP_BOUNDS, roundPoint, TOWN_CENTER, type LatLng } from '../lib/mapConfig';
 import { computeLabelLayout, type LabelLayout } from '../lib/mapLabels';
 import { buildVectorStyle, isDarkTheme, loadPaxtachiArchive } from '../lib/pmtilesMap';
+import { haptic, pushBackHandler } from '../lib/telegram';
+import { hasErrors, validateAddress } from '../lib/validation';
+import { FlowButton } from './Flow';
+import { KeepSwitch, type LocationPickerProps } from './LocationPicker';
 import { Icon } from './ui';
 
-interface Props {
-  /** The place the customer already chose (saved address, or an earlier pick); null = nothing chosen yet. */
-  value: LatLng | null;
-  /** [hint] = address text suggested from the nearest landmark (null when none is near). */
-  onPick: (p: LatLng, hint: string | null) => void;
-  onState: (s: MapState) => void;
-}
-
 const LOAD_TIMEOUT_MS = 15_000;
+const DEFAULT_SHEET_HEIGHT = 248;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function createCategorySvg(pathD: string, size = 14): SVGSVGElement {
@@ -42,40 +37,93 @@ function createCategorySvg(pathD: string, size = 14): SVGSVGElement {
 }
 
 /**
- * Yandex Maps-inspired DS Delivery address map: fixed lively DS emerald pin in the center, non-overlapping category icons + labels,
- * live landmark search, optional satellite layer, and a clean bottom summary card.
+ * Full-screen map picker (design approved 2026-12-22): the map fills the screen, the pin stands over its visible middle, the search is at the top
+ * (it opens as a page of its own), and the sheet asks one thing: which house. Zoom is by pinch or double tap; satellite and GPS float on the map.
  */
-export default function MapPicker({ value, onPick, onState }: Props) {
+export default function MapPicker({ value, addressText, saving, onSave, onCancel, onState, keep, onKeep }: LocationPickerProps) {
   const box = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const styleUrlRef = useRef<string>('');
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const onPickRef = useRef(onPick); onPickRef.current = onPick;
   const landmarksRef = useRef<Landmark[]>([]);
-  /** Report a chosen spot together with the address text suggested by the nearest landmark. */
-  const pick = useRef((p: LatLng, hint?: string) => onPickRef.current(p, hint ?? addressHint(landmarksRef.current, p)));
+  const autoTextRef = useRef<string | null>(null);
   const report = useRef(onState); report.current = onState;
+  const onCancelRef = useRef(onCancel); onCancelRef.current = onCancel;
 
+  const [text, setText] = useState(addressText);
+  const [pickedCoords, setPickedCoords] = useState<LatLng | null>(value);
+  const [touched, setTouched] = useState(false);
+  const [typing, setTyping] = useState(false); // the address field has the keyboard: the sheet keeps only the field and the button
+  const inputRef = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState('');
   const [locating, setLocating] = useState(false);
   const stopLocate = useRef<(() => void) | null>(null);
   /** The customer took over (moved the map, chose a place) or left: a later GPS answer must not move the pin again. */
   const endLocate = useRef(() => { stopLocate.current?.(); stopLocate.current = null; setLocating(false); });
-  const [chosen, setChosen] = useState(value !== null);
   const [landmarks, setLandmarks] = useState<Landmark[]>([]);
   const [center, setCenter] = useState<LatLng>(value ?? TOWN_CENTER);
   const [mapReady, setMapReady] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [rippleKey, setRippleKey] = useState(0);
   const [satellite, setSatellite] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchOpenRef = useRef(false);
+  searchOpenRef.current = searchOpen;
+  const [sheetHeight, setSheetHeight] = useState(DEFAULT_SHEET_HEIGHT);
   const [layout, setLayout] = useState<LabelLayout>({ mode: 'label', placed: [] });
 
   const satRef = useRef(satellite); satRef.current = satellite;
   landmarksRef.current = landmarks;
   const rafRef = useRef<number | null>(null);
+
+  const applySuggestion = useCallback((p: LatLng, hintOverride?: string) => {
+    const rounded = roundPoint(p);
+    setPickedCoords(rounded);
+    const hint = hintOverride ?? addressHint(landmarksRef.current, rounded);
+    setText(cur => {
+      const next = autoAddress(cur, autoTextRef.current, hint);
+      if (next !== null) {
+        autoTextRef.current = next || null;
+        return next;
+      }
+      return cur;
+    });
+  }, []);
+  const applySuggestionRef = useRef(applySuggestion); applySuggestionRef.current = applySuggestion;
+
+  // Lock background page scroll and register Android / Telegram back + Escape handlers while full-screen map is open.
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleBack = () => {
+      if (searchOpenRef.current) setSearchOpen(false);
+      else onCancelRef.current();
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handleBack(); };
+    window.addEventListener('keydown', onKey);
+    const offBack = pushBackHandler(handleBack);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+      offBack();
+    };
+  }, []);
+
+  // Measure the collapsed bottom sheet height so the pin and MapLibre camera center sit in the visible map area above it.
+  useEffect(() => {
+    const el = sheetRef.current;
+    if (!el || searchOpen || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 120) setSheetHeight(h);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [searchOpen]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -97,7 +145,7 @@ export default function MapPicker({ value, onPick, onState }: Props) {
     const height = el.clientHeight;
     if (!width || !height) return;
     const cx = width / 2;
-    const cy = height / 2;
+    const cy = Math.max(80, (height - sheetHeight) / 2);
     const inputs = landmarksRef.current.map(l => {
       const pt = map.project([l.lng, l.lat]);
       return {
@@ -109,7 +157,7 @@ export default function MapPicker({ value, onPick, onState }: Props) {
       };
     });
     setLayout(computeLabelLayout(inputs, map.getZoom(), { width, height }));
-  }, []);
+  }, [sheetHeight]);
 
   const scheduleLabels = useCallback(() => {
     if (rafRef.current !== null) return;
@@ -120,11 +168,12 @@ export default function MapPicker({ value, onPick, onState }: Props) {
   }, [recomputeLabels]);
 
   const chooseLandmark = useCallback((l: Landmark) => {
+    haptic.tap();
     endLocate.current();
     const map = mapRef.current;
     map?.easeTo({ center: [l.lng, l.lat], zoom: Math.max(map.getZoom(), 16.8), duration: 400 });
-    pick.current(roundPoint(l), l.name);
-    setChosen(true);
+    setCenter({ lat: l.lat, lng: l.lng });
+    applySuggestionRef.current(l, l.name);
     setNote('');
     setSearchOpen(false);
     setRippleKey(k => k + 1);
@@ -135,8 +184,8 @@ export default function MapPicker({ value, onPick, onState }: Props) {
     let cancelled = false;
     let ready = false;
     let map: maplibregl.Map | null = null;
-    report.current('loading');
-    const timer = window.setTimeout(() => { if (!ready && !cancelled) report.current('failed'); }, LOAD_TIMEOUT_MS);
+    report.current?.('loading');
+    const timer = window.setTimeout(() => { if (!ready && !cancelled) report.current?.('failed'); }, LOAD_TIMEOUT_MS);
 
     void (async () => {
       try {
@@ -164,7 +213,7 @@ export default function MapPicker({ value, onPick, onState }: Props) {
           ready = true;
           window.clearTimeout(timer);
           setMapReady(true);
-          report.current('ready');
+          report.current?.('ready');
           scheduleLabels();
         });
         map.on('styledata', () => {
@@ -190,14 +239,13 @@ export default function MapPicker({ value, onPick, onState }: Props) {
           setCenter({ lat: c.lat, lng: c.lng });
           scheduleLabels();
           if (!(e as { originalEvent?: unknown }).originalEvent) return;
-          pick.current(roundPoint({ lat: c.lat, lng: c.lng }));
-          setChosen(true);
+          applySuggestionRef.current({ lat: c.lat, lng: c.lng });
           setNote('');
           setRippleKey(k => k + 1);
         });
       } catch (err) {
-        console.warn('[map] unavailable, using the text address', err);
-        if (!cancelled) report.current('failed');
+        console.warn('[map] unavailable, falling back to text address', err);
+        if (!cancelled) report.current?.('failed');
       }
     })();
 
@@ -215,6 +263,14 @@ export default function MapPicker({ value, onPick, onState }: Props) {
       mapRef.current = null;
     };
   }, []);
+
+  // Keep MapLibre center aligned with the visible area above the floating bottom sheet.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    map.setPadding({ bottom: sheetHeight, top: 0, left: 0, right: 0 });
+    scheduleLabels();
+  }, [mapReady, sheetHeight, scheduleLabels]);
 
   // Re-sync MapLibre vector flavor when app theme flips between light and dark.
   useEffect(() => {
@@ -252,21 +308,11 @@ export default function MapPicker({ value, onPick, onState }: Props) {
     return () => markers.forEach(m => m.remove());
   }, [landmarks, mapReady, scheduleLabels]);
 
-  // Resize MapLibre when expanding/collapsing fullscreen.
-  useEffect(() => {
-    if (!mapReady) return;
-    const id = window.requestAnimationFrame(() => {
-      mapRef.current?.resize();
-      scheduleLabels();
-    });
-    return () => window.cancelAnimationFrame(id);
-  }, [fullscreen, mapReady, scheduleLabels]);
-
-  const chips = useMemo(() => nearbyLandmarks(landmarks, center, CHIP_RADIUS_METERS, CHIP_COUNT), [landmarks, center]);
-  const nearest = chosen ? nearbyLandmarks(landmarks, center, NOTE_RADIUS_METERS, 1)[0] : undefined;
-  const searchResults = useMemo(() => (searchOpen ? filterLandmarks(landmarks, query, center, 6) : []), [searchOpen, landmarks, query, center]);
+  const searchResults = useMemo(() => (searchOpen ? filterLandmarks(landmarks, query, center, 8) : []), [searchOpen, landmarks, query, center]);
+  const errors = validateAddress({ addressText: text, lat: null, lng: null });
 
   const toggleSatellite = () => {
+    haptic.tap();
     const next = !satellite;
     setSatellite(next);
     const map = mapRef.current;
@@ -275,16 +321,12 @@ export default function MapPicker({ value, onPick, onState }: Props) {
     }
   };
 
-  const zoomBy = (delta: number) => {
-    const map = mapRef.current;
-    if (!map) return;
-    map.easeTo({ zoom: Math.max(11, Math.min(19, map.getZoom() + delta)), duration: 220 });
-  };
-
   const locate = () => {
+    haptic.tap();
     if (!navigator.geolocation) { setNote(t('Joylashuvni aniqlab bo‘lmadi')); return; }
     endLocate.current();
     setLocating(true);
+    setNote('');
     stopLocate.current = locateBest({
       onFix: (fix, last) => {
         if (last) setLocating(false);
@@ -304,18 +346,37 @@ export default function MapPicker({ value, onPick, onState }: Props) {
           }
           map.easeTo({ center: [here.lng, here.lat], zoom: 17, duration: 500 });
         }
-        pick.current(here);
-        setChosen(true);
+        setCenter(here);
+        applySuggestionRef.current(here);
         setNote(last && fix.accuracy > ROUGH_METERS ? t('Joylashuv taxminiy (±{n} m): xaritani surib, belgini uyingiz ustiga qo‘ying', { n: Number.isFinite(fix.accuracy) ? Math.round(fix.accuracy) : '?' }) : '');
         setRippleKey(k => k + 1);
       },
-      onProblem: p => { setLocating(false); setNote(p === 'denied' ? t('Joylashuvga ruxsat berilmadi') : t('Joylashuvni aniqlab bo‘lmadi')); },
+      onProblem: p => { setLocating(false); setNote(p === 'denied' ? t('Joylashuvga ruxsat yo‘q. Xaritani qo‘lda suring yoki joyni qidiring.') : t('Joylashuvni aniqlab bo‘lmadi')); },
     });
   };
 
+  const handleSave = () => {
+    setTouched(true);
+    if (hasErrors(errors)) { haptic.error(); inputRef.current?.focus(); return; }
+    const finalPoint = pickedCoords ?? roundPoint(center);
+    void onSave({ addressText: text.trim(), lat: finalPoint.lat, lng: finalPoint.lng });
+  };
+
+  const pinTip = dragging
+    ? t('Joyni belgilang…')
+    : locating
+      ? t('Aniq joylashuv olinmoqda…')
+      : t('Shu yerga yetkazamiz');
+
   return (
-    <div className={`map-wrap ${fullscreen ? 'full' : ''}`}>
-      <div className={`map-box ${dragging ? 'dragging' : ''}`} data-lm={layout.mode}>
+    <div
+      className="map-overlay map-flow"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('Xarita')}
+      style={{ '--map-sheet-h': `${sheetHeight}px` } as CSSProperties}
+    >
+      <div className={`map-stage ${dragging ? 'dragging' : ''}`} data-lm={layout.mode}>
         <div ref={box} className="map-canvas" role="application" aria-label={t('Xarita')} />
 
         {/* Non-overlapping landmark label pills + subtle leader lines */}
@@ -346,105 +407,14 @@ export default function MapPicker({ value, onPick, onState }: Props) {
           </div>
         )}
 
-        {/* Top floating search bar */}
-        <div className="map-top">
-          {fullscreen && (
-            <button type="button" className="map-fab" onClick={() => setFullscreen(false)} aria-label={t('Yopish')}>
-              <Icon as={ArrowLeft} size={20} />
-            </button>
-          )}
-          <div className="map-search">
-            <Icon as={Search} size={17} className="map-search-ico" />
-            <input
-              type="search"
-              value={query}
-              onFocus={() => setSearchOpen(true)}
-              onChange={e => { setQuery(e.target.value); setSearchOpen(true); }}
-              placeholder={t('Joy yoki mo‘ljal qidirish...')}
-              aria-label={t('Joy yoki mo‘ljal qidirish...')}
-            />
-            {(query || searchOpen) && (
-              <button
-                type="button"
-                className="map-search-clr"
-                onClick={() => { setQuery(''); setSearchOpen(false); }}
-                aria-label={t('Tozalash')}
-              >
-                <Icon as={X} size={14} />
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Floating search results */}
-        {searchOpen && (
-          <div className="map-search-list" role="listbox">
-            {searchResults.length === 0 ? (
-              <div className="map-search-empty">{t('Mos joy topilmadi')}</div>
-            ) : (
-              searchResults.map(l => {
-                const meta = landmarkMeta(l.kind);
-                return (
-                  <button key={l.id} type="button" className="map-search-row" onClick={() => chooseLandmark(l)}>
-                    <span className="map-search-badge" style={{ background: meta.color }}>
-                      <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                        <path d={meta.svgPath} />
-                      </svg>
-                    </span>
-                    <span className="map-search-txt">
-                      <b>{l.name}</b>
-                      <small>{t(meta.labelKey)}</small>
-                    </span>
-                    <span className="map-search-dist">{t('{n} m', { n: roundedMeters(l.meters) })}</span>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        )}
-
-        {/* Right-side floating controls */}
-        <div className="map-controls">
-          <button
-            type="button"
-            className="map-fab"
-            onClick={() => setFullscreen(f => !f)}
-            aria-label={fullscreen ? t('Yopish') : t('Katta xarita')}
-          >
-            <Icon as={fullscreen ? Minimize2 : Maximize2} size={19} />
-          </button>
-          <div className="map-zoom">
-            <button type="button" onClick={() => zoomBy(0.8)} aria-label={t('Yaqinlashtirish')}>
-              <Icon as={Plus} size={18} />
-            </button>
-            <i aria-hidden />
-            <button type="button" onClick={() => zoomBy(-0.8)} aria-label={t('Uzoqlashtirish')}>
-              <Icon as={Minus} size={18} />
-            </button>
-          </div>
-          <button
-            type="button"
-            className={`map-fab ${satellite ? 'on' : ''}`}
-            onClick={toggleSatellite}
-            aria-label={satellite ? t('Ko‘cha xaritasi') : t('Sun’iy yo‘ldosh')}
-          >
-            <Icon as={Layers} size={19} />
-          </button>
-        </div>
-
-        {/* Bottom-right GPS locate */}
-        <button type="button" className="map-locate" onClick={locate} aria-label={t('Joylashuvim')}>
-          <Icon as={Navigation} size={20} />
-        </button>
-
-        {/* Lively center DS pin */}
+        {/* Lively center DS pin centered above the bottom sheet */}
         <div className="map-pin-ground" aria-hidden>
           <div className="map-pin-shadow" />
           <div className="map-pin-target" />
           {rippleKey > 0 && <div key={rippleKey} className="map-pin-ripple" />}
         </div>
         <div className="map-pin-wrap" aria-hidden>
-          <div className="map-pin-tip">{dragging ? t('Joyni belgilang…') : t('Shu yerga yetkazamiz')}</div>
+          <div className="map-pin-tip">{pinTip}</div>
           <div className="map-pin-body">
             <div className="map-pin-head">
               <div className="map-pin-core">
@@ -454,63 +424,64 @@ export default function MapPicker({ value, onPick, onState }: Props) {
             <div className="map-pin-stem" />
           </div>
         </div>
-      </div>
 
-      {/* DS detected address card & quick nearby landmark chips */}
-      <div className="map-sheet">
-        <div className="map-near-card" role="status">
-          <div className="map-near-ico" aria-hidden>
-            <Icon as={MapPin} size={20} />
-          </div>
-          <div className="map-near-body">
-            {locating ? (
-              <div className="map-near-sub">{t('Aniq joylashuv olinmoqda…')}</div>
-            ) : note ? (
-              <div className="small err">{note}</div>
-            ) : nearest ? (
-              <>
-                <div className="map-near-title">{t('{name} yaqinida', { name: nearest.name })}</div>
-                <div className="map-near-sub">
-                  {t('~{m} m · {kind}', { m: roundedMeters(nearest.meters), kind: t(landmarkMeta(nearest.kind).labelKey) })}
-                </div>
-              </>
-            ) : chosen ? (
-              <div className="map-near-title">{t('Joy belgilandi')}</div>
-            ) : (
-              <div className="map-near-sub">{t('Xaritani suring: belgi uyingiz ustida tursin')}</div>
-            )}
-          </div>
+        <div className="mapf-top">
+          <button type="button" className="mapf-round" onClick={onCancel} aria-label={t('Yopish')}><Icon as={ArrowLeft} size={22} /></button>
+          <button type="button" className="mapf-search" onClick={() => { haptic.tap(); setSearchOpen(true); }}><Icon as={Search} size={20} /><span>{t('Joy yoki mo‘ljal qidirish')}</span></button>
         </div>
 
-        {chips.length > 0 && (
-          <div className="stack" style={{ gap: 6 }}>
-            <div className="small sub">{t('Yaqin joylar')}</div>
-            <div className="chips">
-              {chips.map(l => (
-                <button key={l.id} type="button" className="chip map-chip" onClick={() => chooseLandmark(l)}>
-                  <span className="map-chip-dot" style={{ background: landmarkMeta(l.kind).color }} aria-hidden />
-                  <span>{l.name} · {t('{n} m', { n: roundedMeters(l.meters) })}</span>
-                </button>
-              ))}
-            </div>
+        <div className="mapf-side">
+          <button type="button" className={`mapf-round ${satellite ? 'on' : ''}`} onClick={toggleSatellite} aria-label={satellite ? t('Ko‘cha xaritasi') : t('Sun’iy yo‘ldosh')}><Icon as={Layers} size={21} /></button>
+          <button type="button" className={`mapf-round ${locating ? 'busy' : ''}`} onClick={locate} aria-label={t('Joylashuvim')}><Icon as={LocateFixed} size={21} /></button>
+        </div>
+      </div>
+
+      <div ref={sheetRef} className={`mapf-sheet ${typing ? 'typing' : ''}`}>
+        {!typing && (
+          <div className="mapf-ask">
+            <h1>{t('Uyingiz qayerda?')}</h1>
+            {note ? <p className="note" role="status">{note}</p> : <p>{t('Xaritani surib, belgini uyingiz ustiga qo‘ying')}</p>}
           </div>
         )}
-
-        {fullscreen && (
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              pick.current(roundPoint(center));
-              setChosen(true);
-              setFullscreen(false);
-            }}
-          >
-            <Icon as={Check} size={20} />
-            {t('Shu manzilni tasdiqlash')}
-          </button>
-        )}
+        <input ref={inputRef} id="map-addr-input" className={`mapf-field ${touched && errors.addressText ? 'bad' : ''}`} type="text" maxLength={500} value={text}
+          onChange={e => setText(e.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+          aria-label={t('Manzil (qo‘lda yozish)')} placeholder={t('Uy, kvartira yoki mo‘ljal')} />
+        {touched && errors.addressText && <div className="ferr" role="alert">{errors.addressText}</div>}
+        {!typing && <KeepSwitch {...(onKeep ? { keep: keep ?? true, onKeep } : {})} />}
+        {/* The press must not first take the focus (and the keyboard) away: the button would jump from under the finger. */}
+        <div onPointerDown={e => e.preventDefault()}>
+          <FlowButton tone={hasErrors(errors) ? 'wait' : 'go'} busy={saving ?? false} label={hasErrors(errors) ? t('Uy yoki mo‘ljalni yozing') : t('Shu manzilni saqlash')} onClick={handleSave} />
+        </div>
       </div>
+
+      {searchOpen && (
+        <div className="mapf-find">
+          <div className="mapf-top">
+            <button type="button" className="mapf-round" onClick={() => setSearchOpen(false)} aria-label={t('Ortga')}><Icon as={ArrowLeft} size={22} /></button>
+            <label className="mapf-search on">
+              <Icon as={Search} size={20} />
+              <input type="search" autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={t('Joy yoki mo‘ljal qidirish')} aria-label={t('Joy yoki mo‘ljal qidirish')} />
+              {query && <button type="button" onClick={() => setQuery('')} aria-label={t('Tozalash')}><Icon as={X} size={18} /></button>}
+            </label>
+          </div>
+          <div className="mapf-list" role="listbox" aria-label={t('Joy yoki mo‘ljal qidirish')}>
+            {searchResults.length === 0 && <p className="mapf-none">{t('Mos joy topilmadi')}</p>}
+            {searchResults.map(l => {
+              const meta = landmarkMeta(l.kind);
+              return (
+                <button key={l.id} type="button" role="option" aria-selected={false} className="mapf-row" onClick={() => chooseLandmark(l)}>
+                  <span className="mapf-ico" style={{ background: meta.color }}>
+                    <svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={meta.svgPath} /></svg>
+                  </span>
+                  <span className="mapf-name"><b>{l.name}</b><small>{t(meta.labelKey)}</small></span>
+                  <span className="mapf-dist">{t('{n} m', { n: roundedMeters(l.meters) })}</span>
+                </button>
+              );
+            })}
+            <button type="button" className="mapf-row pick" onClick={() => setSearchOpen(false)}><span className="mapf-ico plain"><Icon as={MapIcon} size={21} /></span><b>{t('Xaritadan qo‘lda belgilash')}</b></button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

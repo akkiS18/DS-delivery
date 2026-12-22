@@ -27,6 +27,7 @@ import com.dsdelivery.restaurant.data.api.dto.LedgerDto
 import com.dsdelivery.restaurant.data.api.dto.RatingsReportDto
 import com.dsdelivery.restaurant.data.api.dto.LoginRequestDto
 import com.dsdelivery.restaurant.data.api.dto.LoginResponseDto
+import com.dsdelivery.restaurant.data.api.dto.PushTokenRequestDto
 import com.dsdelivery.restaurant.data.api.dto.MenuResponseDto
 import com.dsdelivery.restaurant.data.api.dto.OperationsResponseDto
 import com.dsdelivery.restaurant.data.api.dto.OrderDto
@@ -75,6 +76,12 @@ interface RestaurantApiService {
     @POST("api/v1/restaurant/auth/logout")
     suspend fun logout(): Response<Unit>
 
+    @POST("api/v1/restaurant/auth/push-token")
+    suspend fun registerPushToken(@Body body: PushTokenRequestDto): Response<Unit>
+
+    @DELETE("api/v1/restaurant/auth/push-token")
+    suspend fun clearPushToken(): Response<Unit>
+
     // --- Stage 5B: Restaurant Products CRUD ---
     @GET("api/v1/restaurant/products")
     suspend fun getProducts(
@@ -96,6 +103,17 @@ interface RestaurantApiService {
     suspend fun updateProductAvailability(
         @Path("id") id: String,
         @Body body: UpdateAvailabilityRequestDto
+    ): ProductDto
+
+    @POST("api/v1/restaurant/products/sale-hours")
+    suspend fun setSaleHours(
+        @Body body: com.dsdelivery.restaurant.data.api.dto.SetSaleHoursRequestDto
+    ): ProductsResponseDto
+
+    @PUT("api/v1/restaurant/products/{id}/sale-override")
+    suspend fun setSaleOverride(
+        @Path("id") id: String,
+        @Body body: com.dsdelivery.restaurant.data.api.dto.SaleOverrideRequestDto
     ): ProductDto
 
     @DELETE("api/v1/restaurant/products/{id}")
@@ -185,6 +203,16 @@ interface RestaurantApiService {
         @Body body: PrepTimeRequestDto
     ): OrderDto
 
+    /** "Bitta taom tugagan": asks the customer; withdraw = the dish was found after all; seen = the kitchen read the answer. */
+    @POST("api/v1/restaurant/orders/{id}/shortage")
+    suspend fun askShortage(@Path("id") id: String, @Body body: com.dsdelivery.restaurant.data.api.dto.AskShortageRequestDto): OrderDto
+
+    @POST("api/v1/restaurant/orders/{id}/shortage/{step}")
+    suspend fun shortageStep(@Path("id") id: String, @Path("step") step: String): OrderDto
+
+    @GET("api/v1/restaurant/shortage-answers")
+    suspend fun getShortageAnswers(): com.dsdelivery.restaurant.data.api.dto.ShortageAnswersDto
+
     @POST("api/v1/restaurant/orders/{id}/ready")
     suspend fun markOrderReady(
         @Path("id") id: String,
@@ -233,6 +261,9 @@ interface RestaurantApiService {
     @GET("api/v1/restaurant/finance/state")
     suspend fun getFinanceState(): FinanceStateDto
 
+    @PUT("api/v1/restaurant/finance/locks")
+    suspend fun setManagerLocks(@Body body: com.dsdelivery.restaurant.data.api.dto.ManagerLocksDto): FinanceStateDto
+
     /** 200 opened; 403 FINANCE_PIN_WRONG {attemptsLeft}; 429 FINANCE_PIN_BLOCKED {retryAfterSeconds}; 409 FINANCE_NO_PIN. */
     @POST("api/v1/restaurant/finance/unlock")
     suspend fun unlockFinance(@Body body: FinanceUnlockRequestDto): Response<Unit>
@@ -253,9 +284,35 @@ interface RestaurantApiService {
         @Query("limit") limit: Int
     ): LedgerDto
 
+    /** Orders the restaurant lost by itself: TODAY | WEEK | MONTH. */
+    @GET("api/v1/restaurant/missed-orders")
+    suspend fun getMissedOrders(@retrofit2.http.Query("period") period: String): com.dsdelivery.restaurant.data.api.dto.MissedReportDto
+
     /** The restaurant's own food ratings and reasons (read-only; never who rated). */
     @GET("api/v1/restaurant/ratings")
     suspend fun getRatings(): RatingsReportDto
+
+    // --- Conversations: DS support and customers' words about the food ---
+    @GET("api/v1/restaurant/chats")
+    suspend fun getChats(): com.dsdelivery.restaurant.data.api.dto.ChatListDto
+
+    @GET("api/v1/restaurant/chats/{id}")
+    suspend fun getChat(@Path("id") id: String): com.dsdelivery.restaurant.data.api.dto.ChatThreadDto
+
+    @POST("api/v1/restaurant/chats/ds")
+    suspend fun writeToDs(@Body body: com.dsdelivery.restaurant.data.api.dto.ChatToDsDto): com.dsdelivery.restaurant.data.api.dto.ChatSentDto
+
+    @POST("api/v1/restaurant/chats/ds/call")
+    suspend fun requestSupportCall(@Body body: com.dsdelivery.restaurant.data.api.dto.ChatCallRequestDto): com.dsdelivery.restaurant.data.api.dto.ChatSentDto
+
+    @POST("api/v1/restaurant/chats/calls/{id}/cancel")
+    suspend fun cancelChatCall(@Path("id") id: String, @Body body: EmptyBodyDto = EmptyBodyDto()): com.dsdelivery.restaurant.data.api.dto.ChatSentDto
+
+    @POST("api/v1/restaurant/chats/{id}/messages")
+    suspend fun writeToChat(@Path("id") id: String, @Body body: com.dsdelivery.restaurant.data.api.dto.ChatSendDto): com.dsdelivery.restaurant.data.api.dto.ChatSentDto
+
+    @POST("api/v1/restaurant/chats/{id}/to-ds")
+    suspend fun moveChatToDs(@Path("id") id: String, @Body body: com.dsdelivery.restaurant.data.api.dto.ChatMoveDto): com.dsdelivery.restaurant.data.api.dto.ChatSentDto
 
     // --- Table reservations: the deposit arrives on the restaurant's card; the list, the "seen" marker, manual confirm, cancel and the settings ---
     @GET("api/v1/restaurant/reservations")

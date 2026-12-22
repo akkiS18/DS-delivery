@@ -4,31 +4,35 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:DsRestaurant.App.ViewModels"
-        xmlns:controls="clr-namespace:DsRestaurant.App.Controls"
-             mc:Ignorable="d" 
+             xmlns:controls="clr-namespace:DsRestaurant.App.Controls"
+             mc:Ignorable="d"
              d:DataContext="{d:DesignInstance vm:MenuViewModel}"
              Background="#0F172A">
 
-    <Grid Margin="24">
+    <Grid Margin="18">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <!-- TOP BAR: ACTIONS & SEARCH -->
-        <Grid Grid.Row="0" Margin="0,0,0,16">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="Menyu va Taomlar" FontSize="22" FontWeight="Bold" Foreground="#F8FAFC" />
-            </StackPanel>
+        <Grid Grid.Row="0" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <TextBlock Grid.Column="0" Text="Menyu va Taomlar" FontSize="20" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" Margin="0,0,12,0" />
+
+            <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <!-- Search Box -->
-                <Grid Margin="0,0,12,0">
-                    <TextBox x:Name="SearchBox" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Width="240" Height="38"
+                <Grid Margin="0,2,10,2">
+                    <TextBox x:Name="SearchBox" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}" Width="210" Height="36"
                              Background="#1E293B" Foreground="#F8FAFC" BorderBrush="#475569" BorderThickness="1" CaretBrush="#F8FAFC"
-                             Padding="10,6" VerticalContentAlignment="Center" FontSize="14" AutomationProperties.Name="Taom qidirish" />
-                    <TextBlock Text="Taom qidirish..." Foreground="#64748B" FontSize="14" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0,0,0">
+                             Padding="10,6" VerticalContentAlignment="Center" FontSize="13" AutomationProperties.Name="Taom qidirish" />
+                    <TextBlock Text="Taom qidirish..." Foreground="#64748B" FontSize="13" IsHitTestVisible="False" VerticalAlignment="Center" Margin="12,0,0,0">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -43,7 +47,7 @@
                 </Grid>
 
                 <!-- Add Category Button -->
-                <Button Content="+ Toifa" Click="AddCategory_Click" Height="38" Padding="14,0" Margin="0,0,8,0"
+                <Button Content="+ Toifa" Click="AddCategory_Click" Height="36" Padding="12,0" Margin="0,2,8,2"
                         Background="#334155" BorderThickness="0" Foreground="#F8FAFC" FontWeight="SemiBold" Cursor="Hand">
                     <Button.Resources>
                         <Style TargetType="Border">
@@ -53,7 +57,7 @@
                 </Button>
 
                 <!-- Add Product Button -->
-                <Button Content="+ Yangi taom" Click="AddProduct_Click" Height="38" Padding="14,0"
+                <Button Content="+ Yangi taom" Click="AddProduct_Click" Height="36" Padding="12,0" Margin="0,2,0,2"
                         Background="#16A34A" BorderThickness="0" Foreground="#FFFFFF" FontWeight="Bold" Cursor="Hand">
                     <Button.Resources>
                         <Style TargetType="Border">
@@ -61,11 +65,17 @@
                         </Style>
                     </Button.Resources>
                 </Button>
-            </StackPanel>
+            </WrapPanel>
         </Grid>
 
+        <!-- ERROR BANNER -->
+        <Border Grid.Row="1" Background="#450A0A" BorderBrush="#DC2626" BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,12"
+                Visibility="{Binding ErrorMessage, Converter={x:Static vm:StringNullOrEmptyToVisibilityConverter.Instance}}">
+            <TextBlock Text="{Binding ErrorMessage}" Foreground="#FCA5A5" FontSize="13" TextWrapping="Wrap" />
+        </Border>
+
         <!-- CATEGORIES FILTER CHIPS -->
-        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,16">
+        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,12">
             <StackPanel Orientation="Horizontal">
                 <Button Content="Hammasi" Click="CategoryAll_Click" Style="{StaticResource ChipStyle}" />
                 <ItemsControl ItemsSource="{Binding Categories}">
@@ -84,7 +94,7 @@
         </ScrollViewer>
 
         <!-- PRODUCTS LIST -->
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
             <ItemsControl ItemsSource="{Binding FilteredProducts}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -93,8 +103,8 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="{x:Type vm:ProductItemViewModel}">
-                        <Border Width="340" Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="12"
-                                Padding="16" Margin="0,0,16,16">
+                        <Border Width="296" Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="12"
+                                Padding="14" Margin="0,0,14,14">
                             <Grid>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -104,11 +114,10 @@
                                 </Grid.RowDefinitions>
 
                                 <!-- Photo (or a quiet placeholder when the dish has none) -->
-                                <Border Grid.Row="0" Height="150" CornerRadius="8" Margin="0,0,0,12" ClipToBounds="True" Background="#0F172A">
+                                <Border Grid.Row="0" Height="138" CornerRadius="8" Margin="0,0,0,10" ClipToBounds="True" Background="#0F172A">
                                     <Grid>
-                                        <controls:Icon Data="{StaticResource Ic.Menu}" Width="40" Height="40" Foreground="#334155"
+                                        <controls:Icon Data="{StaticResource Ic.Menu}" Width="38" Height="38" Foreground="#334155"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        <!-- The whole dish is shown (not cropped); the photos have white backgrounds -->
                                         <Border Background="#FFFFFF" Visibility="{Binding HasImage, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
                                             <Image Source="{Binding ImageUri}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
                                         </Border>
@@ -117,19 +126,22 @@
 
                                 <!-- Top: Name & Price -->
                                 <Grid Grid.Row="1">
-                                    <TextBlock Text="{Binding Name}" Foreground="#F8FAFC" FontSize="15" FontWeight="Bold"
-                                               TextTrimming="CharacterEllipsis" MaxWidth="200" />
-                                    <TextBlock Text="{Binding PriceFormatted}" Foreground="#22C55E" FontSize="15" FontWeight="Bold"
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding Name}" Foreground="#F8FAFC" FontSize="15" FontWeight="Bold"
+                                               TextTrimming="CharacterEllipsis" Margin="0,0,8,0" />
+                                    <TextBlock Grid.Column="1" Text="{Binding PriceFormatted}" Foreground="#22C55E" FontSize="15" FontWeight="Bold"
                                                HorizontalAlignment="Right" />
                                 </Grid>
 
                                 <!-- Description -->
                                 <TextBlock Grid.Row="2" Text="{Binding Description}" Foreground="#94A3B8" FontSize="12"
-                                           TextWrapping="Wrap" MaxHeight="36" Margin="0,6,0,12" />
+                                           TextWrapping="Wrap" MaxHeight="34" Margin="0,6,0,10" />
 
                                 <!-- Actions Bar: Availability Toggle & Edit/Delete -->
                                 <Grid Grid.Row="3">
-                                    <!-- Toggle Availability Switch (Green when available, Red/Gray when paused) -->
                                     <Button Command="{Binding DataContext.ToggleAvailabilityCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
                                             CommandParameter="{Binding}"
                                             Height="32" Padding="10,0" HorizontalAlignment="Left" Cursor="Hand" BorderThickness="0"
@@ -143,10 +155,13 @@
                                                    Foreground="#FFFFFF" FontSize="11" FontWeight="Bold" />
                                     </Button>
 
-                                    <!-- Edit & Delete -->
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                        <Button Click="EditProduct_Click" Style="{StaticResource IconButtonStyle}" Width="34" Height="34" Background="Transparent" BorderBrush="Transparent" ToolTip="Tahrirlash" AutomationProperties.Name="Tahrirlash" Margin="0,0,4,0"><controls:Icon Data="{StaticResource Ic.Pencil}" Width="18" Height="18" /></Button>
-                                        <Button Click="DeleteProduct_Click" Style="{StaticResource IconButtonStyle}" Width="34" Height="34" Background="Transparent" BorderBrush="Transparent" Foreground="#F87171" ToolTip="O‘chirish" AutomationProperties.Name="O‘chirish"><controls:Icon Data="{StaticResource Ic.Trash}" Width="18" Height="18" /></Button>
+                                        <Button Click="EditProduct_Click" Style="{StaticResource IconButtonStyle}" Width="34" Height="34" Background="Transparent" BorderBrush="Transparent" ToolTip="Tahrirlash" AutomationProperties.Name="Tahrirlash" Margin="0,0,4,0">
+                                            <controls:Icon Data="{StaticResource Ic.Pencil}" Width="18" Height="18" />
+                                        </Button>
+                                        <Button Click="DeleteProduct_Click" Style="{StaticResource IconButtonStyle}" Width="34" Height="34" Background="Transparent" BorderBrush="Transparent" Foreground="#F87171" ToolTip="O‘chirish" AutomationProperties.Name="O‘chirish">
+                                            <controls:Icon Data="{StaticResource Ic.Trash}" Width="18" Height="18" />
+                                        </Button>
                                     </StackPanel>
                                 </Grid>
                             </Grid>

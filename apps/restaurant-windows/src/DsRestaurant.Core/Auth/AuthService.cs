@@ -52,6 +52,15 @@ public class AuthService
                 return true;
             }
 
+            // No internet, or the server is restarting: the saved session is still good. Keep it and let the poller connect by itself,
+            // otherwise a computer switched on before its internet is logged out and misses every order until someone types the password.
+            if (meResult.StatusCode is not (401 or 403))
+            {
+                CurrentSession = saved;
+                AuthStateChanged?.Invoke(true);
+                return true;
+            }
+
             // Stored session invalid or expired
             await _sessionStore.ClearAsync();
             CurrentSession = null;

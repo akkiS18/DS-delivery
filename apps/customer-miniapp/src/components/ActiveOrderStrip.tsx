@@ -14,17 +14,18 @@ import { t } from '../i18n';
 export function ActiveOrderStrip({ go }: { go: (r: Route) => void }) {
   const orders = useLoad(signal => api.orders(signal), []);
   const active = orders.data ? groupOrders(orders.data.orders).active : [];
-  const first = active[0];
+  const first = active.find(o => o.needsAnswer) ?? active[0];
   if (!first) return null;
   const steps = heroSteps(first.stage, first.deliveryMode === 'PICKUP');
-  const open = () => go(active.length === 1 ? { name: 'order', id: first.id } : { name: 'orders' });
+  const stage = first.needsAnswer ? t('Taom tugabdi: javobingiz kerak') : t(STAGE_LABEL[first.stage]);
+  const open = () => go(active.length === 1 || first.needsAnswer ? { name: 'order', id: first.id } : { name: 'orders' });
   return (
     <button type="button" className="live-strip" onClick={open}
-      aria-label={t('Buyurtma {code}, {name}, {stage}', { code: first.code, name: first.restaurantName, stage: t(STAGE_LABEL[first.stage]) })}>
+      aria-label={t('Buyurtma {code}, {name}, {stage}', { code: first.code, name: first.restaurantName, stage })}>
       <span className="live-strip-ico" aria-hidden><Icon as={ChefHat} size={24} /></span>
       <span className="live-strip-body">
         <span className="live-strip-top">#{first.code} • {first.restaurantName}{active.length > 1 ? ` • +${active.length - 1}` : ''}</span>
-        <span className="live-strip-stage">{t(STAGE_LABEL[first.stage])}</span>
+        <span className="live-strip-stage">{stage}</span>
         {steps && (
           <span className="live-strip-steps" aria-hidden>
             {steps.map(s => <span key={s.key} className={s.state === 'todo' ? '' : 'on'} />)}

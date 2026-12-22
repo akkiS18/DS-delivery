@@ -23,8 +23,10 @@ class SessionStore(private val context: Context) {
     /** On duty = the app listens in the background and rings. Off = it only shows items while it is open. */
     val duty: StateFlow<Boolean> = _duty.asStateFlow()
 
-    val token: String? get() = prefs.getString(KEY_TOKEN, null)
-    val isLoggedIn: Boolean get() = _account.value != null && !token.isNullOrBlank()
+    @Volatile private var cachedToken: String? = prefs.getString(KEY_TOKEN, null)
+
+    val token: String? get() = cachedToken
+    val isLoggedIn: Boolean get() = _account.value != null && !cachedToken.isNullOrBlank()
 
     /** The last Telegram id typed on the login screen (kept after sign-out so it need not be typed again). */
     val lastTelegramId: String get() = prefs.getString(KEY_LAST_ID, null).orEmpty()
@@ -54,13 +56,15 @@ class SessionStore(private val context: Context) {
     fun save(token: String, telegramUserId: String) {
         // A different administrator on this phone must not inherit the previous PIN.
         if (prefs.getString(KEY_ID, null) != null && prefs.getString(KEY_ID, null) != telegramUserId) clearPin()
+        cachedToken = token
         prefs.edit().putString(KEY_TOKEN, token).putString(KEY_ID, telegramUserId).putString(KEY_LAST_ID, telegramUserId).apply()
         _account.value = Account(telegramUserId)
     }
 
     /** Signing out also removes the PIN: the next sign-in needs a new Telegram code and a new PIN. */
     fun clear() {
-        prefs.edit().remove(KEY_TOKEN).remove(KEY_ID).apply()
+        cachedToken = null
+        prefs.edit().remove(KEY_TOKEN).remove(KEY_ID).remove(KEY_SEEN_NEWS).apply()
         clearPin()
         _account.value = null
     }
@@ -69,6 +73,12 @@ class SessionStore(private val context: Context) {
         prefs.edit().putBoolean(KEY_DUTY, on).apply()
         _duty.value = on
     }
+
+    /** News already shown on this phone; null = never looked (see NewsTracker). */
+    var seenNews: Set<String>?
+        // One string, not a string set: the encrypted preferences read an EMPTY set back as "nothing saved".
+        get() = prefs.getString(KEY_SEEN_NEWS, null)?.split('\n')?.filter { it.isNotEmpty() }?.toSet()
+        set(value) { prefs.edit().putString(KEY_SEEN_NEWS, value?.joinToString("\n")).apply() }
 
     // ---- PIN ----
     val hasPin: Boolean get() = !prefs.getString(KEY_PIN_HASH, null).isNullOrBlank()
@@ -116,6 +126,7 @@ class SessionStore(private val context: Context) {
         const val KEY_ID = "telegram_id"
         const val KEY_LAST_ID = "last_telegram_id"
         const val KEY_DUTY = "duty"
+        const val KEY_SEEN_NEWS = "seen_news"
         const val KEY_PIN_SALT = "pin_salt"
         const val KEY_PIN_HASH = "pin_hash"
         const val KEY_PIN_LEN = "pin_len"

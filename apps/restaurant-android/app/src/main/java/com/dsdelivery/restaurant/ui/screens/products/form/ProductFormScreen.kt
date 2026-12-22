@@ -1,5 +1,14 @@
 package com.dsdelivery.restaurant.ui.screens.products.form
 
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import com.dsdelivery.restaurant.data.model.SaleHoursText
+import com.dsdelivery.restaurant.ui.screens.products.SaleHoursSheet
+import com.dsdelivery.restaurant.ui.screens.manager.LocalManagerCode
+import com.dsdelivery.restaurant.ui.screens.manager.ManagerArea
+import com.dsdelivery.restaurant.ui.screens.manager.run
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -91,6 +100,7 @@ fun ProductFormScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    val manager = LocalManagerCode.current
 
     ProductFormContent(
         state = state,
@@ -100,13 +110,21 @@ fun ProductFormScreen(
         onDescriptionChange = viewModel::onDescriptionChange,
         onCategoryChange = viewModel::onCategoryChange,
         onAvailabilityChange = viewModel::onAvailabilityChange,
-        onSaveProduct = { viewModel.saveProduct(onSuccess = onNavigateBack) },
+        onSaveProduct = {
+            val save = { viewModel.saveProduct(onSuccess = onNavigateBack) }
+            if (state.isEditMode && state.priceChanged) manager.run(ManagerArea.PRICE, save) else save()
+        },
         onImagePicked = viewModel::onImagePicked,
         onImageRemoved = viewModel::onImageRemoved,
         onImageProblem = viewModel::onImageProblem,
         onReload = viewModel::loadInitialData,
         onDismissError = viewModel::dismissError,
+        onOpenHours = { viewModel.showHours(true) },
         modifier = modifier
+    )
+    if (state.showHoursSheet) SaleHoursSheet(
+        subtitle = state.name, subject = state.name, initial = state.saleHours, busy = false,
+        onSave = viewModel::onHoursPicked, onDismiss = { viewModel.showHours(false) }
     )
 }
 
@@ -126,7 +144,8 @@ fun ProductFormContent(
     modifier: Modifier = Modifier,
     onImagePicked: (ByteArray) -> Unit = {},
     onImageRemoved: () -> Unit = {},
-    onImageProblem: (String) -> Unit = {}
+    onImageProblem: (String) -> Unit = {},
+    onOpenHours: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     val context = LocalContext.current
@@ -345,6 +364,21 @@ fun ProductFormContent(
                             uncheckedTrackColor = WarningOrange.copy(alpha = 0.5f)
                         )
                     )
+                }
+                if (state.hoursAllowed) {
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenHours).padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Schedule, contentDescription = null, tint = BrandPrimary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Sotuv soati", style = MaterialTheme.typography.bodyLarge)
+                            Text(SaleHoursText.sentence(state.saleHours), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    }
                 }
             }
 

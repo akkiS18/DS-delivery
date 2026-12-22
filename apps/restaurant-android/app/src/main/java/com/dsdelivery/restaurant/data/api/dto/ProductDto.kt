@@ -24,7 +24,13 @@ data class ProductDto(
     @SerializedName("createdAt")
     val createdAt: String? = null,
     @SerializedName("updatedAt")
-    val updatedAt: String? = null
+    val updatedAt: String? = null,
+    @SerializedName("isPackaging")
+    val isPackaging: Boolean = false,
+    @SerializedName("saleHours")
+    val saleHours: SaleHoursDto? = null,
+    @SerializedName("saleState")
+    val saleState: SaleStateDto? = null
 )
 
 /** The answer to a dish-photo upload: the new versioned (relative) URL. */

@@ -1,5 +1,7 @@
+import { WHOLE_REFUND } from '../refunds/workflow.js';
 import { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
+import { shortageMoney } from '../order-shortage/state.js';
 import { COMMISSION_RULE_CODE, SERVICE_FEE_RULE_CODE, commissionEligibility, commissionFlatSom, type NotEligibleReason } from './rules.js';
 
 type Tx = Prisma.TransactionClient;
@@ -33,7 +35,7 @@ export async function accrueCommissionTx(tx: Tx, orderId: string, actor: LedgerA
     select: {
       status: true, restaurantId: true, totalSom: true, paymentIsTest: true, serviceFeeSom: true, feeRuleCode: true,
       payment: { select: { id: true, status: true, isTest: true } },
-      refundRequests: { select: { status: true } },
+      refundRequests: { where: WHOLE_REFUND, select: { status: true } },
       events: { where: { toStatus: 'COMPLETED' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { id: true } },
     },
   });
@@ -44,8 +46,10 @@ export async function accrueCommissionTx(tx: Tx, orderId: string, actor: LedgerA
   if (!verdict.ok) return { result: 'NOT_ELIGIBLE', reason: verdict.reason };
 
   const feeOrder = order.serviceFeeSom !== null;
-  if (feeOrder && order.serviceFeeSom! <= 0) return { result: 'NOT_ELIGIBLE', reason: 'NO_FEE' };
-  const amountSom = feeOrder ? order.serviceFeeSom! : commissionFlatSom();
+  // A dish that ran out was given back with the fee hidden in its price (and a dish taken instead brought its own).
+  const feeSom = feeOrder ? order.serviceFeeSom! + (await shortageMoney(tx, orderId)).feeDeltaSom : 0;
+  if (feeOrder && feeSom <= 0) return { result: 'NOT_ELIGIBLE', reason: 'NO_FEE' };
+  const amountSom = feeOrder ? feeSom : commissionFlatSom();
   const ruleCode = feeOrder ? SERVICE_FEE_RULE_CODE : COMMISSION_RULE_CODE;
   const entry = await tx.commissionEntry.create({
     data: {

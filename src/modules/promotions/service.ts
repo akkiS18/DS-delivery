@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { db } from '../../lib/db.js';
+import { SALE_SELECT, saleClock, saleState } from '../restaurant-catalog/sale-hours.js';
 import { sniffImage } from '../refunds/receipts.js';
 import { isSupportAdmin } from '../support/service.js';
 
@@ -20,7 +21,7 @@ export async function publicBanners(now = new Date()) {
     orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], take: 10,
     select: {
       id: true, title: true, restaurantId: true, promotionId: true, image: { select: { version: true } },
-      promotion: { select: { isActive: true, restaurantId: true, restaurant: { select: { isActive: true } }, products: { where: { product: { isAvailable: true, archivedAt: null } }, select: { productId: true }, take: 1 } } },
+      promotion: { select: { isActive: true, restaurantId: true, restaurant: { select: { isActive: true, workingHours: true, timezone: true } }, products: { where: { product: { isAvailable: true, archivedAt: null } }, select: { product: { select: SALE_SELECT } } } } },
       restaurant: { select: { isActive: true } },
     },
   });
@@ -33,7 +34,12 @@ export async function publicBanners(now = new Date()) {
   const dealGroupOf = new Map<string, string>();
   for (const g of dealGroups) if (!dealGroupOf.has(g.restaurantId)) dealGroupOf.set(g.restaurantId, g.id);
   return rows.flatMap(b => {
-    if (b.promotionId && (!b.promotion?.isActive || !b.promotion.restaurant.isActive || b.promotion.products.length === 0)) return [];
+    if (b.promotionId && (!b.promotion?.isActive || !b.promotion.restaurant.isActive)) return [];
+    // A 1+1 slide shows only while at least one of its dishes is on sale (its sale hours count too).
+    if (b.promotion) {
+      const clock = saleClock(b.promotion.restaurant, now);
+      if (!b.promotion.products.some(x => saleState(x.product, clock).onSale)) return [];
+    }
     if (!b.promotionId && b.restaurantId && !b.restaurant?.isActive) return [];
     const restaurantId = b.promotion?.restaurantId ?? b.restaurantId ?? null;
     const categoryId = !b.promotionId && restaurantId ? dealGroupOf.get(restaurantId) : undefined;

@@ -1,10 +1,10 @@
 package com.dsdelivery.admin.ui
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,7 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,8 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dsdelivery.admin.AdminApp
 import com.dsdelivery.admin.BuildConfig
+import com.dsdelivery.admin.OpenRequest
+import com.dsdelivery.admin.core.Notifier
 import com.dsdelivery.admin.core.PinLock
 import com.dsdelivery.admin.data.ApiResult
 import com.dsdelivery.admin.service.WatchService
@@ -48,16 +50,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // No screenshots and no preview in the recent-apps list: the screen shows restaurant phones and order details.
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // Screenshots and the recent-apps preview are allowed (owner 2026-12-15: the block only got in the way).
         val app = application as AdminApp
+        readiness = Readiness.read(this)
+        if (savedInstanceState == null) takeOpenRequest(intent)
         setContent {
             DSAdminTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    val account by app.session.account.collectAsState()
+                    val account by app.session.account.collectAsStateWithLifecycle()
                     // Re-read when the account changes: a fresh sign-in has no PIN yet.
                     var pinSet by remember(account) { mutableStateOf(app.session.hasPin) }
                     var forceManual by remember { mutableStateOf(false) }
+                    val currentReadiness = readiness ?: Readiness(notifications = true, battery = true, volume = true, fullScreen = true, popups = true)
                     when {
                         account == null && BuildConfig.DEBUG && !forceManual -> StagingEnterScreen(
                             onSignedIn = {
@@ -68,14 +72,28 @@ class MainActivity : ComponentActivity() {
                             onManualLogin = { forceManual = true },
                         )
                         account == null -> LoginScreen(onSignedIn = { onSignedIn() })
-                        BuildConfig.DEBUG -> MainScreen(readiness = readiness ?: Readiness.read(this), onReadinessChanged = { refreshReadiness() })
+                        BuildConfig.DEBUG -> MainScreen(readiness = currentReadiness, onReadinessChanged = { refreshReadiness() })
                         !pinSet -> PinScreen(create = true, onDone = { pinSet = true; unlocked = true; startListening() })
                         !unlocked -> PinScreen(create = false, onDone = { unlocked = true })
-                        else -> MainScreen(readiness = readiness ?: Readiness.read(this), onReadinessChanged = { refreshReadiness() })
+                        else -> MainScreen(readiness = currentReadiness, onReadinessChanged = { refreshReadiness() })
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeOpenRequest(intent)
+    }
+
+    /** The app's own notifications say what they are about; anything else that starts the app carries nothing. */
+    private fun takeOpenRequest(intent: Intent?) {
+        val kind = intent?.getStringExtra(Notifier.EXTRA_OPEN) ?: return
+        val ticketId = intent.getStringExtra(Notifier.EXTRA_TICKET)
+        intent.removeExtra(Notifier.EXTRA_OPEN)
+        intent.removeExtra(Notifier.EXTRA_TICKET)
+        (application as AdminApp).openRequest.value = OpenRequest(kind, ticketId)
     }
 
     override fun onStart() {

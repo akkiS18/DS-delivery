@@ -11,6 +11,11 @@ public static class AppSettings
     private sealed class Data
     {
         public bool HideToTrayOnClose { get; set; } = true;
+        public double? WindowLeft { get; set; }
+        public double? WindowTop { get; set; }
+        public double? WindowWidth { get; set; }
+        public double? WindowHeight { get; set; }
+        public bool? WindowMaximized { get; set; }
     }
 
     private static readonly string FilePath = Path.Combine(
@@ -30,6 +35,26 @@ public static class AppSettings
             Current.HideToTrayOnClose = value;
             Save();
         }
+    }
+
+    public static double? WindowLeft => Current.WindowLeft;
+    public static double? WindowTop => Current.WindowTop;
+    public static double? WindowWidth => Current.WindowWidth;
+    public static double? WindowHeight => Current.WindowHeight;
+    public static bool? WindowMaximized => Current.WindowMaximized;
+
+    public static void SaveWindowBounds(double left, double top, double width, double height, bool maximized)
+    {
+        if (!double.IsFinite(left) || !double.IsFinite(top) || !double.IsFinite(width) || !double.IsFinite(height)) return;
+        if (width < 320 || height < 320) return;
+
+        var d = Current;
+        d.WindowLeft = left;
+        d.WindowTop = top;
+        d.WindowWidth = width;
+        d.WindowHeight = height;
+        d.WindowMaximized = maximized;
+        Save();
     }
 
     private static Data Load()

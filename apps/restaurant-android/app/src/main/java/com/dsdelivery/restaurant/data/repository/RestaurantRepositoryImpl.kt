@@ -12,6 +12,7 @@ import com.dsdelivery.restaurant.data.api.dto.CreateCategoryRequestDto
 import com.dsdelivery.restaurant.data.api.dto.CreateProductRequestDto
 import com.dsdelivery.restaurant.data.api.dto.LoginRequestDto
 import com.dsdelivery.restaurant.data.api.dto.OrderDto
+import com.dsdelivery.restaurant.data.api.dto.PushTokenRequestDto
 import com.dsdelivery.restaurant.data.api.dto.PrepTimeRequestDto
 import com.dsdelivery.restaurant.data.api.dto.PreparingOrderRequestDto
 import com.dsdelivery.restaurant.data.api.dto.ReadyOrderRequestDto
@@ -35,6 +36,12 @@ import com.dsdelivery.restaurant.data.model.FinanceSummary
 import com.dsdelivery.restaurant.data.model.Order
 import com.dsdelivery.restaurant.data.model.OrdersPage
 import com.dsdelivery.restaurant.data.model.Product
+import com.dsdelivery.restaurant.data.model.SaleAction
+import com.dsdelivery.restaurant.data.model.SaleHours
+import com.dsdelivery.restaurant.data.api.dto.ProductDto
+import com.dsdelivery.restaurant.data.api.dto.SaleOverrideRequestDto
+import com.dsdelivery.restaurant.data.api.dto.SetSaleHoursRequestDto
+import com.dsdelivery.restaurant.data.api.dto.toDto
 import com.dsdelivery.restaurant.data.model.Resource
 import com.dsdelivery.restaurant.data.model.Restaurant
 import com.dsdelivery.restaurant.data.model.RestaurantMenu
@@ -50,7 +57,10 @@ import java.net.UnknownHostException
 
 class RestaurantRepositoryImpl(
     private val apiClient: ApiClient,
-    private val sessionManager: SessionManager
+    private val sessionManager: SessionManager,
+    /** Every order / reservation list the server sends passes here too (the receipt printer listens). */
+    private val onOrders: (List<Order>) -> Unit = {},
+    private val onReservations: (com.dsdelivery.restaurant.data.model.ReservationsReport) -> Unit = {}
 ) : RestaurantRepository {
 
     override val sessionState: StateFlow<SessionState> = sessionManager.sessionState
@@ -145,6 +155,26 @@ class RestaurantRepositoryImpl(
         }
     }
 
+    override suspend fun registerPushToken(token: String): Resource<Unit> {
+        return try {
+            val res = apiClient.service.registerPushToken(PushTokenRequestDto(token))
+            if (res.isSuccessful) Resource.Success(Unit)
+            else Resource.Error("Push token saqlanmadi (${res.code()})")
+        } catch (e: Exception) {
+            Resource.Error(parseGenericException(e), e)
+        }
+    }
+
+    override suspend fun clearPushToken(): Resource<Unit> {
+        return try {
+            val res = apiClient.service.clearPushToken()
+            if (res.isSuccessful) Resource.Success(Unit)
+            else Resource.Error("Push token o‘chirilmadi (${res.code()})")
+        } catch (e: Exception) {
+            Resource.Error(parseGenericException(e), e)
+        }
+    }
+
     // --- Public / Read-Only Menu (Demo Mode) ---
 
     override suspend fun getPublicMenu(slug: String): Resource<RestaurantMenu> {
@@ -222,23 +252,25 @@ class RestaurantRepositoryImpl(
 
     // --- Stage 5B: Real Protected Products CRUD ---
 
+    private fun ProductDto.toDomain() = Product(
+        id = id,
+        name = name,
+        description = description,
+        priceSom = priceSom,
+        imageUrl = apiClient.absoluteUrl(imageUrl),
+        categoryId = categoryId,
+        isAvailable = isAvailable,
+        archivedAt = archivedAt,
+        version = version,
+        isPackaging = isPackaging,
+        saleHours = saleHours?.toDomain(),
+        sale = saleState?.toDomain()
+    )
+
     override suspend fun getProducts(includeArchived: Boolean): Resource<List<Product>> {
         return try {
             val response = apiClient.service.getProducts(includeArchived = includeArchived)
-            val list = response.products.map { dto ->
-                Product(
-                    id = dto.id,
-                    name = dto.name,
-                    description = dto.description,
-                    priceSom = dto.priceSom,
-                    imageUrl = apiClient.absoluteUrl(dto.imageUrl),
-                    categoryId = dto.categoryId,
-                    isAvailable = dto.isAvailable,
-                    archivedAt = dto.archivedAt,
-                    version = dto.version
-                )
-            }
-            Resource.Success(list)
+            Resource.Success(response.products.map { it.toDomain() })
         } catch (e: HttpException) {
             Resource.Error(parseErrorMessage(e), e)
         } catch (e: Exception) {
@@ -295,7 +327,8 @@ class RestaurantRepositoryImpl(
         priceSom: Int,
         description: String?,
         categoryId: String?,
-        isAvailable: Boolean
+        isAvailable: Boolean,
+        saleHours: SaleHours?
     ): Resource<Product> {
         return try {
             // Strict payload: no imageUrl or id (per Stage 5B contract)
@@ -304,21 +337,11 @@ class RestaurantRepositoryImpl(
                 priceSom = priceSom,
                 description = description?.trim()?.ifBlank { null },
                 categoryId = categoryId,
-                isAvailable = isAvailable
+                isAvailable = isAvailable,
+                saleHours = saleHours?.toDto()
             )
             val dto = apiClient.service.createProduct(payload)
-            val product = Product(
-                id = dto.id,
-                name = dto.name,
-                description = dto.description,
-                priceSom = dto.priceSom,
-                imageUrl = apiClient.absoluteUrl(dto.imageUrl),
-                categoryId = dto.categoryId,
-                isAvailable = dto.isAvailable,
-                archivedAt = dto.archivedAt,
-                version = dto.version
-            )
-            Resource.Success(product)
+            Resource.Success(dto.toDomain())
         } catch (e: HttpException) {
             Resource.Error(parseErrorMessage(e), e)
         } catch (e: Exception) {
@@ -344,18 +367,7 @@ class RestaurantRepositoryImpl(
                 version = version
             )
             val dto = apiClient.service.updateProduct(id, payload)
-            val product = Product(
-                id = dto.id,
-                name = dto.name,
-                description = dto.description,
-                priceSom = dto.priceSom,
-                imageUrl = apiClient.absoluteUrl(dto.imageUrl),
-                categoryId = dto.categoryId,
-                isAvailable = dto.isAvailable,
-                archivedAt = dto.archivedAt,
-                version = dto.version
-            )
-            Resource.Success(product)
+            Resource.Success(dto.toDomain())
         } catch (e: HttpException) {
             Resource.Error(parseErrorMessage(e), e)
         } catch (e: Exception) {
@@ -374,18 +386,27 @@ class RestaurantRepositoryImpl(
                 version = version
             )
             val dto = apiClient.service.updateProductAvailability(id, payload)
-            val product = Product(
-                id = dto.id,
-                name = dto.name,
-                description = dto.description,
-                priceSom = dto.priceSom,
-                imageUrl = apiClient.absoluteUrl(dto.imageUrl),
-                categoryId = dto.categoryId,
-                isAvailable = dto.isAvailable,
-                archivedAt = dto.archivedAt,
-                version = dto.version
-            )
-            Resource.Success(product)
+            Resource.Success(dto.toDomain())
+        } catch (e: HttpException) {
+            Resource.Error(parseErrorMessage(e), e)
+        } catch (e: Exception) {
+            Resource.Error(parseGenericException(e), e)
+        }
+    }
+
+    override suspend fun setSaleHours(productIds: List<String>, hours: SaleHours?): Resource<List<Product>> {
+        return try {
+            Resource.Success(apiClient.service.setSaleHours(SetSaleHoursRequestDto(productIds, hours?.toDto())).products.map { it.toDomain() })
+        } catch (e: HttpException) {
+            Resource.Error(parseErrorMessage(e), e)
+        } catch (e: Exception) {
+            Resource.Error(parseGenericException(e), e)
+        }
+    }
+
+    override suspend fun setSaleOverride(id: String, action: SaleAction): Resource<Product> {
+        return try {
+            Resource.Success(apiClient.service.setSaleOverride(id, SaleOverrideRequestDto(action.name)).toDomain())
         } catch (e: HttpException) {
             Resource.Error(parseErrorMessage(e), e)
         } catch (e: Exception) {
@@ -500,7 +521,7 @@ class RestaurantRepositoryImpl(
 
     override suspend fun getOrders(filter: String, cursor: String?): Resource<OrdersPage> {
         return try {
-            Resource.Success(apiClient.service.getOrders(filter = filter, cursor = cursor).toDomain())
+            Resource.Success(apiClient.service.getOrders(filter = filter, cursor = cursor).toDomain().also { onOrders(it.orders) })
         } catch (e: HttpException) {
             Resource.Error(parseErrorMessage(e), e)
         } catch (e: Exception) {
@@ -511,7 +532,7 @@ class RestaurantRepositoryImpl(
     override suspend fun getOrder(id: String): Resource<Order> {
         return try {
             val response = apiClient.service.getOrder(id.trim())
-            Resource.Success(response.toDomain())
+            Resource.Success(response.toDomain().also { onOrders(listOf(it)) })
         } catch (e: HttpException) {
             Resource.Error(parseErrorMessage(e), e)
         } catch (e: Exception) {
@@ -522,7 +543,7 @@ class RestaurantRepositoryImpl(
     /** Runs one order mutation; the backend answers with the order as it is after the action. */
     private suspend fun orderAction(call: suspend () -> OrderDto): Resource<Order> {
         return try {
-            Resource.Success(call().toDomain())
+            Resource.Success(call().toDomain().also { onOrders(listOf(it)) })
         } catch (e: HttpException) {
             Resource.Error(parseErrorMessage(e), e)
         } catch (e: Exception) {
@@ -541,6 +562,14 @@ class RestaurantRepositoryImpl(
 
     override suspend fun setPrepTime(id: String, minutes: Int?, expectedStatus: String?): Resource<Order> =
         orderAction { apiClient.service.setPrepTime(id, PrepTimeRequestDto(minutes, expectedStatus)) }
+
+    override suspend fun askShortage(id: String, itemIds: List<String>, menu: String): Resource<Order> =
+        orderAction { apiClient.service.askShortage(id, com.dsdelivery.restaurant.data.api.dto.AskShortageRequestDto(itemIds, menu)) }
+    override suspend fun withdrawShortage(id: String): Resource<Order> = orderAction { apiClient.service.shortageStep(id, "withdraw") }
+    override suspend fun seeShortage(id: String): Resource<Order> = orderAction { apiClient.service.shortageStep(id, "seen") }
+    override suspend fun getShortageAnswers() = call {
+        apiClient.service.getShortageAnswers().answers.orEmpty().mapNotNull { a -> a.shortage?.toDomain()?.let { com.dsdelivery.restaurant.data.model.ShortageAnswer(a.orderId, a.orderCode, it) } }
+    }
 
     override suspend fun setOrderReady(id: String, expectedStatus: String?, selfDelivery: Boolean): Resource<Order> =
         orderAction { apiClient.service.markOrderReady(id, ReadyOrderRequestDto(delivery = if (selfDelivery) "SELF" else null, expectedStatus = expectedStatus)) }
@@ -568,10 +597,9 @@ class RestaurantRepositoryImpl(
 
     // --- Stage 4: Operations & Settings ---
 
-    override suspend fun updateRestaurantStatus(isPaused: Boolean): Resource<Unit> {
+    override suspend fun updateRestaurantStatus(request: UpdateStatusRequestDto): Resource<RestaurantOperationsConfig> {
         return try {
-            apiClient.service.updateOperationsStatus(UpdateStatusRequestDto(isPaused))
-            Resource.Success(Unit)
+            Resource.Success(apiClient.service.updateOperationsStatus(request).toDomain())
         } catch (e: HttpException) {
             Resource.Error(parseErrorMessage(e), e)
         } catch (e: Exception) {
@@ -676,6 +704,9 @@ class RestaurantRepositoryImpl(
 
     override suspend fun getFinanceState(): Resource<com.dsdelivery.restaurant.data.api.dto.FinanceStateDto> = call { apiClient.service.getFinanceState() }
 
+    override suspend fun setManagerLocks(locks: com.dsdelivery.restaurant.data.api.dto.ManagerLocksDto): Resource<com.dsdelivery.restaurant.data.api.dto.FinanceStateDto> =
+        call { apiClient.service.setManagerLocks(locks) }
+
     override suspend fun unlockFinance(pin: String): com.dsdelivery.restaurant.data.model.FinanceUnlock {
         return try {
             val response = apiClient.service.unlockFinance(com.dsdelivery.restaurant.data.api.dto.FinanceUnlockRequestDto(pin))
@@ -704,6 +735,8 @@ class RestaurantRepositoryImpl(
         apiClient.service.getFinanceLedger(filter = filter, from = from, to = to, cursor = cursor, limit = 30)
     }
 
+    override suspend fun getMissedOrders(period: String): Resource<com.dsdelivery.restaurant.data.api.dto.MissedReportDto> = call { apiClient.service.getMissedOrders(period) }
+
     // --- Ratings (read-only) ---
 
     override suspend fun getRatings(): Resource<com.dsdelivery.restaurant.data.model.RatingsReport> {
@@ -719,7 +752,7 @@ class RestaurantRepositoryImpl(
     // --- Table reservations ---
 
     override suspend fun getReservations(): Resource<com.dsdelivery.restaurant.data.model.ReservationsReport> = call {
-        apiClient.service.getReservations().toDomain()
+        apiClient.service.getReservations().toDomain().also(onReservations)
     }
 
     override suspend fun markReservationSeen(id: String): Resource<Unit> = call { apiClient.service.markReservationSeen(id) }
@@ -733,6 +766,19 @@ class RestaurantRepositoryImpl(
     override suspend fun updateReservationSettings(enabled: Boolean, depositSom: Int): Resource<Unit> = call {
         apiClient.service.updateReservationSettings(com.dsdelivery.restaurant.data.api.dto.ReservationSettingsRequestDto(enabled, depositSom))
     }
+
+    // --- Conversations ---
+
+    override suspend fun getChats() = call { apiClient.service.getChats() }
+    override suspend fun getChat(id: String) = call { apiClient.service.getChat(id) }
+    override suspend fun sendChatMessage(target: com.dsdelivery.restaurant.data.chat.ChatTarget, text: String, topic: String?, key: String): Resource<Unit> = call {
+        if (target.chatId != null) apiClient.service.writeToChat(target.chatId, com.dsdelivery.restaurant.data.api.dto.ChatSendDto(text, key))
+        else apiClient.service.writeToDs(com.dsdelivery.restaurant.data.api.dto.ChatToDsDto(text, key, target.orderId, topic))
+        Unit
+    }
+    override suspend fun requestSupportCall(phone: String, key: String): Resource<Unit> = call { apiClient.service.requestSupportCall(com.dsdelivery.restaurant.data.api.dto.ChatCallRequestDto(phone, key, null)); Unit }
+    override suspend fun cancelChatCall(messageId: String): Resource<Unit> = call { apiClient.service.cancelChatCall(messageId); Unit }
+    override suspend fun moveChatToDs(id: String, reason: String): Resource<Unit> = call { apiClient.service.moveChatToDs(id, com.dsdelivery.restaurant.data.api.dto.ChatMoveDto(reason)); Unit }
 
     private suspend fun <T> call(block: suspend () -> T): Resource<T> =
         try {
@@ -803,14 +849,19 @@ class RestaurantRepositoryImpl(
                 "CARD_LIMIT" -> "Kartalar soni chegaraga yetdi."
                 "CARD_PENDING_LIMIT" -> "Tasdiq kutayotgan kartalar bor. Administrator tasdiqlagach yana qo‘shing."
                 "NOT_APPROVED" -> "Karta hali tasdiqlanmagan."
+                "CHAT_CLOSED" -> "Bu suhbat yopilgan yoki DSga o‘tkazilgan."
+                "CHAT_STALE" -> "So‘rovga allaqachon javob berilgan. Yangilandi."
                 "KARTA_YOQ" -> "Bronni yoqish uchun avval Sozlamalarda faol to‘lov kartasini qo‘shing."
                 else -> "Bajarib bo‘lmadi. Yangilab, qayta urinib ko‘ring."
             }
             422 -> when (parsedCode) {
                 "INVALID_CATEGORY" -> "Toifa noto‘g‘ri tanlangan."
+                "PACKAGING_NO_SALE_HOURS" -> "Idishga sotuv soati qo‘yilmaydi."
                 else -> "Ma‘lumotlar noto‘g‘ri."
             }
+            423 -> "Rahbar kodi kerak. Qayta urinib, kodni kiriting."
             429 -> when (parsedCode) {
+                "CHAT_TOO_MANY" -> "Ketma-ket juda ko‘p xabar. Javobni kuting."
                 "TOO_MANY_ATTEMPTS" -> "Juda ko‘p urinish. Birozdan keyin qayta urining."
                 else -> "Juda ko‘p so‘rov. Birozdan keyin qayta urining."
             }

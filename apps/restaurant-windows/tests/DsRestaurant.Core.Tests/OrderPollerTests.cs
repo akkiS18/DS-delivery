@@ -154,4 +154,67 @@ public class OrderPollerTests
         poller.IsRunning.Should().BeFalse();
         poller.ConnectionState.Should().Be(PollerConnectionState.Offline);
     }
+
+    [Fact]
+    public async Task Poller_PollNow_AfterFailures_AsksAgainAtOnce()
+    {
+        int calls = 0;
+        var mockHttp = new MockHttpMessageHandler();
+        mockHttp.When(HttpMethod.Get, $"{BaseUrl}api/v1/restaurant/orders*").Respond(_ =>
+        {
+            if (Interlocked.Increment(ref calls) == 1) throw new HttpRequestException("no internet");
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"orders":[],"counts":{"new":0}}""") };
+        });
+        var api = new RestaurantApi(mockHttp.ToHttpClient(), BaseUrl) { AccessToken = "valid-token" };
+        var poller = new OrderPoller(api, new NewOrderAttention(), new TestAlarmSink());
+        var failed = new TaskCompletionSource<bool>();
+        var connected = new TaskCompletionSource<bool>();
+        poller.OnConnectionStateChanged += state =>
+        {
+            if (state == PollerConnectionState.Retrying) failed.TrySetResult(true);
+            if (state == PollerConnectionState.Connected) connected.TrySetResult(true);
+        };
+
+        poller.Start();
+        (await Task.WhenAny(failed.Task, Task.Delay(2000))).Should().Be(failed.Task);
+        poller.PollNow();
+
+        // Far below the normal 5 s wait.
+        (await Task.WhenAny(connected.Task, Task.Delay(2000))).Should().Be(connected.Task);
+        poller.Stop();
+    }
+
+    [Fact]
+    public async Task Poller_PollNow_LeavesARequestHangingOnADeadConnection()
+    {
+        int calls = 0;
+        var firstStarted = new TaskCompletionSource<bool>();
+        var handler = new HangingFirstCallHandler(() =>
+        {
+            if (Interlocked.Increment(ref calls) > 1) return false;
+            firstStarted.TrySetResult(true);
+            return true;
+        });
+        var api = new RestaurantApi(new HttpClient(handler), BaseUrl) { AccessToken = "valid-token" };
+        var poller = new OrderPoller(api, new NewOrderAttention(), new TestAlarmSink());
+        var updated = new TaskCompletionSource<bool>();
+        poller.OnOrdersUpdated += () => updated.TrySetResult(true);
+
+        poller.Start();
+        await firstStarted.Task;
+        poller.PollNow();
+
+        (await Task.WhenAny(updated.Task, Task.Delay(2000))).Should().Be(updated.Task);
+        poller.IsRunning.Should().BeTrue();
+        poller.Stop();
+    }
+
+    private sealed class HangingFirstCallHandler(Func<bool> hang) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (hang()) await Task.Delay(Timeout.Infinite, ct);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"orders":[],"counts":{"new":0}}""") };
+        }
+    }
 }

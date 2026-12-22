@@ -185,6 +185,10 @@ async function completeTx(tx: Prisma.TransactionClient, p: LinkPrincipal, attemp
     finalId = t.id;
     const orders = await tx.order.updateMany({ where: { customerId: guest.id }, data: { customerId: t.id } });
     const tickets = await tx.supportTicket.updateMany({ where: { customerId: guest.id }, data: { customerId: t.id } });
+    // Feedback to restaurants moves too. One open order-less conversation per restaurant: where the target already has one, the guest's is closed first.
+    const open = await tx.restaurantChat.findMany({ where: { customerId: t.id, kind: 'FEEDBACK', orderId: null, status: 'OPEN' }, select: { restaurantId: true } });
+    await tx.restaurantChat.updateMany({ where: { customerId: guest.id, orderId: null, status: 'OPEN', restaurantId: { in: open.map(c => c.restaurantId) } }, data: { status: 'CLOSED' } });
+    await tx.restaurantChat.updateMany({ where: { customerId: guest.id }, data: { customerId: t.id } });
     const theirs = await tx.customerAddress.findMany({ where: { customerId: t.id } });
     const seen = new Set(theirs.map(x => norm(x.addressText)));
     const mine = await tx.customerAddress.findMany({ where: { customerId: guest.id }, orderBy: [{ isDefault: 'desc' }, { createdAt: 'asc' }] });
@@ -206,7 +210,7 @@ async function completeTx(tx: Prisma.TransactionClient, p: LinkPrincipal, attemp
     summary = { merged: true, orders: orders.count, tickets: tickets.count, addressesMoved: moved, addressesDuplicate: dropped, phoneAdopted: adoptPhone };
   }
   // the old credential must not outlive the link: revoke every session of the guest row, then issue a fresh one for the final profile
-  await tx.guestSession.updateMany({ where: { customerId: guest.id, revokedAt: null }, data: { revokedAt: now, revokedReason: 'TELEGRAM_LINKED' } });
+  await tx.guestSession.updateMany({ where: { customerId: guest.id, revokedAt: null }, data: { revokedAt: now, revokedReason: 'TELEGRAM_LINKED', pushToken: null, pushTokenUpdatedAt: null } });
   const session = await issueSession(tx, finalId, null, now);
   await tx.telegramLinkAttempt.update({ where: { id: a.id }, data: { status: 'COMPLETED', completedAt: now, targetCustomerId: finalId, mergeSummary: summary } });
   return { result: 'COMPLETED', merged: summary.merged === true, session, summary };

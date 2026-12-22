@@ -79,8 +79,17 @@ data class CourierInfo(
     val phone: String? = null,
     val assignedAt: String? = null,
     val pickedUpAt: String? = null,
-    val deliveredAt: String? = null
+    val deliveredAt: String? = null,
+    /** Null when his place is not known right now. */
+    val arrival: CourierArrival? = null,
+    /** Three digits to tell him when handing the food over; null = none or already taken. */
+    val handoverCode: String? = null
 )
+
+data class CourierArrival(val minutes: Int, val meters: Int, val progress: Float?) {
+    val atDoor: Boolean get() = minutes == 0
+    val distanceText: String get() = if (meters < 1000) "${(meters + 5) / 10 * 10} m qoldi" else "${String.format(java.util.Locale.US, "%.1f", meters / 1000f).replace('.', ',')} km qoldi"
+}
 
 /** Restaurant-side order actions exposed by the backend. The server decides which are currently allowed. */
 enum class OrderAction {
@@ -187,7 +196,11 @@ data class OrderItem(
     val name: String,
     val unitSom: Int,
     val quantity: Int,
-    val subtotalSom: Int
+    val subtotalSom: Int,
+    /** The order line: names it when the dish ran out. Null from an older server. */
+    val id: String? = null,
+    /** Packaging the server added, not a dish. */
+    val packaging: Boolean = false
 ) {
     val formattedSubtotal: String
         get() {
@@ -260,8 +273,15 @@ data class Order(
     val menuProblems: List<String> = emptyList(),
     val refund: RefundInfo? = null,
     /** Exception states that need a human: VERIFY_PAYMENT, PRICE_CHANGED, AUTO_START_FAILED, TAXI_NEEDS_HELP, ... */
-    val attention: List<String> = emptyList()
+    val attention: List<String> = emptyList(),
+    /** "Bitta taom tugagan": the newest question to the customer and the answer; null = never asked. */
+    val shortage: Shortage? = null,
+    /** The server lets the kitchen ask about a dish now. */
+    val canAskShortage: Boolean = false
 ) {
+    /** The customer is still choosing (or paying the difference): nothing to accept or cook yet. */
+    val waitsForCustomer: Boolean get() = shortage?.open == true
+
     val formattedTotal: String
         get() {
             val fmt = NumberFormat.getNumberInstance(Locale("uz", "UZ"))

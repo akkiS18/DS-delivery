@@ -1,4 +1,6 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
+import { dangerButton, okButton } from './buttons.js';
+import { withAdminTopic } from './admin-topics.js';
 import { isSupportAdmin, supportAdminIds } from '../modules/support/service.js';
 import { cardForAdmin, cardsForAdmin, decideCard, groupCard, markAnnounced, unannouncedPending, type CardStatus } from '../modules/restaurant-cards/service.js';
 
@@ -19,7 +21,7 @@ export async function renderPendingCard(cardId: string): Promise<{ text: string;
     '',
     c.restaurant ? '⚠️ Mijozlarning puli shu kartaga tushadi. Restoran egasiga qo‘ng‘iroq qilib, karta aynan restoranniki ekanini tasdiqlang. Ishonchingiz komil bo‘lmasa rad eting.' : '⚠️ Mijozlarning puli shu kartaga tushadi. Raqam va egasining ismi o‘zingiz yozganiga mosligini tekshiring. Noto‘g‘ri bo‘lsa rad eting.',
   ].join('\n');
-  return { text, keyboard: Markup.inlineKeyboard([[Markup.button.callback('✅ Tasdiqlash', `card:ask:${c.id}`), Markup.button.callback('❌ Rad etish', `card:no:${c.id}`)]]) };
+  return { text, keyboard: Markup.inlineKeyboard([[okButton('✅ Tasdiqlash', `card:ask:${c.id}`), dangerButton('❌ Rad etish', `card:no:${c.id}`)]]) };
 }
 
 /** Sends new pending cards to every support admin; a card is marked announced once at least one admin received it. */
@@ -35,7 +37,7 @@ export async function announcePendingCards(bot: Sender, log: (line: string) => v
     if (!view) { await markAnnounced(id); continue; }
     let ok = 0;
     for (const admin of admins) {
-      try { await bot.telegram.sendMessage(admin, view.text, { parse_mode: 'HTML', reply_markup: view.keyboard.reply_markup }); ok++; }
+      try { await withAdminTopic(bot, 'MONEY').telegram.sendMessage(admin, view.text, { parse_mode: 'HTML', reply_markup: view.keyboard.reply_markup }); ok++; }
       catch (err) { log(`[CARD ADMIN] send failed: ${err instanceof Error ? err.message.slice(0, 100) : 'error'}`); }
     }
     if (ok > 0) { await markAnnounced(id); sent++; }
@@ -91,7 +93,7 @@ export function registerCardAdminHandlers<C extends Context>(bot: Telegraf<C>): 
     const [, action, id] = ctx.match as unknown as [string, 'ask' | 'yes' | 'no' | 'back', string];
     if (action === 'ask') {
       // Approval is a deliberate two-step action: a stray tap must not send customers' money to a card.
-      await ctx.editMessageReplyMarkup(Markup.inlineKeyboard([[Markup.button.callback('✅ Ha, aniq tasdiqlayman', `card:yes:${id}`), Markup.button.callback('⬅️ Orqaga', `card:back:${id}`)]]).reply_markup).catch(() => undefined);
+      await ctx.editMessageReplyMarkup(Markup.inlineKeyboard([[okButton('✅ Ha, aniq tasdiqlayman', `card:yes:${id}`), Markup.button.callback('⬅️ Orqaga', `card:back:${id}`)]]).reply_markup).catch(() => undefined);
     } else if (action === 'back') {
       const v = await renderPendingCard(id);
       if (v) await ctx.editMessageReplyMarkup(v.keyboard.reply_markup).catch(() => undefined);

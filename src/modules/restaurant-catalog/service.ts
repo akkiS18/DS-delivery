@@ -1,6 +1,8 @@
 import { Prisma, type Category, type Product } from '@prisma/client';
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
+import { requireManager } from '../restaurant-finance/pin.js';
+import { overrideFor, readSaleHours, saleClock, saleHoursSchema, saleState, type SaleAction, type SaleClock, type SaleHours } from './sale-hours.js';
 
 export class CatalogError extends Error {
   constructor(readonly statusCode: number, code: string) { super(code); }
@@ -18,6 +20,7 @@ export const productCreateSchema = z.object({
   priceSom: z.number().int().min(100).max(100_000_000),
   categoryId: id.nullable().optional(),
   isAvailable: z.boolean().optional(),
+  saleHours: saleHoursSchema.nullable().optional(),
 }).strict();
 export const productUpdateSchema = z.object({
   name,
@@ -27,6 +30,12 @@ export const productUpdateSchema = z.object({
   version,
 }).strict();
 export const availabilitySchema = z.object({ isAvailable: z.boolean(), version: version.optional() }).strict();
+export const saleHoursUpdateSchema = z.object({ saleHours: saleHoursSchema.nullable(), version }).strict();
+export const saleHoursBulkSchema = z.object({
+  productIds: z.array(id).min(1).max(200).refine(x => new Set(x).size === x.length, { message: 'productIds' }),
+  saleHours: saleHoursSchema.nullable(),
+}).strict();
+export const saleOverrideSchema = z.object({ action: z.enum(['SOLD_OUT_TODAY', 'ON_NOW', 'CLEAR']) }).strict();
 export const categoryCreateSchema = z.object({
   name: z.string().trim().min(1).max(60),
   position: z.number().int().min(0).max(10_000).optional(),
@@ -39,19 +48,32 @@ export const categoryUpdateSchema = z.object({
 
 // ---- views (no internal fields) ----
 // imageUrl: the restaurant's own uploaded photo (a relative URL the apps put after the server address) wins over a legacy external link.
-const productView = (p: Product, imageVersion: number | null = null) => ({
+// isAvailable stays the RAW switch (an installed older app writes that field); what is on sale now is `saleState`, computed by the server so no app repeats the rule.
+const productView = (p: Product, clock: SaleClock, imageVersion: number | null = null) => ({
   id: p.id, name: p.name, description: p.description, priceSom: p.priceSom, isAvailable: p.isAvailable,
   categoryId: p.categoryId, imageUrl: imageVersion === null ? p.imageUrl : `/api/v1/miniapp/products/${p.id}/image?v=${imageVersion}`, archivedAt: p.archivedAt?.toISOString() ?? null,
   version: p.version, createdAt: p.createdAt.toISOString(), updatedAt: p.updatedAt.toISOString(),
+  isPackaging: p.isPackaging, saleHours: readSaleHours(p.saleHours), saleState: saleStateView(p, clock),
 });
+function saleStateView(p: Product, clock: SaleClock) {
+  const s = saleState(p, clock);
+  return { onSale: s.onSale, reason: s.reason, next: s.next, endsAt: s.endsAt, forced: s.forced,
+    /** A duration, so a phone with a wrong clock still refreshes its list in time. */
+    changeInSeconds: s.changeAt ? Math.max(1, Math.ceil((s.changeAt.getTime() - clock.now.getTime()) / 1000)) : null };
+}
 const categoryView = (c: Category, productCount?: number, imageVersion: number | null = null) => ({
   id: c.id, name: c.name, position: c.position, version: c.version, ...(productCount !== undefined ? { productCount } : {}),
   imageUrl: imageVersion === null ? null : `/api/v1/miniapp/categories/${c.id}/image?v=${imageVersion}`,
 });
 const snap = (p: Product) => ({ name: p.name, description: p.description, priceSom: p.priceSom, categoryId: p.categoryId,
-  isAvailable: p.isAvailable, archivedAt: p.archivedAt, version: p.version });
+  isAvailable: p.isAvailable, archivedAt: p.archivedAt, version: p.version,
+  saleHours: p.saleHours ?? null, saleOverride: p.saleOverride, saleOverrideUntil: p.saleOverrideUntil });
 
 type Tx = Prisma.TransactionClient;
+const clockOf = async (tx: Tx | typeof db, restaurantId: string, now = new Date()): Promise<SaleClock> =>
+  saleClock(await tx.restaurant.findUniqueOrThrow({ where: { id: restaurantId }, select: { workingHours: true, timezone: true } }), now);
+/** JSON columns need an explicit "database NULL". */
+const jsonOrNull = (v: SaleHours | null) => v ?? Prisma.DbNull;
 async function event(tx: Tx, restaurantId: string, sessionId: string, entity: 'PRODUCT' | 'CATEGORY', entityId: string,
   action: string, before: Prisma.InputJsonValue | null, after: Prisma.InputJsonValue | null) {
   await tx.catalogEvent.create({ data: { restaurantId, entity, entityId, action, actorSessionId: sessionId,
@@ -94,7 +116,8 @@ export async function listProducts(restaurantId: string, includeArchived: boolea
     where: { restaurantId, ...(includeArchived ? {} : { archivedAt: null }) }, // unavailable products ARE included
     orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 1000, include: { image: { select: { version: true } } },
   });
-  return rows.map(p => productView(p, p.image?.version ?? null));
+  const clock = await clockOf(db, restaurantId);
+  return rows.map(p => productView(p, clock, p.image?.version ?? null));
 }
 
 export async function createProduct(restaurantId: string, sessionId: string, input: z.infer<typeof productCreateSchema>) {
@@ -102,15 +125,18 @@ export async function createProduct(restaurantId: string, sessionId: string, inp
     await assertCategory(tx, restaurantId, input.categoryId);
     const p = await tx.product.create({ data: {
       restaurantId, name: input.name, description: input.description ?? null, priceSom: input.priceSom,
-      categoryId: input.categoryId ?? null, isAvailable: input.isAvailable ?? true,
+      categoryId: input.categoryId ?? null, isAvailable: input.isAvailable ?? true, saleHours: jsonOrNull(input.saleHours ?? null),
     } });
     await event(tx, restaurantId, sessionId, 'PRODUCT', p.id, 'PRODUCT_CREATED', null, snap(p));
-    return productView(p);
+    return productView(p, await clockOf(tx, restaurantId));
   }));
 }
 
 /** Full replace guarded by the client's `version`: a stale editor gets 409 VERSION_CONFLICT instead of overwriting. */
 export async function updateProduct(restaurantId: string, sessionId: string, productId: string, input: z.infer<typeof productUpdateSchema>) {
+  // A new price may need the manager's code; every other edit does not. Read before the transaction: a price changed in between is caught by `version`.
+  const priced = await db.product.findFirst({ where: { id: productId, restaurantId }, select: { priceSom: true } });
+  if (priced && priced.priceSom !== input.priceSom) await requireManager(sessionId, restaurantId, 'menu');
   return guarded(() => db.$transaction(async tx => {
     const before = await lockProduct(tx, restaurantId, productId);
     if (before.archivedAt) fail(409, 'ARCHIVED');
@@ -130,20 +156,81 @@ export async function updateProduct(restaurantId: string, sessionId: string, pro
       version: { increment: 1 },
     } });
     await event(tx, restaurantId, sessionId, 'PRODUCT', productId, 'PRODUCT_UPDATED', snap(before), snap(after));
-    return productView(after, await imageVersionOf(tx, productId));
+    return productView(after, await clockOf(tx, restaurantId), await imageVersionOf(tx, productId));
   }));
 }
 
-/** Idempotent set (not a toggle). Repeating the same value changes nothing and writes no audit row. */
+/** Idempotent set (not a toggle). Repeating the same value changes nothing and writes no audit row. The plain switch also ends a temporary decision
+ *  ("Bugun tugadi" / "Hozir yoqish"): on = back to the dish's own hours, off = until the staff switch it on. */
 export async function setAvailability(restaurantId: string, sessionId: string, productId: string, isAvailable: boolean, expected?: number) {
   return db.$transaction(async tx => {
     const before = await lockProduct(tx, restaurantId, productId);
     if (before.archivedAt) fail(409, 'ARCHIVED');
     if (expected !== undefined && before.version !== expected) fail(409, 'VERSION_CONFLICT');
-    if (before.isAvailable === isAvailable) return productView(before, await imageVersionOf(tx, productId));
-    const after = await tx.product.update({ where: { id: productId }, data: { isAvailable, version: { increment: 1 } } });
+    const clock = await clockOf(tx, restaurantId);
+    if (before.isAvailable === isAvailable && !before.saleOverride) return productView(before, clock, await imageVersionOf(tx, productId));
+    const after = await tx.product.update({ where: { id: productId }, data: { isAvailable, saleOverride: null, saleOverrideUntil: null, version: { increment: 1 } } });
     await event(tx, restaurantId, sessionId, 'PRODUCT', productId, 'PRODUCT_AVAILABILITY', snap(before), snap(after));
-    return productView(after, await imageVersionOf(tx, productId));
+    return productView(after, clock, await imageVersionOf(tx, productId));
+  });
+}
+
+// ---- sale hours (docs/PLAN_DISH_SCHEDULE.md) ----
+const sameHours = (a: Prisma.JsonValue | null, b: SaleHours | null): boolean => JSON.stringify(readSaleHours(a)) === JSON.stringify(b);
+
+/** Sets (or with null removes) the weekly sale hours of one dish. New hours also end a temporary decision, so the new setting shows at once. */
+export async function setSaleHours(restaurantId: string, sessionId: string, productId: string, saleHours: SaleHours | null, expected: number) {
+  return db.$transaction(async tx => {
+    const before = await lockProduct(tx, restaurantId, productId);
+    if (before.archivedAt) fail(409, 'ARCHIVED');
+    if (before.isPackaging) fail(422, 'PACKAGING_NO_SALE_HOURS');
+    if (before.version !== expected) fail(409, 'VERSION_CONFLICT');
+    const [after] = await writeSaleHours(tx, restaurantId, sessionId, [before], saleHours);
+    return productView(after!, await clockOf(tx, restaurantId), await imageVersionOf(tx, productId));
+  });
+}
+
+/** The same hours for many dishes at once ("Somsa: hammasi"): all of them or none. The last save wins; the history keeps every one. */
+export async function setSaleHoursBulk(restaurantId: string, sessionId: string, productIds: string[], saleHours: SaleHours | null) {
+  return db.$transaction(async tx => {
+    // Locked in id order, so two phones saving overlapping selections cannot deadlock. A foreign or unknown id is simply "not found".
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Product" WHERE "restaurantId" = ${restaurantId} AND "id" IN (${Prisma.join(productIds)}) ORDER BY "id" FOR UPDATE`;
+    if (locked.length !== productIds.length) fail(404, 'NOT_FOUND');
+    const rows = await tx.product.findMany({ where: { id: { in: productIds } }, orderBy: { id: 'asc' } });
+    if (rows.some(p => p.archivedAt)) fail(409, 'ARCHIVED');
+    if (rows.some(p => p.isPackaging)) fail(422, 'PACKAGING_NO_SALE_HOURS');
+    await writeSaleHours(tx, restaurantId, sessionId, rows, saleHours);
+    const after = await tx.product.findMany({ where: { id: { in: productIds } }, orderBy: [{ name: 'asc' }, { id: 'asc' }], include: { image: { select: { version: true } } } });
+    const clock = await clockOf(tx, restaurantId);
+    return after.map(p => productView(p, clock, p.image?.version ?? null));
+  }, { timeout: 15_000 });
+}
+
+/** Writes the rows that really change (already locked by the caller) with one history row each; returns the given rows as they are now. */
+async function writeSaleHours(tx: Tx, restaurantId: string, sessionId: string, rows: Product[], saleHours: SaleHours | null): Promise<Product[]> {
+  const changed = rows.filter(p => p.saleOverride || !sameHours(p.saleHours, saleHours));
+  if (!changed.length) return rows;
+  const ids = changed.map(p => p.id);
+  await tx.product.updateMany({ where: { id: { in: ids } }, data: { saleHours: jsonOrNull(saleHours), saleOverride: null, saleOverrideUntil: null, version: { increment: 1 } } });
+  const after = new Map((await tx.product.findMany({ where: { id: { in: ids } } })).map(p => [p.id, p]));
+  await tx.catalogEvent.createMany({ data: changed.map(p => ({ restaurantId, entity: 'PRODUCT' as const, entityId: p.id, action: 'PRODUCT_SALE_HOURS', actorSessionId: sessionId, before: snap(p), after: snap(after.get(p.id)!) })) });
+  return rows.map(p => after.get(p.id) ?? p);
+}
+
+/** "Bugun tugadi", "Hozir yoqish" or back to the normal order of things. The SERVER decides until when; the phone's clock is not trusted. */
+export async function setSaleOverride(restaurantId: string, sessionId: string, productId: string, action: SaleAction, now = new Date()) {
+  return db.$transaction(async tx => {
+    const before = await lockProduct(tx, restaurantId, productId);
+    if (before.archivedAt) fail(409, 'ARCHIVED');
+    if (before.isPackaging) fail(422, 'PACKAGING_NO_SALE_HOURS');
+    const clock = await clockOf(tx, restaurantId, now);
+    const next = { ...overrideFor(action, readSaleHours(before.saleHours), clock), isAvailable: action === 'CLEAR' ? before.isAvailable : true };
+    if (next.isAvailable === before.isAvailable && next.saleOverride === before.saleOverride && next.saleOverrideUntil?.getTime() === before.saleOverrideUntil?.getTime()) {
+      return productView(before, clock, await imageVersionOf(tx, productId)); // the same button pressed twice
+    }
+    const after = await tx.product.update({ where: { id: productId }, data: { ...next, version: { increment: 1 } } });
+    await event(tx, restaurantId, sessionId, 'PRODUCT', productId, 'PRODUCT_SALE_OVERRIDE', snap(before), snap(after));
+    return productView(after, clock, await imageVersionOf(tx, productId));
   });
 }
 

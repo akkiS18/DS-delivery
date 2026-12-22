@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireRestaurantSession } from '../restaurant-auth/routes.js';
+import { requireManager } from '../restaurant-finance/pin.js';
 import {
   ReservationError, cancelBodySchema, cancelReservationByRestaurant, confirmReservationPayment, listRestaurantReservations,
   markReservationSeen, reservationSettingsSchema, setReservationSettings,
@@ -54,6 +55,7 @@ export async function restaurantReservationRoutes(app: FastifyInstance): Promise
   // Settings: on/off and the deposit amount (default 100 000 so'm).
   app.put('/reservations/settings', async request => {
     const s = await requireRestaurantSession(request);
+    await requireManager(s.sessionId, s.restaurant.id, 'hours');
     try { return await setReservationSettings(s.restaurant.id, reservationSettingsSchema.parse(request.body)); } catch (err) { return fail(err); }
   });
 }

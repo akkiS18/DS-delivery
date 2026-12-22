@@ -40,6 +40,7 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.delay
 
 private val routeGson = Gson()
+private const val MIN_BEARING_SPEED_MPS = 1f
 
 data class RouteStats(
     val distanceM: Int,
@@ -111,7 +112,9 @@ internal fun buildCourierRoutePayload(
             JsonObject().apply {
                 addProperty("lat", fix.lat)
                 addProperty("lng", fix.lng)
-                if (fix.bearing != null && fix.bearing.isFinite()) addProperty("bearing", fix.bearing.toDouble())
+                // Below walking pace GPS direction is random: the page then keeps the last one.
+                val moving = fix.speedMps == null || fix.speedMps >= MIN_BEARING_SPEED_MPS
+                if (moving && fix.bearing != null && fix.bearing.isFinite()) addProperty("bearing", fix.bearing.toDouble())
             },
         )
     } else {

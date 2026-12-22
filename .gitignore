@@ -63,3 +63,7 @@ docs/print/ds-reklama/out/
 
 # Rendered Play screenshots (rebuild with docs/play-store/screenshots/build.py)
 docs/play-store/screenshots/out/
+
+# Firebase / FCM secrets (never commit)
+google-services.json
+fcm-service-account.json

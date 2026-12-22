@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState, type KeyboardEvent } from 'react';
 import { CalendarClock, ChevronRight, CreditCard } from 'lucide-react';
 import { OrdersSwitch } from '../components/OrdersSwitch';
 import { ReservationTicket } from '../components/ReservationTicket';
-import { Empty, ErrorBox, Icon, Skeletons } from '../components/ui';
+import { ListCardsSkeleton } from '../components/Skeletons';
+import { Empty, ErrorBox, Icon } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { som } from '../lib/format';
 import { isOpenReservation, splitReservations, STATUS_LABEL, whenText } from '../lib/reservation';
@@ -21,7 +22,7 @@ export function Reservations({ go }: { go: (r: Route) => void }) {
   useEffect(() => { const ac = new AbortController(); void load(ac.signal); return () => ac.abort(); }, [load]);
 
   const head = <header className="page-head"><h1>{t('Bronlarim')}</h1><OrdersSwitch active="reservations" go={go} /></header>;
-  if (!list && !error) return <>{head}<div className="page"><Skeletons n={3} /></div></>;
+  if (!list && !error) return <>{head}<div className="page"><ListCardsSkeleton n={3} /></div></>;
   if (!list) return <>{head}<div className="page"><ErrorBox error={error} onRetry={() => void load()} /></div></>;
 
   const { upcoming, past } = splitReservations(list, Date.now());

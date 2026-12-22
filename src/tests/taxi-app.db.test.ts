@@ -12,6 +12,8 @@ import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { placeOrder } from '../modules/orders/service.js';
 import { advanceMockOrder } from '../modules/restaurant-orders/auto.js';
 import { eligibleCompanyWhere } from '../modules/taxi/assignment.js';
+import { createGuest, issueSession } from '../modules/miniapp/guest.js';
+import { deliverCustomerPushes } from '../modules/push/customer-push.js';
 import { taxiAttemptKey } from '../modules/taxi-app/auth.js';
 import { createTaxiCompanyByAdmin, resetTaxiAccessByAdmin } from '../modules/taxi-app/provision.js';
 import { db as appDb } from '../lib/db.js';
@@ -51,6 +53,7 @@ const nonce = randomUUID().slice(0, 8);
 const customerTg = String(randomInt(700000000001, 800000000000));
 const opTg = String(randomInt(900000000001, 940000000000));
 const rando = String(randomInt(980000000001, 999000000000));
+process.env.MINIAPP_ENABLED = 'true'; process.env.ANDROID_GUEST_ENABLED = 'true'; // the push token is sent by a guest session
 process.env.SUPPORT_ADMIN_1_TELEGRAM_ID = ADMIN;
 delete process.env.SUPPORT_ADMIN_2_TELEGRAM_ID;
 delete process.env.TAXI_TELEGRAM_ENABLED;
@@ -59,6 +62,7 @@ delete process.env.RESTAURANT_MANUAL_ACCEPTANCE;
 delete process.env.TAXI_BOT_TOKEN;
 
 const companyIds: string[] = [];
+const guestIds: string[] = [];
 const ips: string[] = [];
 const productIds: string[] = [];
 let restaurantId = '';
@@ -133,7 +137,8 @@ after(async () => {
   await db.cardCooldown.deleteMany({ where: { cardId: { in: cards.map(c => c.id) } } });
   await db.card.deleteMany({ where: { restaurantId } });
   await db.order.deleteMany({ where: { restaurantId } });
-  await db.customer.deleteMany({ where: { telegramUserId: customerTg } });
+  await db.guestSession.deleteMany({ where: { OR: [{ customerId: { in: guestIds } }, { customer: { telegramUserId: customerTg } }] } });
+  await db.customer.deleteMany({ where: { OR: [{ telegramUserId: customerTg }, { id: { in: guestIds } }] } });
   await db.product.deleteMany({ where: { restaurantId } });
   await db.restaurant.deleteMany({ where: { id: restaurantId } });
   await db.restaurantLoginAttempt.deleteMany({ where: { keyHash: { in: logins.map(l => taxiAttemptKey('login', l)).concat(ips.map(i => taxiAttemptKey('ip', i))) } } });
@@ -324,4 +329,56 @@ test('Telegram switch: with the taxi Telegram panel off only app companies are e
   assert.equal(dispatch.status, 'REQUESTED');
   assert.ok(dispatch.telegramMessageId !== null);
   assert.ok(sentTo(opTg, m0).some(t => t.includes(`#${order.code}`)));
+});
+
+test('customer push: "ready" then "arrived" reach the phone once each; arrival is company-scoped, needs a sent taxi and ready food, and delivers nothing', async () => {
+  const a = await newCompany('arr-a');
+  const b = await newCompany('arr-b');
+  const { token: tokenA } = await signIn(a);
+  const { token: tokenB } = await signIn(b);
+  const { order, dispatch } = await requestedFor(a.id);
+  const customer = await db.customer.findFirstOrThrow({ where: { telegramUserId: customerTg } });
+  const stranger = await createGuest(null);
+  guestIds.push(stranger.customerId);
+  const session = await issueSession(db, customer.id, null);
+
+  // The phone's token belongs to the last session that sent it, and only a guest session may send one.
+  const fcm = `fcm-${nonce}-${'x'.repeat(40)}`;
+  const put = (guest: string, token: string) => app.inject({ method: 'PUT', url: '/api/v1/miniapp/me/push-token', headers: auth(guest), payload: { token } });
+  assert.equal((await put(stranger.token, fcm)).statusCode, 204);
+  assert.equal((await put(session.token, fcm)).statusCode, 204);
+  assert.equal((await db.guestSession.findUniqueOrThrow({ where: { id: stranger.sessionId } })).pushToken, null, 'taken off the other person');
+  assert.equal((await put(session.token, 'short')).statusCode, 400);
+  assert.equal((await put('nobody', fcm)).statusCode, 401);
+
+  const sent: Array<Record<string, string>> = [];
+  const sender = async (token: string, data: Record<string, string>) => { if (token === fcm) sent.push(data); return { status: 'SENT' as const }; };
+  const types = () => sent.map(d => d.type);
+  await db.order.update({ where: { id: order.id }, data: { status: 'PREPARING' } });
+  await deliverCustomerPushes({ sender });
+  assert.deepEqual(types(), [], 'nothing while the food is being cooked');
+
+  await act(tokenA, dispatch.id, 'ACCEPT');
+  assert.equal((await act(tokenA, dispatch.id, 'ARRIVED')).statusCode, 409, 'the taxi was not sent yet');
+  await act(tokenA, dispatch.id, 'SENT');
+  assert.equal((await act(tokenA, dispatch.id, 'ARRIVED')).statusCode, 409, 'the food is not ready yet');
+  await db.order.update({ where: { id: order.id }, data: { status: 'READY', readyAt: new Date() } });
+  await Promise.all([deliverCustomerPushes({ sender }), deliverCustomerPushes({ sender })]);
+  assert.deepEqual(types(), ['ORDER_READY'], 'two workers at once: one push; a sent taxi is not an arrived one');
+
+  assert.equal((await act(tokenB, dispatch.id, 'ARRIVED')).statusCode, 404, 'another company');
+  const both = await Promise.all([act(tokenA, dispatch.id, 'ARRIVED'), act(tokenA, dispatch.id, 'ARRIVED')]);
+  assert.deepEqual(both.map(r => (r.json() as { changed: boolean }).changed).sort(), [false, true]);
+  assert.equal(await db.orderEvent.count({ where: { orderId: order.id, action: 'TAXI_ARRIVED' } }), 1);
+  assert.equal((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status, 'READY', 'arrival is not a delivery');
+  assert.equal((await db.taxiDispatch.findUniqueOrThrow({ where: { id: dispatch.id } })).status, 'ASSIGNED');
+  await deliverCustomerPushes({ sender });
+  await deliverCustomerPushes({ sender });
+  assert.deepEqual(types(), ['ORDER_READY', 'COURIER_ARRIVED']);
+  assert.equal(sent[1]!.orderId, order.id);
+
+  // Google no longer knows the phone: its token is forgotten.
+  await db.notificationLog.deleteMany({ where: { orderId: order.id, kind: 'cust-push-arrived' } });
+  await deliverCustomerPushes({ sender: async () => ({ status: 'UNREGISTERED' as const, error: 'gone' }) });
+  assert.equal((await db.guestSession.findUniqueOrThrow({ where: { id: session.sessionId } })).pushToken, null);
 });

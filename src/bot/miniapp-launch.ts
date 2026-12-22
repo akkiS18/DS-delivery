@@ -1,4 +1,5 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
+import { mainWebAppButton } from './buttons.js';
 import { miniAppEnabled } from '../modules/miniapp/routes.js';
 
 /**
@@ -19,9 +20,21 @@ export const LAUNCH_TEXT = '🍽 Buyurtma berish uchun DS Delivery ilovasini och
 
 export function launcherKeyboard(url: string) {
   return Markup.inlineKeyboard([
-    [Markup.button.webApp('🍽 Buyurtma berish', url)],
+    [mainWebAppButton('🍽 Buyurtma berish', url)],
     [Markup.button.callback('📦 Buyurtmalarim', 'orders:list')],
   ]);
+}
+
+/**
+ * "Open my order" under a customer's message: the Mini App straight on that order. The order id travels in the query (the same parameter Telegram uses for
+ * t.me links, read by the app's startParam), never in the #fragment, where Telegram puts its own launch data. {} while the Mini App is not configured.
+ */
+export function openOrderKeyboard(orderId: string): { reply_markup?: ReturnType<typeof Markup.inlineKeyboard>['reply_markup'] } {
+  const base = miniAppUrl();
+  if (!base) return {};
+  const url = new URL(base);
+  url.searchParams.set('tgWebAppStartParam', `o_${orderId}`);
+  return { reply_markup: Markup.inlineKeyboard([[mainWebAppButton('📦 Buyurtmani ochish', url.toString())]]).reply_markup };
 }
 
 /** Old chat-checkout entry points answer with the launcher when CHAT_CHECKOUT_ENABLED=false. Existing orders stay reachable. */

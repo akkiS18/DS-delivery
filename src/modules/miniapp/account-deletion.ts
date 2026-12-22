@@ -65,17 +65,20 @@ export async function deleteCustomerAccount(customerId: string, actor: string, n
     const keepTelegramId = activeStrikes > 0 || blocked > 0;
 
     const addresses = (await tx.customerAddress.deleteMany({ where: { customerId: { in: ids } } })).count;
-    const sessions = (await tx.guestSession.updateMany({ where: { customerId: { in: ids }, revokedAt: null }, data: { revokedAt: now, revokedReason: 'ACCOUNT_DELETED' } })).count;
+    const sessions = (await tx.guestSession.updateMany({ where: { customerId: { in: ids }, revokedAt: null }, data: { revokedAt: now, revokedReason: 'ACCOUNT_DELETED', pushToken: null, pushTokenUpdatedAt: null } })).count;
     await tx.guestSession.updateMany({ where: { customerId: { in: ids }, installationId: { not: null } }, data: { installationId: null } });
     await tx.telegramLinkAttempt.updateMany({ where: { guestCustomerId: { in: ids } }, data: { telegramUserId: null, telegramName: null, telegramUsername: null } });
 
     const orders = (await tx.order.updateMany({ where: { customerId: { in: ids } }, data: { phoneSnapshot: null, addressText: DELETED_TEXT, deliveryLat: null, deliveryLng: null } })).count;
     const reservations = (await tx.reservation.updateMany({ where: { customerId: { in: ids } }, data: { phoneSnapshot: '-', nameSnapshot: null, note: null } })).count;
     await tx.orderRating.updateMany({ where: { customerId: { in: ids }, note: { not: null } }, data: { note: null } });
+    await tx.restaurantReview.updateMany({ where: { customerId: { in: ids }, note: { not: null } }, data: { note: null } });
     await tx.supportTicket.updateMany({ where: { customerId: { in: ids }, message: { not: '' } }, data: { message: DELETED_TEXT } });
     const supportMessages = (await tx.supportTicketMessage.updateMany({
       where: { senderType: 'CUSTOMER', ticket: { customerId: { in: ids } } }, data: { text: DELETED_TEXT, senderName: null },
     })).count;
+
+    await tx.restaurantChatMessage.updateMany({ where: { sender: 'CUSTOMER', chat: { customerId: { in: ids } } }, data: { text: DELETED_TEXT } });
 
     await tx.customer.updateMany({ where: { id: { in: ids } }, data: { displayName: null, phone: null, deletedAt: now } });
     // The unique telegramUserId is freed (a returning person starts as a new customer) unless a block must keep following them.

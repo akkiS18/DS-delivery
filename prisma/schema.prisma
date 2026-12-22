@@ -13,6 +13,11 @@ model Restaurant {
   name                String
   isActive            Boolean               @default(true)
   isPaused            Boolean               @default(false)
+  /// Timed pause (owner decision 2026-12-22): the restaurant opens again by itself at this moment; NULL = until somebody switches it on.
+  pausedUntil            DateTime?              @db.Timestamptz(3)
+  /// When a phone of this restaurant last asked for its conversations: only a restaurant that can read them receives customer feedback.
+  chatAppSeenAt          DateTime?              @db.Timestamptz(3)
+  chats                  RestaurantChat[]
   /// Paid on the platform's own card pool (Card.restaurantId = null) instead of cards of its own (owner decision 2026-10-30).
   collectsToPlatform  Boolean               @default(false)
   /// "Shirin" mode (owner decision 2026-11-04): the restaurant itself checks that the customer's transfer to its own card arrived (Payment.method CARD_MANUAL). Exclusive with collectsToPlatform.
@@ -47,14 +52,17 @@ model Restaurant {
   credential          RestaurantCredential?
   catalogEvents       CatalogEvent[]
   sessions            RestaurantSession[]
+  offlineGaps         RestaurantOfflineGap[]
   commissionEntries   CommissionEntry[]
   commissionSettlements CommissionSettlement[]
   commissionWaivers   CommissionWaiver[]
   financePin          RestaurantFinancePin?
   payoutMarks         PayoutMark[]
   ratings             OrderRating[]
+  reviews                RestaurantReview[]
   image               RestaurantImage?
   logo                RestaurantLogo?
+  cover                  RestaurantCover?
   payoutCard          RestaurantPayoutCard?
   promotions          Promotion[]
   banners             Banner[]
@@ -110,6 +118,12 @@ model Product {
   position     Int         @default(0)
   /// Display only: the earlier price, shown crossed out next to priceSom (a set offer, 2026-11-06). Never used to charge; cleared when the restaurant changes priceSom.
   oldPriceSom  Int?
+  /// Weekly sale hours { ranges: [{ days, from, to }] }; NULL = whenever the restaurant is open. Written only through saleHoursSchema, read only through
+  /// saleState() (restaurant-catalog/sale-hours.ts). Never set on packaging (DB CHECK).
+  saleHours          Json?
+  /// Temporary decision of the staff: 'OFF' = "Bugun tugadi", 'ON' = on sale outside its hours. It stops counting at saleOverrideUntil (set together, DB CHECK).
+  saleOverride       String?
+  saleOverrideUntil  DateTime?          @db.Timestamptz(3)
   promotionProducts PromotionProduct[]
 
   @@index([restaurantId, isAvailable])
@@ -202,6 +216,8 @@ model Customer {
   reservations   Reservation[]
   supportTickets SupportTicket[]
   ratings        OrderRating[]
+  reviews        RestaurantReview[]
+  chats          RestaurantChat[]
   addresses      CustomerAddress[]
   guestSessions  GuestSession[]
   linkAttempts   TelegramLinkAttempt[]
@@ -229,6 +245,9 @@ model GuestSession {
   expiresAt      DateTime  @db.Timestamptz(3)
   revokedAt      DateTime? @db.Timestamptz(3)
   revokedReason  String?
+  /// FCM token of this phone (customer APK): "taom tayyor" / "kuryer yetib keldi" pushes. Null = no push.
+  pushToken          String?
+  pushTokenUpdatedAt DateTime? @db.Timestamptz(3)
 
   @@index([customerId])
 }
@@ -372,6 +391,8 @@ model Order {
   courierTaxiFallbacks       CourierTaxiFallback[]
   supportTickets             SupportTicket[]
   rating                     OrderRating?
+  chats                      RestaurantChat[]
+  shortages                  OrderShortage[]
   refundRequests             RefundRequest[]
   commission                 CommissionEntry?
   customerStrikes            CustomerStrike[]
@@ -499,6 +520,7 @@ model Payment {
   matchedAt             DateTime?         @db.Timestamptz(3)
   matchedTransactionId  String?           @unique
   reservation           Reservation?
+  shortageTopUp         OrderShortage?
   events                PaymentEvent[]
   refundRequests        RefundRequest[]
   commissionEntries     CommissionEntry[]
@@ -661,6 +683,9 @@ model TaxiDispatch {
   acceptedBy         String?
   dispatchedAt       DateTime?          @db.Timestamptz(3)
   dispatchedBy       String?
+  /// The operator said the driver is at the customer's door. News for the customer only: it is not a status and never means "delivered".
+  arrivedAt          DateTime?          @db.Timestamptz(3)
+  arrivedBy          String?
   deliveredAt        DateTime?          @db.Timestamptz(3)
   deliveredBy        String?
   createdAt          DateTime           @default(now()) @db.Timestamptz(3)
@@ -805,8 +830,71 @@ model RestaurantSession {
   revokedAt       DateTime?  @db.Timestamptz(3)
   /// Finance PIN entered on this session: money screens are open until this instant (sliding); null = locked.
   financeUnlockedUntil DateTime? @db.Timestamptz(3)
+  /// Firebase Cloud Messaging token of this device (optional; cleared on logout or when FCM reports UNREGISTERED).
+  fcmToken             String?
+  fcmTokenUpdatedAt    DateTime?  @db.Timestamptz(3)
 
   @@index([restaurantId, revokedAt, expiresAt])
+}
+
+/// Missed orders report: no phone of the restaurant spoke to the server between fromAt and toAt (written when one speaks again; kept 100 days).
+model RestaurantOfflineGap {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  fromAt       DateTime   @db.Timestamptz(3)
+  toAt         DateTime   @db.Timestamptz(3)
+
+  @@unique([restaurantId, fromAt])
+}
+
+/// A conversation of the restaurant app: kind DS (with support; one general and one per order) or FEEDBACK (a customer about the food).
+/// Partial unique indexes and CHECKs are in migration 20261223000300. status MOVED = passed on to DS (ticketId), CLOSED = joined with another one.
+model RestaurantChat {
+  id               String                  @id @default(cuid())
+  kind             String
+  restaurantId     String
+  restaurant       Restaurant              @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  orderId          String?
+  order            Order?                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customerId       String?
+  customer         Customer?               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  status           String                  @default("OPEN")
+  ticketId         String?
+  restaurantSeenAt DateTime?               @db.Timestamptz(3)
+  /// The other side: DS support, or the customer.
+  otherSeenAt      DateTime?               @db.Timestamptz(3)
+  lastAt           DateTime                @default(now()) @db.Timestamptz(3)
+  createdAt        DateTime                @default(now()) @db.Timestamptz(3)
+  messages         RestaurantChatMessage[]
+
+  @@index([restaurantId, lastAt])
+  @@index([kind, lastAt])
+  @@index([customerId])
+}
+
+model RestaurantChatMessage {
+  id           String         @id @default(cuid())
+  chatId       String
+  chat         RestaurantChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  /// RESTAURANT | ADMIN | CUSTOMER
+  sender       String
+  /// Restaurant session id, administrator's Telegram id, or "app:<customerId>".
+  actorId      String
+  actorName    String?
+  topic        String?
+  text         String
+  clientKey    String
+  /// "Menga qo'ng'iroq qiling": the number and WAITING | DONE | CANCELLED.
+  phone        String?
+  callState    String?
+  callClosedAt DateTime?      @db.Timestamptz(3)
+  callClosedBy String?
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@unique([actorId, clientKey])
+  @@index([chatId, createdAt])
+  @@index([createdAt])
 }
 
 /// The 4-digit code that opens the restaurant's money screens. Issued by an administrator (shown once); only the hash is stored.
@@ -816,6 +904,10 @@ model RestaurantFinancePin {
   restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   pinHash        String
   setBy          String
+  /// What the code protects besides money; null = never chosen (the app asks, the server does not insist).
+  lockMenu       Boolean?
+  lockHours      Boolean?
+  lockLogout     Boolean?
   failedAttempts Int        @default(0)
   lockedUntil    DateTime?  @db.Timestamptz(3)
   createdAt      DateTime   @default(now()) @db.Timestamptz(3)
@@ -898,9 +990,40 @@ model RefundRequest {
   customerSentNotifiedAt     DateTime?     @db.Timestamptz(3)
   disputeNotifiedAt          DateTime?     @db.Timestamptz(3)
   events                     RefundEvent[]
+  shortage                   OrderShortage?
 
   @@index([orderId])
   @@index([status, requestedAt])
+}
+
+/// "Bitta taom tugagan": the kitchen named dishes of an open order that ran out; the customer changes the order or cancels it.
+/// status: ASKED (waiting for the customer) | PAYING (chose dearer dishes, the difference is being paid) | KEPT | CANCELLED | VOID.
+/// One open row per order (partial unique index in SQL). refundSom / extraSom / feeDeltaSom: card orders only.
+model OrderShortage {
+  id               String         @id @default(cuid())
+  orderId          String
+  order            Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status           String         @default("ASKED")
+  missing          Json
+  askedBy          String
+  askedAt          DateTime       @default(now()) @db.Timestamptz(3)
+  answerBy         DateTime       @db.Timestamptz(3)
+  answeredBy       String?
+  answeredAt       DateTime?      @db.Timestamptz(3)
+  draft            Json?
+  oldTotalSom      Int
+  newTotalSom      Int?
+  refundSom        Int            @default(0)
+  extraSom         Int            @default(0)
+  feeDeltaSom      Int            @default(0)
+  topUpPaymentId   String?        @unique
+  topUpPayment     Payment?       @relation(fields: [topUpPaymentId], references: [id], onDelete: Restrict)
+  refundRequestId  String?        @unique
+  refundRequest    RefundRequest? @relation(fields: [refundRequestId], references: [id], onDelete: SetNull)
+  restaurantSeenAt DateTime?      @db.Timestamptz(3)
+
+  @@index([orderId, askedAt])
+  @@index([status, answerBy])
 }
 
 // Append-only audit trail of every refund state change and rejected attempt.
@@ -1115,6 +1238,29 @@ model OrderRating {
   @@index([restaurantId, createdAt])
 }
 
+/// A public review of a restaurant by any app user (owner 2026-12-22): one per customer per restaurant. src/modules/ratings/reviews.ts.
+model RestaurantReview {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  customerId   String
+  customer     Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  stars        Int
+  reasons      String[]   @default([])
+  note         String?
+  /// The delivered order the text was written about (dish names under it); null = written on the restaurant's page.
+  fromOrderId  String?
+  ratedAt      DateTime   @default(now()) @db.Timestamptz(3)
+  /// Hidden from customers by an administrator.
+  hiddenAt     DateTime?  @db.Timestamptz(3)
+  hiddenBy     String?
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @default(now()) @updatedAt @db.Timestamptz(3)
+
+  @@unique([restaurantId, customerId])
+  @@index([restaurantId, ratedAt])
+}
+
 // The restaurant's photo shown on its card (set by a platform admin in Telegram). Bytes live in the database; version busts the browser cache.
 /// A dish photo set by the restaurant from its app; stored in the database like RestaurantImage. imageUrl on Product stays for legacy external links.
 model ProductImage {
@@ -1151,6 +1297,18 @@ model RestaurantImage {
 /// Optional square logo (owner request 2026-11-22). RestaurantImage is the picture for wide frames (home card, menu header); when a logo exists,
 /// the image route serves it to small square frames (?w=160 / 320), see src/modules/restaurant/image.ts.
 model RestaurantLogo {
+  restaurantId String     @id
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  mime         String
+  data         Bytes
+  sha256       String
+  version      Int        @default(1)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+}
+
+/// Optional wide menu-header cover (owner request 2026-12-18). When present, ?slot=cover serves it while RestaurantImage stays
+/// the wide home/hero card picture and RestaurantLogo serves small 1:1 frames. Without it, existing restaurants keep the 2-slot rule.
+model RestaurantCover {
   restaurantId String     @id
   restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   mime         String
@@ -1423,6 +1581,8 @@ model CourierDelivery {
   noShowLat          Float?
   noShowLng          Float?
   noShowDistanceM    Int?
+  /// Three digits the restaurant tells the courier; he types them at "Taomni oldim". New for every assignment.
+  handoverCode       String?
   /// K8 watchdog stamps (one alert per silence episode / per late phase).
   silentAlertedAt       DateTime?   @db.Timestamptz(3)
   silentEscalatedAt     DateTime?   @db.Timestamptz(3)

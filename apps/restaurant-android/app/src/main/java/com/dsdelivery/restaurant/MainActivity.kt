@@ -1,6 +1,7 @@
 package com.dsdelivery.restaurant
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,9 +25,18 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.dsdelivery.restaurant.data.alarm.AlarmNotifier
 import com.dsdelivery.restaurant.data.auth.SessionState
+import com.dsdelivery.restaurant.data.chat.ChatTarget
 import com.dsdelivery.restaurant.ui.navigation.Screen
+import com.dsdelivery.restaurant.ui.screens.chat.ChatScreen
+import com.dsdelivery.restaurant.ui.screens.chat.ChatTopic
+import com.dsdelivery.restaurant.ui.screens.chat.ChatViewModel
+import com.dsdelivery.restaurant.ui.screens.chat.ContactScreen
+import com.dsdelivery.restaurant.ui.screens.chat.ContactViewModel
 import com.dsdelivery.restaurant.ui.screens.finance.FinanceViewModel
+import com.dsdelivery.restaurant.ui.screens.manager.ManagerCodeHost
+import com.dsdelivery.restaurant.ui.screens.manager.ManagerCodeViewModel
 import com.dsdelivery.restaurant.ui.screens.ratings.RatingsViewModel
 import com.dsdelivery.restaurant.ui.screens.reservations.ReservationsViewModel
 import com.dsdelivery.restaurant.ui.screens.login.LoginScreen
@@ -49,6 +59,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         AppForeground.set(true)
+        (application as RestaurantApp).alarm.refresh()
     }
 
     override fun onStop() {
@@ -56,8 +67,25 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    /** A tapped chat notification: the navigation graph opens that conversation once. */
+    private fun takeChatRequest(intent: Intent?) {
+        val chatId = intent?.getStringExtra(AlarmNotifier.EXTRA_CHAT) ?: return
+        intent.removeExtra(AlarmNotifier.EXTRA_CHAT)
+        (application as RestaurantApp).chats.requestOpen(chatId)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeChatRequest(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) takeChatRequest(intent)
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
 
         val app = application as RestaurantApp
 
@@ -73,7 +101,13 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    RestaurantNavGraph(app = app)
+                    val manager: ManagerCodeViewModel = viewModel(
+                        factory = object : ViewModelProvider.Factory {
+                            @Suppress("UNCHECKED_CAST")
+                            override fun <T : ViewModel> create(modelClass: Class<T>): T = ManagerCodeViewModel(app.repository) as T
+                        }
+                    )
+                    ManagerCodeHost(manager) { RestaurantNavGraph(app = app) }
                 }
             }
         }
@@ -100,6 +134,14 @@ fun RestaurantNavGraph(
                 }
             }
         }
+    }
+
+    val openChat by app.chats.openRequest.collectAsState()
+    LaunchedEffect(openChat, sessionState) {
+        val id = openChat ?: return@LaunchedEffect
+        if (sessionState !is SessionState.LoggedIn || navController.currentDestination?.route == Screen.Login.route) return@LaunchedEffect
+        app.chats.requestOpen(null)
+        navController.navigate(Screen.Chat.existing(id))
     }
 
     // A saved session opens the orders screen at once (no login/"Yuklanmoqda" screen in between). The server still checks it:
@@ -156,7 +198,7 @@ fun RestaurantNavGraph(
                 factory = object : ViewModelProvider.Factory {
                     @Suppress("UNCHECKED_CAST")
                     override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                        return OrdersViewModel(app.repository) as T
+                        return OrdersViewModel(app.repository, app.network.reconnected) as T
                     }
                 }
             )
@@ -218,6 +260,9 @@ fun RestaurantNavGraph(
             )
 
             MainScreen(
+                chats = app.chats,
+                onOpenContact = { navController.navigate(Screen.Contact.route) },
+                onOpenChat = { navController.navigate(Screen.Chat.existing(it)) },
                 ordersViewModel = ordersViewModel,
                 productManagementViewModel = managementViewModel,
                 financeViewModel = financeViewModel,
@@ -266,9 +311,39 @@ fun RestaurantNavGraph(
 
             OrderDetailScreen(
                 viewModel = orderDetailViewModel,
+                supportPhone = app.chats.supportPhone,
+                onHelp = { code, topic -> navController.navigate(Screen.Chat.aboutOrder(orderId, code, topic.name)) },
                 onNavigateBack = {
                     navController.popBackStack()
                 }
+            )
+        }
+
+        composable(Screen.Contact.route) {
+            val contactViewModel: ContactViewModel = viewModel(factory = object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = ContactViewModel(app.repository, app.chats) as T
+            })
+            ContactScreen(
+                viewModel = contactViewModel, center = app.chats, onBack = { navController.popBackStack() },
+                onOpenChat = { id -> navController.navigate(if (id == null) Screen.Chat.support() else Screen.Chat.existing(id)) }
+            )
+        }
+
+        composable(
+            route = Screen.Chat.route,
+            arguments = listOf("chatId", "orderId", "code", "topic").map { name -> navArgument(name) { type = NavType.StringType; nullable = true; defaultValue = null } }
+        ) { entry ->
+            val target = ChatTarget(chatId = entry.arguments?.getString("chatId"), orderId = entry.arguments?.getString("orderId"))
+            val chatViewModel: ChatViewModel = viewModel(factory = object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = ChatViewModel(target, app.repository, app.chats) as T
+            })
+            ChatScreen(
+                viewModel = chatViewModel, center = app.chats, orderCode = entry.arguments?.getString("code"), orderId = target.orderId,
+                topic = ChatTopic.entries.firstOrNull { it.name == entry.arguments?.getString("topic") },
+                onBack = { navController.popBackStack() },
+                onOpenOrder = { id -> navController.navigate(Screen.OrderDetail.createRoute(id)) { launchSingleTop = true } }
             )
         }
 

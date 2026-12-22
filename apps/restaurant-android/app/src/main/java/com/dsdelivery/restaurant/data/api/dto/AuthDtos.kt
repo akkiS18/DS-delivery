@@ -32,6 +32,11 @@ data class SessionInfoDto(
     val expiresAt: String
 )
 
+data class PushTokenRequestDto(
+    @SerializedName("token")
+    val token: String
+)
+
 data class ApiErrorDto(
     @SerializedName("error")
     val error: String,

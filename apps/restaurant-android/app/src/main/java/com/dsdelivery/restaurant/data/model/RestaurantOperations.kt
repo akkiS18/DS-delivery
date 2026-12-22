@@ -10,6 +10,8 @@ data class WorkingDay(
 
 data class RestaurantOperationsConfig(
     val isPaused: Boolean = false,
+    /** Set while a pause with an end is running; null = open, or paused until somebody switches it on. */
+    val timedPause: TimedPause? = null,
     val defaultPrepMinutes: Int = 25,
     val workingDays: List<WorkingDay> = defaultWorkingDays(),
     val workingHoursSet: Boolean = true,

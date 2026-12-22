@@ -1,3 +1,4 @@
+import { WHOLE_REFUND } from '../refunds/workflow.js';
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { accrueCommissionTx } from '../commission/ledger.js';
@@ -60,7 +61,7 @@ export async function completePickup(input: { restaurantId: string; orderId: str
     if (!locked.length) return 'NOT_FOUND';
     const order = await tx.order.findUniqueOrThrow({
       where: { id: input.orderId },
-      select: { id: true, status: true, deliveryMode: true, createdViaBot: true, pickedUpAt: true, payment: { select: { status: true } }, refundRequests: { select: { status: true } } },
+      select: { id: true, status: true, deliveryMode: true, createdViaBot: true, pickedUpAt: true, payment: { select: { status: true } }, refundRequests: { where: WHOLE_REFUND, select: { status: true } } },
     });
     if (!order.createdViaBot || order.deliveryMode !== 'PICKUP') return 'STALE';
     if (order.status === 'COMPLETED' && order.pickedUpAt) return 'ALREADY';

@@ -1,13 +1,11 @@
 package com.dsdelivery.admin.ui
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,23 +23,31 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DeliveryDining
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.LocalTaxi
-import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,13 +60,15 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,30 +76,46 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.dsdelivery.admin.AdminApp
 import com.dsdelivery.admin.R
 import com.dsdelivery.admin.core.WatchState
+import com.dsdelivery.admin.core.ticketOf
 import com.dsdelivery.admin.data.ApiResult
 import com.dsdelivery.admin.data.AttentionItem
 import com.dsdelivery.admin.data.ServerHealthDto
+import com.dsdelivery.admin.data.Severity
 import com.dsdelivery.admin.data.TodayDto
+import com.dsdelivery.admin.data.TodayOrderDto
 import com.dsdelivery.admin.ui.kit.AdminCard
+import com.dsdelivery.admin.ui.kit.BarIcon
+import com.dsdelivery.admin.ui.kit.BarSearchField
+import com.dsdelivery.admin.ui.kit.DsIcons
+import com.dsdelivery.admin.ui.kit.CompactTile
 import com.dsdelivery.admin.ui.kit.EmptyState
 import com.dsdelivery.admin.ui.kit.ListRow
 import com.dsdelivery.admin.ui.kit.LoadingSkeleton
 import com.dsdelivery.admin.ui.kit.MetricTile
 import com.dsdelivery.admin.ui.kit.Notice
-import com.dsdelivery.admin.ui.kit.SectionHeader
 import com.dsdelivery.admin.ui.kit.SecondaryButton
+import com.dsdelivery.admin.ui.kit.SectionHeader
 import com.dsdelivery.admin.ui.kit.StatusChip
+import com.dsdelivery.admin.ui.kit.StripRow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** What must be true for the phone to ring reliably. Checked every time the app comes back to the screen. */
-data class Readiness(val notifications: Boolean, val battery: Boolean, val volume: Boolean, val fullScreen: Boolean) {
-    val allGood: Boolean get() = notifications && battery && volume && fullScreen
+data class Readiness(val notifications: Boolean, val battery: Boolean, val volume: Boolean, val fullScreen: Boolean, val popups: Boolean) {
+    val allGood: Boolean get() = notifications && battery && volume && fullScreen && popups
 
     companion object {
         fun read(context: Context): Readiness {
@@ -101,25 +126,23 @@ data class Readiness(val notifications: Boolean, val battery: Boolean, val volum
                 battery = pm.isIgnoringBatteryOptimizations(context.packageName),
                 volume = app.alarm.volumeFraction() >= 0.5f,
                 fullScreen = app.notifier.canFullScreen(),
+                popups = app.notifier.popupsAllowed(),
             )
         }
     }
 }
 
-/** The four bottom tabs (docs/ADMIN_UI_PLAN.md): everything else is reached from "Yana" or from a card on "Diqqat". */
+/** The four bottom tabs, icons only (owner 2026-12-21; the label is read out by a screen reader): everything else is reached from "Yana" or from a card on "Diqqat". */
 private enum class Tab(val label: String, val title: String) {
-    ATTENTION("Diqqat", "DS Admin"), COURIERS("Kuryer", "Kuryerlar"), MONEY("Pul", "Pul"), SUPPORT("Murojaat", "Murojaatlar"), MORE("Yana", "Yana")
-}
-
-/** The parts of the "Pul" tab, as a row of chips. */
-private enum class MoneySection(val label: String) {
-    CHECK("Tekşiruv"), REPORT("Hisobot"), REFUNDS("Qaytariş"), COMMISSION("Komissiya"), CARDS("Kartalar")
+    ATTENTION("Diqqat", "DS Admin"), MONEY("Pul", "Pul"), SUPPORT("Murojaat", "Murojaatlar"), MORE("Yana", "Yana")
 }
 
 /** The screens listed under "Yana". SETTINGS is last on purpose. */
 private enum class MoreItem(val label: String, val hint: String) {
-    ORDERS("Buyurtmalar tarixi", "Butun davr böyiça barça buyurtmalar"),
+    ORDERS("Buyurtmalar", "Faol, yetkazilgan va bekor qilinganlar, qidiruv"),
+    REPORTS("Hisobot", "Aylanma, DS uluşi, restoranlar, grafiklar va Excel"),
     RESTAURANTS("Restoranlar", "Restoranlar röyxati va sozlamalari"),
+    COURIERS("Kuryerlar", "Xarita, yetkazişlar, narxlar va hisob"),
     TAXI("Taksi", "Taksi kompaniyalari va sörovlar"),
     CUSTOMERS("Mijozlar", "Ogohlantirişlar va bloklar"),
     PROMO("Aksiya", "Bannerlar va aksiyalar"),
@@ -129,8 +152,10 @@ private enum class MoreItem(val label: String, val hint: String) {
 }
 
 private fun MoreItem.icon() = when (this) {
-    MoreItem.ORDERS -> Icons.Filled.ReceiptLong
+    MoreItem.ORDERS -> Icons.AutoMirrored.Filled.ReceiptLong
+    MoreItem.REPORTS -> Icons.Filled.BarChart
     MoreItem.RESTAURANTS -> Icons.Filled.Restaurant
+    MoreItem.COURIERS -> Icons.Filled.DeliveryDining
     MoreItem.TAXI -> Icons.Filled.LocalTaxi
     MoreItem.CUSTOMERS -> Icons.Filled.People
     MoreItem.PROMO -> Icons.Filled.LocalOffer
@@ -139,31 +164,39 @@ private fun MoreItem.icon() = when (this) {
     MoreItem.SETTINGS -> Icons.Filled.Settings
 }
 
-/** Where an attention item is dealt with: a tab, and inside it a chip (money) or a list entry (more). */
-private data class Dest(val tab: Tab, val money: MoneySection? = null, val more: MoreItem? = null) {
-    val label: String get() = money?.label ?: more?.label ?: tab.label
+/** Where an attention item is dealt with: a tab, and inside it a place in "Pul" (money) or a list entry (more). */
+private data class Dest(val tab: Tab, val money: MoneyTarget? = null, val more: MoreItem? = null, val ticket: String? = null) {
+    val label: String get() = money?.page?.title ?: more?.label ?: tab.label
 }
 
 /** null = the card itself is all there is to it (call the restaurant, or wait). */
 private fun destFor(kind: String): Dest? = when (kind) {
-    "MONEY_REVIEW", "PAYMENT_UNVERIFIED" -> Dest(Tab.MONEY, money = MoneySection.CHECK)
-    "CARD_PENDING", "CARD_TURN_MID", "CARD_TURN_HIGH" -> Dest(Tab.MONEY, money = MoneySection.CARDS)
-    "REFUND_DISPUTED", "REFUND_POOL_DUE" -> Dest(Tab.MONEY, money = MoneySection.REFUNDS)
+    "MONEY_REVIEW", "PAYMENT_UNVERIFIED", "REFUND_DISPUTED", "REFUND_POOL_DUE" -> Dest(Tab.MONEY, money = MoneyTarget(MoneyTab.FIRST))
+    "CARD_PENDING", "CARD_TURN_MID", "CARD_TURN_HIGH" -> Dest(Tab.MONEY, money = MoneyTarget(MoneyTab.MORE, MoneyPage.CARDS))
     "SUPPORT_TICKET" -> Dest(Tab.SUPPORT)
     "TAXI_NEEDS_HELP", "READY_NO_TAXI" -> Dest(Tab.MORE, more = MoreItem.TAXI)
     else -> null
 }
 
-/** Open (not yet acknowledged) attention items that belong to a tab: the number on its icon. */
-private fun badgeFor(tab: Tab, items: List<AttentionItem>): Int =
-    if (tab == Tab.ATTENTION) items.count { !it.acked } else items.count { !it.acked && destFor(it.kind)?.tab == tab }
+/** Where a tapped notification leads. An order that is running is on the home screen; a closed one is in the orders list. */
+private fun openTarget(kind: String): Dest = destFor(kind) ?: when (kind) {
+    "TICKET_NEW", "TICKET_MESSAGE", "RESTAURANT_MESSAGE", "RESTAURANT_CALL" -> Dest(Tab.SUPPORT)
+    "ORDER_CLOSED" -> Dest(Tab.MORE, more = MoreItem.ORDERS)
+    else -> Dest(Tab.ATTENTION)
+}
 
-private fun Tab.icon() = when (this) {
-    Tab.ATTENTION -> Icons.Filled.Notifications
-    Tab.COURIERS -> Icons.Filled.DeliveryDining
-    Tab.MONEY -> Icons.Filled.AttachMoney
-    Tab.SUPPORT -> Icons.Filled.SupportAgent
-    Tab.MORE -> Icons.Filled.MoreHoriz
+/** The number on a tab's icon: open (not yet acknowledged) attention items that belong to it; for the chats, the customers who wait for an answer. */
+private fun badgeFor(tab: Tab, state: WatchState): Int = when {
+    tab == Tab.ATTENTION -> state.items.count { !it.acked }
+    tab == Tab.SUPPORT && state.waitingTickets != null -> state.waitingTickets
+    else -> state.items.count { !it.acked && destFor(it.kind)?.tab == tab }
+}
+
+private fun Tab.icon(selected: Boolean) = when (this) {
+    Tab.ATTENTION -> if (selected) DsIcons.BellFilled else DsIcons.Bell
+    Tab.MONEY -> DsIcons.Wallet
+    Tab.SUPPORT -> if (selected) DsIcons.ChatBubbleFilled else DsIcons.ChatBubble
+    Tab.MORE -> DsIcons.Menu
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -171,81 +204,150 @@ private fun Tab.icon() = when (this) {
 fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
     val app = AdminApp.instance
     val context = androidx.compose.ui.platform.LocalContext.current
-    val state by app.watcher.state.collectAsState()
-    val duty by app.session.duty.collectAsState()
+    val state by app.watcher.state.collectAsStateWithLifecycle()
+    val duty by app.session.duty.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.ATTENTION) }
-    var moneySection by rememberSaveable { mutableStateOf(MoneySection.CHECK) }
+    val moneyNav = rememberMoneyNav()
     var more by rememberSaveable { mutableStateOf<MoreItem?>(null) }
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var busyKey by remember { mutableStateOf<String?>(null) }
+    var chat by remember { mutableStateOf<ChatTarget?>(null) }
+    var moreFromHome by rememberSaveable { mutableStateOf(false) } // a "Yana" screen opened from Diqqat goes back there, not to the list
+    var ordersSearch by rememberSaveable { mutableStateOf(false) }
+    var ticket by rememberSaveable { mutableStateOf<String?>(null) } // the conversation open in "Murojaatlar"
+    var ticketSearch by rememberSaveable { mutableStateOf<String?>(null) } // null = the search box is closed
+    val badges = remember(state.items, state.waitingTickets) { Tab.values().associateWith { badgeFor(it, state) } }
+
+    // Opening the app empties the notification shade, and while it is on screen new messages do not stay there.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val watch = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_START) { app.notifier.onScreen = true; app.notifier.clearMessages() }
+            if (e == Lifecycle.Event.ON_STOP) app.notifier.onScreen = false
+        }
+        lifecycle.addObserver(watch)
+        onDispose { lifecycle.removeObserver(watch); app.notifier.onScreen = false }
+    }
 
     fun say(message: String) { scope.launch { snack.showSnackbar(message) } }
 
     fun go(dest: Dest) {
+        moreFromHome = tab == Tab.ATTENTION && dest.more != null
         tab = dest.tab
-        dest.money?.let { moneySection = it }
+        dest.money?.let { moneyNav.go(it) }
         more = dest.more
+        if (dest.tab == Tab.SUPPORT) { ticket = dest.ticket; ticketSearch = null }
     }
 
-    fun ack(key: String, minutes: Int) {
-        if (busyKey != null) return
-        busyKey = key
+    val openRequest by app.openRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(openRequest) {
+        val asked = openRequest ?: return@LaunchedEffect
+        app.openRequest.value = null
+        chat = null
+        go(openTarget(asked.kind).let { if (it.tab == Tab.SUPPORT) it.copy(ticket = asked.ticketId) else it })
+    }
+
+    /** Quiets every given item; a refusal is shown and stops the rest (the watcher reloads the list anyway). */
+    fun ack(keys: List<String>, minutes: Int) {
+        if (busyKey != null || keys.isEmpty()) return
+        busyKey = keys.first()
         scope.launch {
-            app.watcher.ack(key, minutes)?.let { snack.showSnackbar(it) }
+            var refusal: String? = null
+            for (key in keys) {
+                busyKey = key
+                refusal = app.watcher.ack(key, minutes)
+                if (refusal != null) break
+            }
             busyKey = null
+            refusal?.let { snack.showSnackbar(it) }
         }
     }
 
-    fun resolve(key: String) {
-        if (busyKey != null) return
-        busyKey = key
+    fun resolve(keys: List<String>) {
+        if (busyKey != null || keys.isEmpty()) return
+        busyKey = keys.first()
         scope.launch {
-            snack.showSnackbar(app.watcher.resolve(key) ?: "Hal qilindi. Röyxatdan olib taşlandi.")
+            var refusal: String? = null
+            for (key in keys) {
+                busyKey = key
+                refusal = app.watcher.resolve(key) ?: refusal
+            }
             busyKey = null
+            snack.showSnackbar(refusal ?: "Hal qilindi. Röyxatdan olib taşlandi.")
         }
     }
+
+    fun closeMore() {
+        more = null
+        if (moreFromHome) { moreFromHome = false; tab = Tab.ATTENTION }
+    }
+
+    val problemActions = ProblemActions(
+        fetchedAtMs = state.fetchedAtMs, busyKey = busyKey,
+        onCall = { keys, phone -> dial(context, phone); ack(keys, 15) }, // calling the restaurant counts as "I am on it"
+        onQuiet = { ack(it, 15) },
+        onResolve = { resolve(it) },
+        openLabel = { destFor(it)?.label },
+        onOpen = { kind -> destFor(kind)?.let { go(it) } },
+        onMessage = { say(it) },
+    )
 
     // Back: close an opened "Yana" screen first, then return to the home tab; only from there does back leave the app.
-    BackHandler(enabled = tab == Tab.MORE && more != null) { more = null }
+    BackHandler(enabled = tab == Tab.MORE && more != null) { closeMore() }
     BackHandler(enabled = tab != Tab.ATTENTION && !(tab == Tab.MORE && more != null)) { tab = Tab.ATTENTION }
 
     val openedMore = if (tab == Tab.MORE) more else null
+    val openedMoney = if (tab == Tab.MONEY) moneyNav.top else null
+    // The handler declared last wins: the chat closes first, then the search field of the orders list.
+    BackHandler(enabled = openedMore == MoreItem.ORDERS && ordersSearch) { ordersSearch = false }
+    BackHandler(enabled = tab == Tab.SUPPORT && ticketSearch != null) { ticketSearch = null }
+    BackHandler(enabled = tab == Tab.SUPPORT && ticket != null) { ticket = null }
+    BackHandler(enabled = chat != null) { chat = null }
+    val inChat = chat != null || (tab == Tab.SUPPORT && ticket != null) // a conversation takes the whole screen
+    val searching = tab == Tab.SUPPORT && ticketSearch != null
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
+            if (!inChat) TopAppBar(
                 title = {
-                    if (tab == Tab.ATTENTION) {
+                    if (searching) BarSearchField(ticketSearch.orEmpty()) { ticketSearch = it }
+                    else if (tab == Tab.ATTENTION) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Image(painterResource(R.drawable.ic_admin_logo_royal), contentDescription = null, modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)))
                             Text(Tab.ATTENTION.title, maxLines = 1)
                         }
-                    } else Text(openedMore?.label ?: tab.title, maxLines = 1)
+                    } else Text(openedMore?.label ?: openedMoney?.title ?: tab.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 navigationIcon = {
-                    if (openedMore != null) IconButton(onClick = { more = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Orqaga") }
+                    if (searching) BarIcon(DsIcons.Back, "Qidiruvni yopiş", { ticketSearch = null })
+                    else if (openedMore != null || openedMoney != null) IconButton(onClick = { if (openedMoney != null) moneyNav.back() else closeMore() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Orqaga") }
+                },
+                actions = {
+                    if (tab == Tab.ATTENTION) ConnectionPill(state, duty)
+                    if (tab == Tab.SUPPORT && !searching) BarIcon(DsIcons.Search, "Qidiruv", { ticketSearch = "" })
+                    if (searching && !ticketSearch.isNullOrEmpty()) BarIcon(DsIcons.Close, "Tozalaş", { ticketSearch = "" })
+                    if (openedMoney != null) MoneyBarActions(openedMoney, onAdd = { moneyNav.addingCard = true })
+                    if (openedMore == MoreItem.ORDERS) OrdersBarActions(ordersSearch, { ordersSearch = !ordersSearch })
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface, titleContentColor = MaterialTheme.colorScheme.onSurface, navigationIconContentColor = MaterialTheme.colorScheme.onSurface),
             )
         },
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            if (!inChat) NavigationBar(Modifier.height(64.dp), containerColor = MaterialTheme.colorScheme.surface) {
                 Tab.values().forEach { t ->
                     NavigationBarItem(
                         selected = tab == t,
-                        onClick = { if (t == Tab.MORE && tab == Tab.MORE) more = null; tab = t },
+                        onClick = { moreFromHome = false; ticketSearch = null; if (t == Tab.MORE && tab == Tab.MORE) more = null; if (t == Tab.MONEY && tab == Tab.MONEY) moneyNav.home(); tab = t },
                         icon = {
-                            val count = badgeFor(t, state.items)
-                            if (count > 0) BadgedBox(badge = { Badge { Text(count.toString()) } }) { Icon(t.icon(), null) } else Icon(t.icon(), null)
+                            val count = badges[t] ?: 0
+                            BadgedBox(badge = { if (count > 0) Badge { Text(count.toString()) } }) { Icon(t.icon(tab == t), contentDescription = t.label, modifier = Modifier.size(25.dp)) }
                         },
-                        label = { Text(t.label, style = MaterialTheme.typography.labelMedium) },
                         colors = NavigationBarItemDefaults.colors(
                             indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
                         ),
                     )
                 }
@@ -253,27 +355,29 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
-            when (tab) {
+            val talk = chat
+            if (talk != null) OrderChat(talk, onBack = { chat = null }, onMessage = { say(it) })
+            else when (tab) {
                 Tab.ATTENTION -> AttentionHome(
-                    state = state, duty = duty, readiness = readiness, busyKey = busyKey,
+                    state = state, duty = duty, readiness = readiness, busyKey = busyKey, actions = problemActions,
                     onFix = { go(Dest(Tab.MORE, more = MoreItem.SETTINGS)) },
                     onRefresh = { app.watcher.refreshNow() },
                     onSilence = { app.watcher.silence() },
-                    onCall = { key, phone ->
-                        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${dialable(phone)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        ack(key, 15) // calling the restaurant counts as "I am on it"
-                    },
-                    onAck = { key, minutes -> ack(key, minutes) },
-                    onResolve = { resolve(it) },
+                    onAck = { key, minutes -> ack(listOf(key), minutes) },
+                    onChat = { chat = ChatTarget.of(it) },
                     onGo = { go(it) },
                 )
-                Tab.COURIERS -> CouriersPane(onMessage = { say(it) })
-                Tab.MONEY -> MoneyTabs(moneySection, onSection = { moneySection = it }, onMessage = { say(it) })
-                Tab.SUPPORT -> SupportPane(onMessage = { say(it) })
+                Tab.MONEY -> MoneyScreen(moneyNav, cardWaiting = state.items.any { it.kind == "CARD_PENDING" }, onChat = { chat = it }, onMessage = { say(it) })
+                Tab.SUPPORT -> SupportPane(openId = ticket, onOpen = { ticket = it }, query = ticketSearch.orEmpty(), onMessage = { say(it) })
                 Tab.MORE -> when (more) {
                     null -> MoreList(readiness, state.items, onOpen = { more = it })
-                    MoreItem.ORDERS -> OrdersHistoryPane(onMessage = { say(it) })
-                    MoreItem.RESTAURANTS -> RestaurantsPane(onMessage = { say(it) })
+                    MoreItem.ORDERS -> OrdersHistoryPane(
+                        searchOpen = ordersSearch, state = state, actions = problemActions,
+                        onChat = { chat = ChatTarget.of(it) }, onMessage = { say(it) },
+                    )
+                    MoreItem.REPORTS -> ReportsPane(onMessage = { say(it) })
+                    MoreItem.RESTAURANTS -> RestaurantsPane(onChat = { id, name -> go(Dest(Tab.SUPPORT, ticket = "$NEW_RESTAURANT_CHAT$id|$name")) }, onMessage = { say(it) })
+                    MoreItem.COURIERS -> CouriersPane(onMessage = { say(it) })
                     MoreItem.TAXI -> TaxiPane(onMessage = { say(it) })
                     MoreItem.CUSTOMERS -> CustomersPane(onMessage = { say(it) })
                     MoreItem.PROMO -> PromoPane(onMessage = { say(it) })
@@ -286,42 +390,25 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
     }
 }
 
-// ---- Pul -------------------------------------------------------------------------------------------------------------------------------
-
-@OptIn(ExperimentalMaterial3Api::class)
+/** The button on the right of an opened "Pul" screen: call the restaurant, or add a platform card. */
 @Composable
-private fun MoneyTabs(selected: MoneySection, onSection: (MoneySection) -> Unit, onMessage: (String) -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            MoneySection.values().forEach { s ->
-                FilterChip(selected = selected == s, onClick = { onSection(s) }, label = { Text(s.label, style = MaterialTheme.typography.labelLarge) })
-            }
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (selected) {
-                MoneySection.CHECK -> MoneyTab(onMessage)
-                MoneySection.REPORT -> PayoutsPane(onMessage)
-                MoneySection.REFUNDS -> RefundsPane(onMessage)
-                MoneySection.COMMISSION -> CommissionPane(onMessage)
-                MoneySection.CARDS -> CardsTab(onMessage)
-            }
-        }
-    }
+private fun MoneyBarActions(route: MoneyRoute, onAdd: () -> Unit) {
+    val context = LocalContext.current
+    if (dialable(route.phone).isNotEmpty()) IconButton(onClick = { dial(context, route.phone) }) { Icon(Icons.Filled.Call, contentDescription = "Restoranga qönğiroq", tint = MaterialTheme.colorScheme.primary) }
+    if (route.page == MoneyPage.CARDS) IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, contentDescription = "Platforma kartasi qöşiş", tint = MaterialTheme.colorScheme.primary) }
 }
 
 // ---- Yana ------------------------------------------------------------------------------------------------------------------------------
 
 @Composable
 private fun MoreList(readiness: Readiness, items: List<AttentionItem>, onOpen: (MoreItem) -> Unit) {
+    val waitingByMore = remember(items) { MoreItem.values().associateWith { m -> items.count { !it.acked && destFor(it.kind)?.more == m } } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
             Column {
                 MoreItem.values().forEachIndexed { i, m ->
                     if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                    val waiting = items.count { !it.acked && destFor(it.kind)?.more == m }
+                    val waiting = waitingByMore[m] ?: 0
                     ListRow(
                         title = m.label, subtitle = m.hint, leading = m.icon(), onClick = { onOpen(m) },
                         trailing = when {
@@ -338,109 +425,166 @@ private fun MoreList(readiness: Readiness, items: List<AttentionItem>, onOpen: (
 
 // ---- Diqqat (home) ---------------------------------------------------------------------------------------------------------------------
 
+/** Re-read every second while [active] and the screen is visible: the waiting times keep counting between two polls. */
+@Composable
+internal fun rememberTicker(active: Boolean): Long {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val nowMs by produceState(SystemClock.elapsedRealtime(), active, lifecycleOwner) {
+        if (!active) return@produceState
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                value = SystemClock.elapsedRealtime()
+                delay(1000)
+            }
+        }
+    }
+    return nowMs
+}
+
 @Composable
 private fun AttentionHome(
     state: WatchState,
     duty: Boolean,
     readiness: Readiness,
     busyKey: String?,
+    actions: ProblemActions,
     onFix: () -> Unit,
     onRefresh: () -> Unit,
     onSilence: () -> Unit,
-    onCall: (key: String, phone: String) -> Unit,
     onAck: (key: String, minutes: Int) -> Unit,
-    onResolve: (key: String) -> Unit,
+    onChat: (TodayOrderDto) -> Unit,
     onGo: (Dest) -> Unit,
 ) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
-    var today by remember { mutableStateOf<TodayDto?>(null) }
+    var today by remember { mutableStateOf(app.cache.today) }
     var todayFailed by remember { mutableStateOf(false) }
-    var openOrders by remember { mutableStateOf(setOf<String>()) }
-    var showAllOrders by remember { mutableStateOf(false) }
+    var openRows by remember { mutableStateOf(setOf<String>()) }
+    var healthOpen by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    val gate = remember { LoadGate() }
 
-    suspend fun loadToday() {
-        when (val r = app.repository.today()) {
-            is ApiResult.Ok -> { today = r.data; todayFailed = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            else -> todayFailed = true
+    suspend fun loadToday(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.today()) {
+                is ApiResult.Ok -> { today = r.data; app.cache.today = r.data; todayFailed = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                else -> todayFailed = true
+            }
         }
     }
 
-    // Today's numbers change slowly: a refresh every 30 seconds while this screen is open, and on pull-down.
-    LaunchedEffect(Unit) {
-        while (true) {
-            loadToday()
-            delay(30_000)
-        }
-    }
+    // The orders are the screen now, so they refresh faster than the numbers did; a new problem (polled every 5 s) reloads them at once.
+    LifecyclePollEffect(intervalMs = 15_000) { loadToday() }
+    val problemKeys = remember(state.items) { state.items.map { it.key }.toSet() }
+    LaunchedEffect(problemKeys) { if (today != null) loadToday(force = true) }
 
-    PullRefresh(onRefresh = { onRefresh(); scope.launch { loadToday() } }, modifier = Modifier.fillMaxSize()) {
+    val nowMs = rememberTicker(remember(state.items) { state.items.any { it.ageSeconds != null } })
+    val active = remember(today) { today?.active ?: today?.list.orEmpty().filter { it.stage == "IN_PROGRESS" } }
+    val merged = remember(active, state.items) { mergeAttention(active, state.items) }
+    val running = remember(active, merged) { urgentFirst(active, merged) }
+    val finished = remember(today) { today?.list.orEmpty().filter { it.stage != "IN_PROGRESS" } }
+    fun toggle(key: String) { openRows = if (key in openRows) openRows - key else openRows + key }
+
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                onRefresh()
+                scope.launch { try { loadToday(force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { StatusStrip(state, duty) }
-            if (!readiness.allGood) item { ReadinessNotice(readiness, onFix) }
+            // "Ulangan" is a pill in the app bar; only what is wrong takes a line of the screen.
+            if (state.offline) item(contentType = "status") { Notice("Ulaniş yöq — yangi holatlar kelmayapti", Tone.URGENT) }
+            if (!duty) item(contentType = "status") { Notice("Navbatçilik öçirilgan: signal çalinmaydi", Tone.WARN) }
+            if (!readiness.allGood) item(contentType = "readiness") { ReadinessNotice(readiness, onFix) }
 
-            item { SectionHeader("Bugun") }
-            item { TodayGrid(today, todayFailed, onGo) }
-            today?.serverHealth?.let { health ->
-                item { SectionHeader("Server holati") }
-                item { ServerHealthCard(health) }
+            item(contentType = "today") { TodayGrid(today, todayFailed, onGo) }
+            item(contentType = "reports_link") {
+                StripRow("Hisobotlar va statistika", Icons.Filled.BarChart, onClick = { onGo(Dest(Tab.MORE, more = MoreItem.REPORTS)) })
+            }
+            today?.serverHealth?.takeIf { it.status != "OK" }?.let { h ->
+                item(key = "health", contentType = "health") { ServerHealth(h, healthOpen) { healthOpen = !healthOpen } }
             }
 
-            // Today's orders: who ordered, from where, who delivered (newest first; the first five unless "Hammasi" is pressed).
-            val orders = today?.list.orEmpty()
-            if (today != null && today?.list != null) {
-                item { SectionHeader("Bugungi buyurtmalar") }
-                if (orders.isEmpty()) item { EmptyState(title = "Bugun hali buyurtma yöq", hint = "Yangi buyurtma tuşsa, şu yerda körinadi.") }
-                val shown = if (showAllOrders) orders else orders.take(5)
-                items(shown, key = { "order-${it.code}" }) { o ->
-                    TodayOrderCard(o, expanded = o.code in openOrders, onToggle = {
-                        openOrders = if (o.code in openOrders) openOrders - o.code else openOrders + o.code
-                    })
-                }
-                if (orders.size > 5) item {
-                    SecondaryButton(
-                        if (showAllOrders) "Kamroq körsatiş" else "Hammasini körsatiş (${orders.size} ta)",
-                        onClick = { showAllOrders = !showAllOrders },
-                    )
-                }
-                item {
-                    SecondaryButton("Butun tarixni köriş", onClick = { onGo(Dest(Tab.MORE, more = MoreItem.ORDERS)) })
-                }
-            }
-
-            item { SectionHeader("Şoşilinç işlar") }
-            if (state.items.isEmpty()) {
-                item {
-                    if (!state.loaded) LoadingSkeleton(cards = 2)
-                    else EmptyState(
-                        title = "Hammasi joyida",
-                        hint = if (duty) "Biror narsa osilib qolsa, telefon signal beradi." else "Navbatçilik öçirilgan: ilova yopiq bölsa signal çalinmaydi.",
-                    )
-                }
-            }
-            items(state.items, key = { it.key }) { item ->
+            // Problems that are not about a running order: a thin row each. One that rings right now is shown in full, with every button.
+            items(merged.rest, key = { it.key }, contentType = { "attention" }) { item ->
                 val dest = destFor(item.kind)
-                AttentionCard(
-                    item = item, fetchedAtMs = state.fetchedAtMs,
-                    ringing = state.ringing && item.key in state.waiting,
-                    busy = busyKey == item.key,
-                    onCall = { onCall(item.key, it) },
-                    onAck = { onAck(item.key, it) },
-                    onResolve = { onResolve(item.key) },
-                    onSilence = onSilence,
-                    openLabel = dest?.let { "${it.label}ni oçiş" },
-                    onOpen = { dest?.let(onGo) },
+                val ringing = state.ringing && item.key in state.waiting
+                if (ringing || item.key in openRows) {
+                    AttentionCard(
+                        item = item, fetchedAtMs = state.fetchedAtMs, ringing = ringing, busy = busyKey == item.key,
+                        onCall = { actions.onCall(listOf(item.key), it) },
+                        onAck = { onAck(item.key, it) },
+                        onResolve = { actions.onResolve(listOf(item.key)) },
+                        onSilence = onSilence,
+                        openLabel = dest?.let { "${it.label}ni oçiş" },
+                        onOpen = { dest?.let { onGo(if (it.tab == Tab.SUPPORT) it.copy(ticket = ticketOf(item)) else it) } },
+                        nowMs = nowMs,
+                        onCollapse = if (ringing) null else ({ toggle(item.key) }),
+                    )
+                } else {
+                    StripRow(
+                        text = item.title + (item.restaurant?.let { " · ${it.name}" } ?: item.orderCode?.let { " · #$it" } ?: ""),
+                        icon = if (item.acked) Icons.Filled.NotificationsOff else attentionIcon(item.kind),
+                        tone = if (item.acked) Tone.NEUTRAL else if (item.severity == Severity.CRITICAL) Tone.URGENT else Tone.WARN,
+                        trailing = Icons.Filled.ExpandMore,
+                        onClick = { toggle(item.key) },
+                    )
+                }
+            }
+
+            item(contentType = "header") { SectionHeader("Faol buyurtmalar") { AllLink { onGo(Dest(Tab.MORE, more = MoreItem.ORDERS)) } } }
+            if (today == null) item(contentType = "placeholder") { if (!todayFailed) LoadingSkeleton(cards = 2) }
+            else if (running.isEmpty()) item(contentType = "empty") {
+                EmptyState(
+                    title = "Hozir faol buyurtma yöq",
+                    hint = "Yangi buyurtma tuşsa, şu yerda körinadi." + if (duty) " Biror narsa osilib qolsa, telefon signal beradi." else "",
                 )
+            }
+            items(running, key = { "order-${it.code}" }, contentType = { "order" }) { o -> OrderCard(o, merged.of(o), actions, nowMs, onChat, onManaged = { scope.launch { loadToday(force = true) } }) }
+
+            if (finished.isNotEmpty()) {
+                item(contentType = "header") { SectionHeader("Yakunlangan") { AllLink { onGo(Dest(Tab.MORE, more = MoreItem.ORDERS)) } } }
+                items(finished.take(HOME_FINISHED), key = { "done-${it.code}" }, contentType = { "done" }) { o ->
+                    if (o.code in openRows) OrderCard(o, emptyList(), actions, nowMs, onChat, onToggle = { toggle(o.code) }, onManaged = { scope.launch { loadToday(force = true) } })
+                    else FinishedRow(o) { toggle(o.code) }
+                }
+            }
+            today?.serverHealth?.takeIf { it.status == "OK" }?.let { h ->
+                item(key = "health", contentType = "health") { ServerHealth(h, healthOpen) { healthOpen = !healthOpen } }
             }
         }
     }
 }
 
+private const val HOME_FINISHED = 5
+
+private fun attentionIcon(kind: String) = when (kind) {
+    "SUPPORT_TICKET" -> Icons.Filled.SupportAgent
+    "CARD_PENDING", "CARD_TURN_MID", "CARD_TURN_HIGH" -> Icons.Filled.CreditCard
+    KIND_OFFLINE -> Icons.Filled.WifiOff
+    "TAXI_NEEDS_HELP", "READY_NO_TAXI" -> Icons.Filled.LocalTaxi
+    else -> Icons.Filled.AccountBalanceWallet
+}
+
+@Composable
+private fun AllLink(onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Text("Hammasi", style = MaterialTheme.typography.labelLarge)
+        Icon(Icons.Filled.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** The four numbers of the day. Same small size for all of them; "Tuşum" is the money of delivered orders only (owner decision 2026-12-12). */
 @Composable
 private fun TodayGrid(today: TodayDto?, failed: Boolean, onGo: (Dest) -> Unit) {
     if (today == null) {
@@ -448,52 +592,68 @@ private fun TodayGrid(today: TodayDto?, failed: Boolean, onGo: (Dest) -> Unit) {
         return
     }
     val o = today.orders
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val due = today.commissionDue
+    fun sum(v: Long) = somText(v).removeSuffix(" söm")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (failed) Notice("Raqamlar eskirgan bölişi mumkin: ulaniş yöq.", Tone.WARN)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            MetricTile(
-                "Buyurtmalar", o.total.toString(), Modifier.weight(1f),
-                hint = "yetkazildi ${o.delivered} · yölda ${o.inProgress} · bekor ${o.cancelled}",
-                onClick = { onGo(Dest(Tab.MORE, more = MoreItem.ORDERS)) },
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CompactTile(
+                Icons.Filled.ShoppingBag, "Buyurtmalar", (o.accepted ?: (o.delivered + o.inProgress)).toString(), Modifier.weight(1f),
+                hint = "${o.delivered} tasi yetkazildi", onClick = { onGo(Dest(Tab.MORE, more = MoreItem.ORDERS)) },
             )
-            MetricTile(
-                "Tuşum", somText(today.revenueSom), Modifier.weight(1f),
-                hint = if (today.cashSom > 0) "şundan naqd: ${somText(today.cashSom)}" else "tölangan buyurtmalar",
+            CompactTile(
+                Icons.Filled.AccountBalanceWallet, "Tuşum", sum(today.revenueSom), Modifier.weight(1f), unit = "söm",
+                onClick = { onGo(Dest(Tab.MONEY, money = MoneyTarget(MoneyTab.TO_PAY, MoneyPage.HISTORY))) },
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            val due = today.commissionDue
-            MetricTile(
-                "Komissiya qarzi", somText(due.amountSom), Modifier.weight(1f),
-                tone = if (due.amountSom > 0) Tone.WARN else Tone.NEUTRAL,
-                hint = if (due.restaurants > 0) "${due.restaurants} ta restoran" else "qarz yöq",
-                onClick = { onGo(Dest(Tab.MONEY, money = MoneySection.COMMISSION)) },
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            CompactTile(
+                Icons.Filled.CreditCard, "Komissiya qarzi", sum(due.amountSom), Modifier.weight(1f), unit = "söm",
+                tone = if (due.amountSom > 0) Tone.WARN else Tone.NEUTRAL, onClick = { onGo(Dest(Tab.MONEY, money = MoneyTarget(MoneyTab.TO_GET))) },
             )
-            MetricTile(
-                "Oçiq murojaatlar", today.openTickets.toString(), Modifier.weight(1f),
-                tone = if (today.openTickets > 0) Tone.INFO else Tone.NEUTRAL,
-                hint = "pul tekşiruvi: ${today.moneyReviews} ta",
-                onClick = { onGo(if (today.openTickets == 0 && today.moneyReviews > 0) Dest(Tab.MONEY, money = MoneySection.CHECK) else Dest(Tab.SUPPORT)) },
+            CompactTile(
+                Icons.Filled.SupportAgent, "Oçiq murojaat", today.openTickets.toString(), Modifier.weight(1f),
+                tone = if (today.openTickets > 0) Tone.INFO else Tone.NEUTRAL, onClick = { onGo(Dest(Tab.SUPPORT)) },
             )
         }
     }
 }
 
+/** The connection in the app bar, always in sight and small. */
 @Composable
-private fun StatusStrip(state: WatchState, duty: Boolean) {
+private fun ConnectionPill(state: WatchState, duty: Boolean) {
     val (text, tone) = when {
-        state.offline -> "Ulaniş yöq — yangi holatlar kelmayapti" to Tone.URGENT
-        !duty -> "Navbatçilik öçirilgan" to Tone.NEUTRAL
-        state.quietActive -> "Jim soat: faqat şoşilinç holatlar signal beradi" to Tone.NEUTRAL
-        else -> "Ulangan • navbatçilik yoqilgan" to Tone.OK
+        state.offline -> "Ulaniş yöq" to Tone.URGENT
+        !duty -> "Navbat öçiq" to Tone.WARN
+        state.quietActive -> "Jim soat" to Tone.NEUTRAL
+        !state.loaded -> "Ulanmoqda" to Tone.NEUTRAL
+        else -> "Ulangan" to Tone.OK
     }
-    Notice(text, tone)
+    StatusChip(text, tone, Modifier.padding(end = 16.dp))
+}
+
+/** One line of the server's morning report; a tap opens the whole card. */
+@Composable
+private fun ServerHealth(h: ServerHealthDto, open: Boolean, onToggle: () -> Unit) {
+    val (word, tone) = when (h.status) {
+        "CRITICAL" -> "xavfli" to Tone.URGENT
+        "WARN" -> "diqqat" to Tone.WARN
+        else -> "yaxşi" to Tone.NEUTRAL
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StripRow(
+            "Server: $word", Icons.Filled.Dns, onToggle, tone = tone, trailingText = "RAM ${h.ram.usedPct}% · disk ${h.disk.usedPct}%",
+            trailing = if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+        )
+        if (open) ServerHealthCard(h)
+    }
 }
 
 @Composable
 private fun ReadinessNotice(r: Readiness, onFix: () -> Unit) {
     val problems = listOfNotNull(
         if (!r.notifications) "bildirişnomalar öçirilgan" else null,
+        if (r.notifications && !r.popups) "xabarlar tepadan ovoz bilan tuşmaydi" else null,
         if (!r.volume) "signal ovozi past" else null,
         if (!r.battery) "batareya tejaş yoqilgan" else null,
         if (!r.fullScreen) "töliq ekran ruxsati yöq" else null,
@@ -550,7 +710,7 @@ private fun ServerHealthCard(h: ServerHealthDto) {
             MetricTile("Xotira", "${h.disk.usedPct}%", Modifier.weight(1f), tone = diskTone, hint = "$diskGbUsed/$diskGbTotal GB")
         }
         MetricTile(
-            "Uzilish (24 soat)",
+            "Uziliş (24 soat)",
             outageText,
             Modifier.fillMaxWidth(),
             tone = outageTone,

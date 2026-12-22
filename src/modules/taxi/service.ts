@@ -1,3 +1,4 @@
+import { WHOLE_REFUND } from '../refunds/workflow.js';
 import { Prisma, type TaxiDispatchStatus } from '@prisma/client';
 import { isPaymentCleared } from '../payment/status.js';
 import { db } from '../../lib/db.js';
@@ -6,6 +7,7 @@ import { accrueCommissionTx, type AccrueResult } from '../commission/ledger.js';
 import { createNextAttempt, eligibleCompanyWhere, nextEligibleCompany } from './assignment.js';
 import { TAXI_HOLD_MS, loadTaxiMode } from './mode.js';
 import { calculateTaxiDueAt, canFallback, operatorTransition, type OperatorAction } from './workflow.js';
+import { RECOVERABLE } from './recovery.js';
 
 export type Transaction = Prisma.TransactionClient;
 /** How long an accepted booking may wait for "Taksi yuborildi" before it is escalated (never auto-redispatched). */
@@ -188,6 +190,32 @@ export type DeliveryResult =
   | { changed: false; orderNumber: number; orderCode: string; reason: 'ALREADY_DELIVERED' };
 
 /**
+ * The operator says the driver is at the customer's door. News for the customer (a push), not a step of the workflow: the dispatch stays ASSIGNED,
+ * the order stays READY and nothing is delivered or paid by it. Only for a sent taxi with ready food; a repeat changes nothing.
+ */
+export async function markTaxiArrived(input: { actorTelegramId: string; actorCompanyId?: string; actorAdminId?: string; dispatchId: string }): Promise<{ changed: boolean; orderCode: string }> {
+  return db.$transaction(async tx => {
+    const dispatch = await tx.taxiDispatch.findUnique({ where: { id: input.dispatchId }, include: { taxiCompany: true, order: { select: { id: true, code: true, status: true } } } });
+    if (!dispatch || !isCompanyActor(dispatch, input)) throw new Error('TAKSI_OPERATOR_RUXSAT_YOQ');
+    const { order } = dispatch;
+    if (dispatch.arrivedAt) return { changed: false, orderCode: order.code };
+    if (dispatch.status !== 'ASSIGNED') throw new Error('TAKSI_HALI_YUBORILMAGAN');
+    if (order.status !== 'READY') throw new Error('BUYURTMA_HALI_TAYYOR_EMAS');
+    const now = new Date();
+    const { count } = await tx.taxiDispatch.updateMany({
+      where: { id: dispatch.id, status: 'ASSIGNED', arrivedAt: null, order: { status: 'READY' } },
+      data: { arrivedAt: now, arrivedBy: input.actorTelegramId },
+    });
+    if (count !== 1) return { changed: false, orderCode: order.code };
+    await tx.orderEvent.create({ data: {
+      orderId: order.id, actorTelegramId: input.actorTelegramId, actorType: actorTypeOf(input), action: 'TAXI_ARRIVED',
+      fromStatus: order.status, toStatus: order.status, details: { companyId: dispatch.taxiCompanyId, dispatchId: dispatch.id, attemptNo: dispatch.attemptNo },
+    } });
+    return { changed: true, orderCode: order.code };
+  });
+}
+
+/**
  * The ONLY place that turns a dispatched taxi into a delivered order (Stage 7A contract): the assigned company's linked
  * operator confirms, the order moves READY -> COMPLETED with an immutable OrderEvent, and the flat commission is accrued
  * in the same transaction (eligibility - non-test, restaurant-verified payment, no refund - is decided by the ledger, so a
@@ -204,7 +232,7 @@ export async function completeDelivery(input: { actorTelegramId: string; actorCo
       where: { id: input.dispatchId },
       include: {
         taxiCompany: true,
-        order: { include: { payment: { select: { status: true, isTest: true } }, refundRequests: { select: { status: true } } } },
+        order: { include: { payment: { select: { status: true, isTest: true } }, refundRequests: { where: WHOLE_REFUND, select: { status: true } } } },
       },
     });
     // Owner decision 2026-11-29: only the taxi operator closes a delivery. The 20-minute automatic "Yetkazildi" (2026-10-31) was removed.
@@ -212,15 +240,23 @@ export async function completeDelivery(input: { actorTelegramId: string; actorCo
     if (!dispatch || !isCompanyActor(dispatch, input)) throw new Error('TAKSI_OPERATOR_RUXSAT_YOQ');
     const order = dispatch.order;
     if (dispatch.status === 'DELIVERED') return { changed: false, orderNumber: order.number, orderCode: order.code, reason: 'ALREADY_DELIVERED' };
-    if (dispatch.status !== 'ASSIGNED') throw new Error('TAKSI_HALI_YUBORILMAGAN');
+    const fromRecoverable = input.actorAdminId !== undefined && (RECOVERABLE as readonly string[]).includes(dispatch.status);
+    if (dispatch.status !== 'ASSIGNED' && !fromRecoverable) throw new Error('TAKSI_HALI_YUBORILMAGAN');
+    if (fromRecoverable) {
+      const newer = await tx.taxiDispatch.count({ where: { orderId: dispatch.orderId, attemptNo: { gt: dispatch.attemptNo } } });
+      if (newer > 0) throw new Error('TAKSI_SOROVI_ESKIRGAN');
+    }
     if (['CANCELLATION_REQUESTED', 'CANCELLED', 'CUSTOMER_CANCELLED'].includes(order.status)) throw new Error('BUYURTMA_BEKOR_QILINGAN');
     if (order.refundRequests.some(r => r.status !== 'REJECTED')) throw new Error('QAYTARISH_JARAYONIDA');
     if (order.status !== 'READY') throw new Error('BUYURTMA_HALI_TAYYOR_EMAS');
     if (!isPaymentCleared(order.payment?.status)) throw new Error('TOLOV_TASDIQLANMAGAN');
     const now = new Date();
     const moved = await tx.taxiDispatch.updateMany({
-      where: { id: dispatch.id, status: 'ASSIGNED' },
-      data: { status: 'DELIVERED', deliveredAt: now, deliveredBy: input.actorTelegramId, expiresAt: null, customerNotifiedAt: null, staffNotifiedAt: null },
+      where: { id: dispatch.id, status: dispatch.status },
+      data: {
+        status: 'DELIVERED', deliveredAt: now, deliveredBy: input.actorTelegramId, expiresAt: null, customerNotifiedAt: null, staffNotifiedAt: null,
+        ...(fromRecoverable ? { dispatchedAt: now, dispatchedBy: input.actorTelegramId, respondedAt: now } : {}),
+      },
     });
     const done = await tx.order.updateMany({ where: { id: order.id, status: 'READY' }, data: { status: 'COMPLETED' } });
     if (moved.count !== 1 || done.count !== 1) throw new Error('TAKSI_SOROVI_ESKIRGAN');
@@ -229,7 +265,7 @@ export async function completeDelivery(input: { actorTelegramId: string; actorCo
       action: 'DELIVERY_CONFIRMED',
       fromStatus: 'READY', toStatus: 'COMPLETED',
       details: { companyId: dispatch.taxiCompanyId, companyName: dispatch.taxiCompany.name, dispatchId: dispatch.id, attemptNo: dispatch.attemptNo,
-        confirmedAt: now.toISOString(), mock: order.paymentIsTest },
+        confirmedAt: now.toISOString(), mock: order.paymentIsTest, ...(fromRecoverable ? { fromStatusDispatch: dispatch.status } : {}) },
     } });
     const commission = await accrueCommissionTx(tx, order.id, { id: 'delivery-confirmation', type: 'SYSTEM' });
     return { changed: true, orderNumber: order.number, orderCode: order.code, commission };

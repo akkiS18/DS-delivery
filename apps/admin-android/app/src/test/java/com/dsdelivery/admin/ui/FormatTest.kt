@@ -59,4 +59,19 @@ class FormatTest {
         assertEquals("00:00", hhmm(24))
         assertEquals("23:00", hhmm(-1))
     }
+
+    @Test fun `road distance rounds like the server`() {
+        assertEquals("10 m", roadText(3))
+        assertEquals("850 m", roadText(847))
+        assertEquals("1.0 km", roadText(995))
+        assertEquals("10.3 km", roadText(10263))
+    }
+
+    @Test fun `a typed restaurant phone loses its spaces and is refused when it is not a phone`() {
+        assertEquals("+998953523732", typedPhone("+998 95 352-37-32"))
+        assertEquals("953523732", typedPhone("(95) 352 37 32"))
+        assertEquals("", typedPhone("  "))
+        assertEquals(null, typedPhone("telefon"))
+        assertEquals(null, typedPhone("+998 95 352"))
+    }
 }

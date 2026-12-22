@@ -6,6 +6,7 @@ import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { placeOrder } from '../modules/orders/service.js';
 import { performOrderAction } from '../modules/restaurant-orders/service.js';
 import { autoConfirmRealOrders } from '../modules/restaurant-orders/auto.js';
+import { completeDelivery } from '../modules/taxi/service.js';
 
 // DS Admin "Boshqarish" (owner decision 2026-12-16): the administrator presses the restaurant's and the taxi operator's buttons through
 // the same services, with the state guard, a race loser that changes nothing, and an audit that names him. ds_delivery_test only.
@@ -23,6 +24,7 @@ const customerTg = String(randomInt(700000000001, 800000000000));
 const operatorTg = String(randomInt(900000000001, 990000000000));
 let restaurantId = '';
 let taxiId = '';
+let courierId = '';
 let last4 = '';
 
 async function paidOrder(): Promise<{ id: string; code: string }> {
@@ -41,8 +43,13 @@ async function paidOrder(): Promise<{ id: string; code: string }> {
   return { id: row.id, code: row.code };
 }
 const order = (id: string) => db.order.findUniqueOrThrow({ where: { id } });
-const act = (code: string, action: Parameters<typeof adminOrderAction>[1]['action'], expectedStatus: string, admin = ADMIN) =>
-  adminOrderAction(engine, { adminTelegramId: admin, code, action, expectedStatus, reason: 'APP_DOWN', note: 'Restoran ilovasi ochilmayapti' });
+const act = (
+  code: string,
+  action: Parameters<typeof adminOrderAction>[1]['action'],
+  expectedStatus: string,
+  admin = ADMIN,
+  extra: Partial<Parameters<typeof adminOrderAction>[1]> = {},
+) => adminOrderAction(engine, { adminTelegramId: admin, code, action, expectedStatus, reason: 'APP_DOWN', note: 'Restoran ilovasi ochilmayapti', ...extra });
 const view = async (id: string) => (await mapOrderRows(await db.order.findMany({ where: { id }, select: ORDER_SELECT })))[0]!;
 
 before(async () => {
@@ -51,6 +58,7 @@ before(async () => {
   assert.match(name, /test/i, `refusing to run against database "${name}"`);
   restaurantId = (await db.restaurant.create({ data: { slug: `ao-${nonce}`, name: `AO ${nonce}`, pickupAddress: 'P' } })).id;
   taxiId = (await db.taxiCompany.create({ data: { name: `AO Taxi ${randomUUID()}`, operatorTelegramUserId: operatorTg, isActive: true } })).id;
+  courierId = (await db.courier.create({ data: { name: `AO Courier ${nonce}`, phone: `+99890${randomInt(1000000, 9999999)}`, transport: 'FOOT', passwordHash: '$argon2id$v=19$m=19456,t=2,p=1$test$test', createdBy: ADMIN, isActive: true } })).id;
   for (;;) { last4 = String(randomInt(1000, 10000)); if (!(await db.card.findUnique({ where: { last4 } }))) break; }
   await db.card.create({ data: { restaurantId, last4, isTest: false } });
 });
@@ -61,10 +69,14 @@ after(async () => {
   const cards = await db.card.findMany({ where: { restaurantId }, select: { id: true } });
   await db.$transaction(async tx => {
     await tx.$executeRaw`SELECT set_config('ds.ledger_cleanup', 'on', true)`;
+    await tx.courierLedgerEntry.deleteMany({ where: { courierId } });
     await tx.commissionEvent.deleteMany({ where: { entry: { restaurantId } } });
     await tx.commissionEntry.deleteMany({ where: { restaurantId } });
     await tx.adminAuditEvent.deleteMany({ where: { targetId: { in: orders } } }); // the audit trail is append-only too
   });
+  await db.courierOffer.deleteMany({ where: { delivery: { orderId: { in: orders } } } });
+  await db.courierDelivery.deleteMany({ where: { orderId: { in: orders } } });
+  await db.courier.deleteMany({ where: { id: courierId } });
   await db.notificationLog.deleteMany({ where: { orderId: { in: orders } } });
   await db.taxiDispatch.deleteMany({ where: { orderId: { in: orders } } });
   await db.refundRequest.deleteMany({ where: { orderId: { in: orders } } });
@@ -93,7 +105,7 @@ test('only administrators; the order must still be as he saw it and the button m
 
 test('"Tayyor" for the restaurant: same transition, audited with the administrator and his reason', async () => {
   const o = await paidOrder();
-  assert.deepEqual((await view(o.id)).adminActions, ['MARK_READY']);
+  assert.deepEqual((await view(o.id)).adminActions, ['MARK_READY', 'ASSIGN_COURIER', 'SWITCH_TO_TAXI']);
   assert.deepEqual(await act(o.code, 'MARK_READY', 'PREPARING'), { ok: true, status: 'READY' });
   const row = await order(o.id);
   assert.equal(row.status, 'READY');
@@ -124,12 +136,12 @@ test('taxi buttons for a silent operator: accepted, driver sent, delivered; the 
   let d = await db.taxiDispatch.findFirst({ where: { orderId: o.id }, orderBy: { attemptNo: 'desc' } });
   if (!d) d = await db.taxiDispatch.create({ data: { orderId: o.id, taxiCompanyId: taxiId, attemptNo: 1, dueAt: new Date(), status: 'SCHEDULED' } });
   await db.taxiDispatch.update({ where: { id: d.id }, data: { status: 'REQUESTED' } }); // the request reached the operator, who is silent
-  assert.deepEqual((await view(o.id)).adminActions, ['TAXI_ACCEPT']);
+  assert.deepEqual((await view(o.id)).adminActions, ['TAXI_ACCEPT', 'BACK_TO_PREPARING', 'ASSIGN_COURIER', 'SWITCH_TO_TAXI']);
   assert.deepEqual(await act(o.code, 'TAXI_ACCEPT', 'READY'), { ok: true, status: 'READY' });
-  assert.deepEqual((await view(o.id)).adminActions, ['TAXI_SENT']);
+  assert.deepEqual((await view(o.id)).adminActions, ['TAXI_SENT', 'BACK_TO_PREPARING', 'ASSIGN_COURIER', 'SWITCH_TO_TAXI']);
   assert.deepEqual(await act(o.code, 'TAXI_SENT', 'READY'), { ok: true, status: 'READY' });
   assert.deepEqual(await act(o.code, 'TAXI_SENT', 'READY'), { ok: false, httpStatus: 409, error: 'INVALID_STATE', status: 'READY' }, 'a second tap changes nothing');
-  assert.deepEqual((await view(o.id)).adminActions, ['TAXI_DELIVERED']);
+  assert.deepEqual((await view(o.id)).adminActions, ['TAXI_DELIVERED', 'BACK_TO_PREPARING', 'ASSIGN_COURIER', 'SWITCH_TO_TAXI']);
   assert.deepEqual(await act(o.code, 'TAXI_DELIVERED', 'READY'), { ok: true, status: 'COMPLETED' });
   const dispatch = await db.taxiDispatch.findUniqueOrThrow({ where: { id: d.id } });
   assert.equal(dispatch.status, 'DELIVERED');
@@ -138,4 +150,52 @@ test('taxi buttons for a silent operator: accepted, driver sent, delivered; the 
   assert.equal(delivered.actorType, 'ADMIN');
   assert.deepEqual(await act(o.code, 'TAXI_DELIVERED', 'COMPLETED'), { ok: false, httpStatus: 409, error: 'INVALID_STATE', status: 'COMPLETED' });
   assert.equal(await db.orderEvent.count({ where: { orderId: o.id, action: 'DELIVERY_CONFIRMED' } }), 1);
+});
+
+test('declined taxi dispatch: admin can mark delivered directly (operator still cannot) or mark driver sent first', async () => {
+  const o1 = await paidOrder();
+  assert.deepEqual(await act(o1.code, 'MARK_READY', 'PREPARING'), { ok: true, status: 'READY' });
+  const d1 = await db.taxiDispatch.findFirst({ where: { orderId: o1.id }, orderBy: { attemptNo: 'desc' } })
+    ?? await db.taxiDispatch.create({ data: { orderId: o1.id, taxiCompanyId: taxiId, attemptNo: 1, dueAt: new Date(), status: 'DECLINED' } });
+  await db.taxiDispatch.update({ where: { id: d1.id }, data: { status: 'DECLINED' } });
+  assert.deepEqual((await view(o1.id)).adminActions, ['TAXI_SENT', 'TAXI_DELIVERED', 'BACK_TO_PREPARING', 'ASSIGN_COURIER', 'SWITCH_TO_TAXI']);
+  await assert.rejects(completeDelivery({ actorTelegramId: operatorTg, dispatchId: d1.id }), /TAKSI_HALI_YUBORILMAGAN/);
+  assert.deepEqual(await act(o1.code, 'TAXI_DELIVERED', 'READY'), { ok: true, status: 'COMPLETED' });
+  const done1 = await db.taxiDispatch.findUniqueOrThrow({ where: { id: d1.id } });
+  assert.equal(done1.status, 'DELIVERED');
+  assert.equal(done1.deliveredBy, `admin:${ADMIN}`);
+  const ev1 = await db.orderEvent.findFirstOrThrow({ where: { orderId: o1.id, action: 'DELIVERY_CONFIRMED' } });
+  assert.equal(ev1.actorType, 'ADMIN');
+  assert.equal(await db.orderEvent.count({ where: { orderId: o1.id, action: 'ADMIN_ACTION' } }), 2);
+
+  const o2 = await paidOrder();
+  assert.deepEqual(await act(o2.code, 'MARK_READY', 'PREPARING'), { ok: true, status: 'READY' });
+  const d2 = await db.taxiDispatch.findFirst({ where: { orderId: o2.id }, orderBy: { attemptNo: 'desc' } })
+    ?? await db.taxiDispatch.create({ data: { orderId: o2.id, taxiCompanyId: taxiId, attemptNo: 1, dueAt: new Date(), status: 'DECLINED' } });
+  await db.taxiDispatch.update({ where: { id: d2.id }, data: { status: 'DECLINED' } });
+  assert.deepEqual(await act(o2.code, 'TAXI_SENT', 'READY'), { ok: true, status: 'READY' });
+  assert.equal((await db.taxiDispatch.findUniqueOrThrow({ where: { id: d2.id } })).status, 'ASSIGNED');
+  assert.deepEqual((await view(o2.id)).adminActions, ['TAXI_DELIVERED', 'BACK_TO_PREPARING', 'ASSIGN_COURIER', 'SWITCH_TO_TAXI']);
+});
+
+test('full control: switch taxi -> courier -> deliver -> reopen -> switch to taxi -> deliver', async () => {
+  const o = await paidOrder();
+  assert.deepEqual(await act(o.code, 'MARK_READY', 'PREPARING'), { ok: true, status: 'READY' });
+  assert.deepEqual(await act(o.code, 'ASSIGN_COURIER', 'READY', ADMIN, { courierId, deliveryFeeSom: 10_000 }), { ok: true, status: 'READY' });
+  let row = await order(o.id);
+  assert.equal(row.deliveryMode, 'COURIER');
+  assert.equal(row.courierFeeSom, 10_000);
+  assert.deepEqual(await act(o.code, 'COURIER_DELIVERED', 'READY'), { ok: true, status: 'COMPLETED' });
+  assert.equal((await order(o.id)).status, 'COMPLETED');
+  assert.deepEqual((await view(o.id)).adminActions, ['REOPEN_ORDER']);
+
+  assert.deepEqual(await act(o.code, 'REOPEN_ORDER', 'COMPLETED'), { ok: true, status: 'READY' });
+  assert.equal((await order(o.id)).status, 'READY');
+  assert.deepEqual(await act(o.code, 'SWITCH_TO_TAXI', 'READY', ADMIN, { taxiCompanyId: taxiId }), { ok: true, status: 'READY' });
+  row = await order(o.id);
+  assert.equal(row.deliveryMode, 'TAXI');
+  const d = await db.taxiDispatch.findFirstOrThrow({ where: { orderId: o.id }, orderBy: { attemptNo: 'desc' } });
+  await db.taxiDispatch.update({ where: { id: d.id }, data: { status: 'ASSIGNED' } });
+  assert.deepEqual(await act(o.code, 'TAXI_DELIVERED', 'READY'), { ok: true, status: 'COMPLETED' });
+  assert.equal((await order(o.id)).status, 'COMPLETED');
 });

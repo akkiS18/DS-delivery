@@ -1,25 +1,35 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Car, ChevronLeft, Gift, ShoppingBasket } from 'lucide-react';
-import { FeeProgress, PriceTag } from '../components/FeeProgress';
-import { PlatformLine } from '../components/PriceLines';
-import { Button, Empty, Icon, Qty, Spinner, StickyAction } from '../components/ui';
+import { ArrowRight, CircleAlert, Clock, Minus, Plus, Trash2 } from 'lucide-react';
+import { FeeProgress } from '../components/FeeProgress';
+import { DishPic, FlowBar, FlowButton, FlowHead } from '../components/Flow';
+import { Icon } from '../components/ui';
 import { api, ApiError } from '../lib/api';
-import { cartBase, cartView, catalogAction } from '../lib/cart';
+import { cartBase, cartView, catalogAction, MAX_QTY } from '../lib/cart';
 import { describeCheckoutError } from '../lib/checkoutErrors';
 import { lineCharge } from '../lib/fee';
 import { opensText, som } from '../lib/format';
-import { mediaUrl } from '../lib/platform';
+import { cartSaleText } from '../lib/saleHours';
+import { confirmDialog, haptic } from '../lib/telegram';
 import type { Route } from '../lib/router';
 import type { CheckoutIssue, QuoteResponse } from '../lib/types';
 import { useApp } from '../state';
 import { t } from '../i18n';
+
+/** A plate with a fork and a spoon: the empty basket. */
+const Plate = () => (
+  <svg width="190" height="150" viewBox="0 0 190 150" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <circle cx="95" cy="75" r="56" /><circle cx="95" cy="75" r="34" opacity=".45" />
+    <path d="M16 22v28c0 9 5 14 11 14s11-5 11-14V22M27 22v106" /><path d="M163 128V84M163 84c-9 0-14-12-14-30s6-32 14-32 14 14 14 32-5 30-14 30z" />
+  </svg>
+);
 
 export function Cart({ go }: { go: (r: Route) => void }) {
   const { cart, dispatch, toast } = useApp();
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
-  const [repriced, setRepriced] = useState<string[]>([]);
+  const [tick, setTick] = useState(0);
+  const [repriced, setRepriced] = useState<Array<{ id: string; name: string; was: number }>>([]); // `was` = the restaurant price the customer saw before
 
   // Server-side revalidation of availability, hours and CURRENT prices whenever the cart changes (debounced).
   const signature = cart.lines.map(l => `${l.productId}:${l.quantity}`).join(',');
@@ -34,104 +44,141 @@ export function Cart({ go }: { go: (r: Route) => void }) {
           if (q.pricing) dispatch({ type: 'pricing', pricing: q.pricing });
           // adopt the restaurant prices the server has now (the customer-facing price follows from them), and tell the customer what moved
           const baseOf = (sl: { unitSom: number; baseUnitSom?: number }) => sl.baseUnitSom ?? sl.unitSom;
-          const moved = q.lines.filter(sl => !sl.free && !sl.packaging).filter(sl => { const l = cart.lines.find(x => x.productId === sl.productId); return l && l.priceSom !== baseOf(sl); });
+          const moved = q.lines.filter(sl => !sl.free && !sl.packaging).flatMap(sl => {
+            const l = cart.lines.find(x => x.productId === sl.productId);
+            return l && l.priceSom !== baseOf(sl) ? [{ id: sl.productId, name: sl.name, was: l.priceSom, now: baseOf(sl) }] : [];
+          });
           if (moved.length) {
-            dispatch({ type: 'reprice', lines: moved.map(m => ({ productId: m.productId, unitSom: baseOf(m) })) });
-            setRepriced(moved.map(m => m.name));
+            dispatch({ type: 'reprice', lines: moved.map(m => ({ productId: m.id, unitSom: m.now })) });
+            setRepriced(moved);
           }
         })
         .catch(e => { if ((e as { name?: string }).name !== 'AbortError') setError(e instanceof ApiError ? e : new ApiError(0, 'NETWORK')); })
-        .finally(() => setChecking(false));
+        .finally(() => { if (!ac.signal.aborted) setChecking(false); });
     }, 300);
     return () => { window.clearTimeout(timer); ac.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, cart.restaurantId]);
+  }, [signature, cart.restaurantId, tick]);
 
-  // A cart saved before dishes carried their description / earlier price: read them from the menu once (display only; nothing is charged from them).
-  const needsDetails = cart.lines.some(l => l.description === undefined);
+  // A cart saved before dishes carried their picture: read it from the menu once (display only; nothing is charged from it).
+  const needsDetails = cart.lines.some(l => l.imageUrl === undefined);
   useEffect(() => {
     if (!cart.restaurantId || !needsDetails) return;
     const ac = new AbortController();
-    api.menu(cart.restaurantId, ac.signal).then(m => dispatch(catalogAction(m)), () => { /* the lines simply stay without a description */ });
+    api.menu(cart.restaurantId, ac.signal).then(m => dispatch(catalogAction(m)), () => { /* the lines simply stay without a picture */ });
     return () => ac.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cart.restaurantId, needsDetails]);
 
   const view = cartView(cart);
   const issues: CheckoutIssue[] = quote && !quote.ok ? quote.issues : [];
-  const unavailable = useMemo(() => new Set(issues.flatMap(i => (i.kind === 'PRODUCT_UNAVAILABLE' ? [i.productId] : []))), [issues]);
+  const unavailable = useMemo(() => new Map(issues.flatMap(i => (i.kind === 'PRODUCT_UNAVAILABLE' ? [[i.productId, i] as const] : []))), [issues]);
   const closed = issues.find(i => i.kind === 'RESTAURANT_CLOSED' || i.kind === 'RESTAURANT_UNAVAILABLE');
+  const back = () => go(cart.restaurantId ? { name: 'menu', id: cart.restaurantId } : { name: 'home' });
 
   if (cart.lines.length === 0) {
-    return <div className="page"><Empty icon={<Icon as={ShoppingBasket} size={44} />} title={t('Savat bo‘sh')} hint={t('Restoran menyusidan taom tanlang.')} action={<Button onClick={() => go({ name: 'home' })}>{t('Restoranlar')}</Button>} /></div>;
+    return (
+      <div className="flow">
+        <FlowHead back={() => go({ name: 'home' })} />
+        <div className="fempty">
+          <Plate />
+          <h2>{t('Savat bo‘sh')}</h2>
+          <p>{t('Restoran menyusidan taom tanlang')}</p>
+        </div>
+        <div style={{ padding: '0 20px calc(20px + var(--safe-bottom))' }}><FlowButton label={t('Restoranlarni ko‘rish')} onClick={() => go({ name: 'home' })} /></div>
+      </div>
+    );
   }
-  const blocked = unavailable.size > 0 || Boolean(closed) || !quote || !quote.ok || checking;
+
+  // Everything that can be bought is worth this much: what the button offers when some dishes ran out.
+  const rest = cart.lines.filter(l => !unavailable.has(l.productId));
+  const restSom = unavailable.size > 0 && rest.length > 0 ? cartView({ ...cart, lines: rest }).totalSom : 0;
+  const total = quote?.ok && !checking ? quote.totalSom : view.totalSom;
+  const line = lineCharge(view.pricing);
+  const packs = view.extras.reduce((n, x) => n + x.subtotalSom, 0);
+  const drop = (ids: string[]) => { setRepriced([]); dispatch({ type: 'drop', productIds: ids }); };
+  const clear = async () => {
+    if (!(await confirmDialog(t('Savatni tozalaymizmi?')))) return;
+    dispatch({ type: 'clear' }); toast(t('Savat tozalandi')); go({ name: 'home' });
+  };
 
   return (
-    <>
-      <header className="screen-head">
-        <button type="button" className="round-back" onClick={() => go(cart.restaurantId ? { name: 'menu', id: cart.restaurantId } : { name: 'home' })} aria-label={t('Ortga')}><Icon as={ChevronLeft} size={22} /></button>
-        <div className="grow">
-          <h1>{t('Savat')}</h1>
-          <p className="sub small">{cart.restaurantName} • {t('{n} ta', { n: view.lines.reduce((n, l) => n + l.quantity, 0) })}</p>
-        </div>
-        <button type="button" className="textbtn bad" onClick={() => { dispatch({ type: 'clear' }); toast(t('Savat tozalandi')); go({ name: 'home' }); }}>{t('Tozalash')}</button>
-      </header>
-    <div className="page" style={{ paddingTop: 4 }}>
-      {repriced.length > 0 && <div className="banner warn" role="alert">{t('Narx yangilandi: {names}. Yangi summani tekshiring.', { names: repriced.join(', ') })}</div>}
-      {closed && <div className="banner bad" role="alert">{closed.kind === 'RESTAURANT_CLOSED' ? t('Restoran hozir yopiq. {opens}.', { opens: opensText(closed.opensNext) }) : t('Restoran hozir buyurtma qabul qilmayapti.')}</div>}
-      {error && <div className="banner bad" role="alert">{describeCheckoutError(error).message}</div>}
-      {view.lines.map(l => (
-        <article key={l.productId} className={`cline ${unavailable.has(l.productId) ? 'muted' : ''}`}>
-          <h2>{l.name}</h2>
-          {l.description && <div className="sub small line-desc">{l.description}</div>}
-          <div className="sub small"><PriceTag unitSom={l.unitSom} referenceSom={l.wasSom} />{unavailable.has(l.productId) ? ` • ${t('hozir mavjud emas')}` : ''}</div>
-          {l.freeQty > 0 && <div className="row between free-row"><span className="row" style={{ gap: 6 }}><Icon as={Gift} size={16} />{t('{n} ta bepul (1+1 aksiya)', { n: l.freeQty })}</span><span className="mono"><span className="strike">{som(l.freeQty * l.priceSom)}</span> <b>0</b></span></div>}
-          <div className="cline-foot">
-            <span className="cline-sum">{som(l.subtotalSom)}</span>
-            <Qty value={l.quantity} onInc={() => dispatch({ type: 'inc', productId: l.productId })} onDec={() => dispatch({ type: 'dec', productId: l.productId })} />
-          </div>
-          {unavailable.has(l.productId) && <div className="err">{t('Bu mahsulot mavjud emas — olib tashlang.')}</div>}
-        </article>
-      ))}
-      {view.extras.map(x => (
-        <div key={x.productId} className="card">
-          <div className="row between" style={{ gap: 12 }}>
-            {x.imageUrl && <img className="pack-icon" src={mediaUrl(x.imageUrl, 160) ?? ''} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
-            <div className="grow">
-              <div className="bold">{x.name}</div>
-              {/* a container picked by size needs no explanation (owner 2026-11-28): only its price */}
-              <div className="sub small">{som(x.unitSom)}{!x.sized && <> • {t('har bir taom uchun avtomatik')}</>}</div>
-            </div>
-            <div className="bold mono">{x.quantity} × = {som(x.subtotalSom)}</div>
-          </div>
-        </div>
-      ))}
-      <section className="receipt">
-       <div className="receipt-top">
-        <div className="row between"><span>{t('Taomlar')}</span><span className="bold mono">{som(quote?.ok ? quote.totalSom - lineCharge(view.pricing) : view.dishesSom)}</span></div>
-        {view.savedSom > 0 && <div className="row between saved"><span>{t('Tejadingiz')}</span><span className="mono">−{som(view.savedSom)}</span></div>}
-        {view.dealSavedSom > 0 && <div className="row between saved"><span>{t('Aksiya chegirmasi')}</span><span className="mono">−{som(view.dealSavedSom)}</span></div>}
-        {view.promoSavedSom > 0 && <div className="row between saved"><span>{t('Aksiya (1+1)')}</span><span className="mono">−{som(view.promoSavedSom)}</span></div>}
-        <PlatformLine pricing={view.pricing} />
-        <FeeProgress base={cartBase(cart)} pricing={view.pricing} />
-        {view.pricing.mode !== 'FLAT' && view.pricing.mode !== 'LINE' && <p className="sub small">{t('Narxlarga xizmat haqi kiritilgan.')}</p>}
-       </div>
-       <div className="receipt-notch" aria-hidden><i /></div>
-       <div className="receipt-total"><span className="bold">{t('Jami (yetkazishdan tashqari)')}</span><span className="receipt-sum mono">{som(quote?.ok ? quote.totalSom : view.totalSom)}</span></div>
-      </section>
-      <section className="taxicard" aria-label={t('Kuryer haqi alohida')} role="note">
-        <Icon as={Car} size={24} />
-        <span>{t('Kuryer haqi alohida: taomni olgach, kuryerga o‘zingiz to‘laysiz.')}</span>
-      </section>
-      {unavailable.size > 0 && (
-        <Button variant="secondary" onClick={() => dispatch({ type: 'drop', productIds: [...unavailable] })}>{t('Mavjud bo‘lmaganlarni olib tashlash')}</Button>
+    <div className="flow with-bar">
+      <FlowHead back={back} title={t('Savat')} sub={cart.restaurantName ?? ''}
+        right={<button type="button" onClick={() => void clear()} aria-label={t('Tozalash')} style={{ color: 'var(--f-soft)' }}><Icon as={Trash2} size={21} /></button>} />
+
+      {closed && (
+        <div className="fnote co-note" role="alert"><Icon as={Clock} size={22} /><div>
+          <b>{closed.kind === 'RESTAURANT_CLOSED' ? t('{name} hozir yopiq', { name: cart.restaurantName ?? '' }) : t('{name} hozir buyurtma olmayapti', { name: cart.restaurantName ?? '' })}</b>
+          {closed.kind === 'RESTAURANT_CLOSED' && closed.opensNext ? `${opensText(closed.opensNext)}. ` : ''}{t('Savatingiz saqlanib turadi.')}
+        </div></div>
       )}
-      {checking && <Spinner />}
-      <StickyAction hint={checking ? t('Narxlar tekshirilmoqda…') : blocked ? null : t('Keyingi qadam: manzil va to‘lov usuli')}>
-        <Button disabled={blocked} onClick={() => { setRepriced([]); go({ name: 'checkout' }); }}><span className="btn-split"><span>{t('Rasmiylashtirish')}</span><span className="mono">{som(quote?.ok ? quote.totalSom : view.totalSom)}</span></span></Button>
-      </StickyAction>
+      {repriced.length > 0 && !closed && (
+        <div className="fnote co-note" role="alert"><Icon as={CircleAlert} size={22} /><div>{t('{names}: narx o‘zgardi. Yangi summani ko‘rib oling.', { names: repriced.map(r => r.name).join(', ') })}</div></div>
+      )}
+      {error && (
+        <div className="fnote bad co-note" role="alert"><Icon as={CircleAlert} size={22} /><div>
+          {error.code === 'NETWORK' ? t('Internet yo‘q. Aloqa tiklangach qayta urinib ko‘ring.') : describeCheckoutError(error).message}
+          <button type="button" className="flink" onClick={() => { setError(null); setTick(n => n + 1); }}>{t('Qayta urinish')}</button>
+        </div></div>
+      )}
+
+      <div className="clist">
+        {view.lines.map(l => {
+          const src = cart.lines.find(c => c.productId === l.productId);
+          const off = unavailable.get(l.productId);
+          const was = repriced.find(r => r.id === l.productId)?.was;
+          return (
+            <article key={l.productId} className={`citem ${off ? 'off' : ''}`}>
+              <DishPic url={src?.imageUrl} name={l.name} />
+              <div className="citem-body">
+                <h2>{l.name}</h2>
+                {off
+                  ? <>
+                      <p className="citem-note bad">{off.saleNote === 'LATER' && off.saleNext ? cartSaleText(off) : t('Hozir yo‘q')}</p>
+                      <div><button type="button" className="fpill" onClick={() => { haptic.tap(); drop([l.productId]); }}>{t('Olib tashlash')}</button></div>
+                    </>
+                  : <>
+                      {l.freeQty > 0 && <p className="citem-note free">{t('{n} ta bepul (1+1 aksiya)', { n: l.freeQty })}</p>}
+                      <div className="citem-foot">
+                        <span className="citem-sum mono">{was !== undefined && was !== l.priceSom && <s>{som(was * l.quantity)}</s>}{som(l.subtotalSom)}</span>
+                        <div className="fstep" role="group" aria-label={t('Miqdor')}>
+                          <button type="button" aria-label={t('Kamaytirish')} onClick={() => { haptic.tap(); dispatch({ type: 'dec', productId: l.productId }); }}><Icon as={Minus} size={18} /></button>
+                          <span className="mono" aria-live="polite">{l.quantity}</span>
+                          <button type="button" aria-label={t('Ko‘paytirish')} disabled={l.quantity >= MAX_QTY} onClick={() => { haptic.tap(); dispatch({ type: 'inc', productId: l.productId }); }}><Icon as={Plus} size={18} /></button>
+                        </div>
+                      </div>
+                    </>}
+              </div>
+            </article>
+          );
+        })}
+        <button type="button" className="cmore" onClick={() => { haptic.tap(); back(); }}><Icon as={Plus} size={20} />{t('Yana taom qo‘shish')}</button>
+      </div>
+
+      {/* Only what is really added to the price, so that the sum below always adds up. */}
+      {(packs > 0 || line > 0) && (
+        <dl className="csums">
+          <div><dt>{t('Taomlar')}</dt><dd className="mono">{som(total - packs - line)}</dd></div>
+          {view.extras.map(x => <div key={x.productId}><dt>{x.name}, {t('{n} ta', { n: x.quantity })}</dt><dd className="mono">{som(x.subtotalSom)}</dd></div>)}
+          {line > 0 && <div><dt>{t('Platforma xizmati')}</dt><dd className="mono">{som(line)}</dd></div>}
+        </dl>
+      )}
+      <div style={{ padding: '12px 20px 0' }}><FeeProgress base={cartBase(cart)} pricing={view.pricing} /></div>
+
+      <FlowBar raised>
+        {closed ? <FlowButton tone="wait" disabled label={closed.kind === 'RESTAURANT_CLOSED' && closed.opensNext ? opensText(closed.opensNext) : t('Hozir buyurtma olinmaydi')} />
+          : unavailable.size > 0
+            ? rest.length > 0
+              ? <FlowButton label={t('Yo‘q taomlarsiz davom etish')} sum={som(restSom)} onClick={() => drop([...unavailable.keys()])} />
+              : <FlowButton label={t('Boshqa taom tanlash')} onClick={() => { drop([...unavailable.keys()]); back(); }} />
+            : (
+              <div className="cartbar-row">
+                <div className="cartbar-total"><small>{t('Jami')}</small><b className="mono">{som(total)}</b></div>
+                <FlowButton iconEnd={ArrowRight} label={t('Davom etish')} busy={checking} disabled={!quote || !quote.ok} onClick={() => { setRepriced([]); go({ name: 'checkout' }); }} />
+              </div>
+            )}
+      </FlowBar>
     </div>
-    </>
   );
 }

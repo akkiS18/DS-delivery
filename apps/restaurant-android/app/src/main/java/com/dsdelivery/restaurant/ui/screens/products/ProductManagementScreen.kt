@@ -57,8 +57,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dsdelivery.restaurant.data.model.Product
 import com.dsdelivery.restaurant.ui.components.CategoryChipRow
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import com.dsdelivery.restaurant.data.model.canHaveHours
 import com.dsdelivery.restaurant.ui.components.CategoryManagementDialog
 import com.dsdelivery.restaurant.ui.components.EmptyView
+import com.dsdelivery.restaurant.ui.screens.manager.LocalManagerCode
+import com.dsdelivery.restaurant.ui.screens.manager.ManagerArea
+import com.dsdelivery.restaurant.ui.screens.manager.run
 import com.dsdelivery.restaurant.ui.components.ErrorView
 import com.dsdelivery.restaurant.ui.components.LoadingView
 import com.dsdelivery.restaurant.ui.components.ProductCard
@@ -78,14 +85,25 @@ fun ProductManagementScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    val manager = LocalManagerCode.current
     val snackbarHostState = remember { SnackbarHostState() }
     var showLogoutDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.infoMessage) {
         state.infoMessage?.let {
-            snackbarHostState.showSnackbar(it)
+            val undo = state.infoUndo
+            val answer = snackbarHostState.showSnackbar(it, actionLabel = if (undo != null) "Bekor qilish" else null, duration = SnackbarDuration.Short)
             viewModel.dismissInfoMessage()
+            if (answer == SnackbarResult.ActionPerformed && undo != null) viewModel.undoSale(undo)
         }
+    }
+    state.switchingOff?.let { SwitchOffSheet(it, onToday = { viewModel.switchOff(true) }, onUntilOn = { viewModel.switchOff(false) }, onDismiss = viewModel::dismissSwitchOff) }
+    state.hoursSelection?.let { selected ->
+        SelectDishesScreen(
+            products = state.products, categories = state.categories, selected = selected, busy = state.isActionLoading,
+            onSelect = viewModel::selectForHours, onClose = viewModel::closeHoursSelection, onSave = viewModel::saveHours, modifier = modifier
+        )
+        return
     }
 
     ProductManagementContent(
@@ -98,6 +116,7 @@ fun ProductManagementScreen(
         onToggleAvailability = viewModel::toggleAvailability,
         onNavigateToCreateProduct = onNavigateToCreateProduct,
         onNavigateToEditProduct = onNavigateToEditProduct,
+        onOpenHours = viewModel::startHoursSelection,
         onOpenCategoryDialog = { viewModel.showCategoryDialog(true) },
         onCloseCategoryDialog = { viewModel.showCategoryDialog(false) },
         onAddCategory = viewModel::addCategory,
@@ -106,10 +125,10 @@ fun ProductManagementScreen(
         onSetCategoryPhoto = viewModel::setCategoryPhoto,
         onRemoveCategoryPhoto = viewModel::removeCategoryPhoto,
         onCategoryPhotoProblem = viewModel::categoryPhotoProblem,
-        onInitiateDeleteProduct = viewModel::setProductToDelete,
+        onInitiateDeleteProduct = { manager.run(ManagerArea.DELETE) { viewModel.setProductToDelete(it) } },
         onConfirmDeleteProduct = viewModel::confirmDeleteProduct,
         onCancelDeleteProduct = { viewModel.setProductToDelete(null) },
-        onOpenLogoutDialog = { showLogoutDialog = true },
+        onOpenLogoutDialog = { manager.run(ManagerArea.LOGOUT) { showLogoutDialog = true } },
         onDismissConflictDialog = viewModel::dismissErrorMessage,
         modifier = modifier
     )
@@ -171,6 +190,7 @@ fun ProductManagementContent(
     onCancelDeleteProduct: () -> Unit,
     onOpenLogoutDialog: () -> Unit,
     onDismissConflictDialog: () -> Unit,
+    onOpenHours: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -270,6 +290,7 @@ fun ProductManagementContent(
                         ) {
                             Text(
                                 text = "${state.filteredProducts.size} ta taom",
+                                modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -282,6 +303,13 @@ fun ProductManagementContent(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Toifalar")
+                            }
+                            if (state.products.any { it.canHaveHours }) {
+                                TextButton(onClick = onOpenHours) {
+                                    Icon(imageVector = Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Soat")
+                                }
                             }
                         }
 

@@ -1,14 +1,14 @@
 package com.dsdelivery.admin.ui
 
+import com.dsdelivery.admin.ui.kit.AdminCard
+import com.dsdelivery.admin.ui.kit.SearchField
 import com.dsdelivery.admin.ui.kit.EmptyState
 import com.dsdelivery.admin.ui.kit.DetailHeader
+import com.dsdelivery.admin.ui.kit.Notice
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.ListPlaceholder
 import com.dsdelivery.admin.ui.kit.SectionHeader
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,17 +17,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,12 +40,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.admin.AdminApp
 import com.dsdelivery.admin.data.ApiResult
 import com.dsdelivery.admin.data.CustomerDetailDto
-import com.dsdelivery.admin.data.CustomerRowDto
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -81,71 +80,80 @@ fun CustomersPane(onMessage: (String) -> Unit) {
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     val id = openId
     BackHandler(enabled = id != null) { openId = null }
-    if (id == null) CustomersHome(onOpen = { openId = it }, onMessage = onMessage)
+    if (id == null) CustomersHome(onOpen = { openId = it })
     else CustomerScreen(id = id, onBack = { openId = null }, onMessage = onMessage)
 }
 
 @Composable
-private fun CustomersHome(onOpen: (String) -> Unit, onMessage: (String) -> Unit) {
+private fun CustomersHome(onOpen: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
     var typed by rememberSaveable { mutableStateOf("") }
     var applied by rememberSaveable { mutableStateOf("") }
-    var list by remember { mutableStateOf<List<CustomerRowDto>?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    var list by remember { mutableStateOf(if (applied.isEmpty()) app.cache.customersDefault else null) }
+    val gate = remember { LoadGate() }
     var offline by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        when (val r = app.repository.customers(applied)) {
-            is ApiResult.Ok -> { list = r.data.customers; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            else -> offline = true
-        }
-        loading = false
-    }
-
-    LaunchedEffect(applied) {
-        list = null
-        while (true) {
-            load()
-            delay(15_000)
-        }
-    }
-
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (offline) item { Banner("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin") }
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = typed, onValueChange = { if (it.length <= 80) typed = it }, singleLine = true, modifier = Modifier.weight(1f),
-                        label = { Text("Telefon, Telegram ID, ism yoki buyurtma raqami") },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { applied = typed.trim() }),
-                    )
-                    SecondaryButton("Qidiriş", { applied = typed.trim() }, Modifier)
+    suspend fun load(query: String = applied, force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.customers(query)) {
+                is ApiResult.Ok -> {
+                    if (query.isEmpty()) app.cache.customersDefault = r.data.customers
+                    if (query == applied) {
+                        list = r.data.customers
+                        offline = false
+                    }
                 }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                else -> offline = true
             }
-            item {
+        }
+    }
+
+    // Searches by itself a moment after the last letter.
+    LaunchedEffect(typed) { if (typed.trim() != applied) { delay(400); applied = typed.trim() } }
+
+    LifecyclePollEffect(applied, intervalMs = 15_000) {
+        if (applied.isEmpty() && list == null) list = app.cache.customersDefault
+        else if (applied.isNotEmpty()) searching = true
+        try { load(query = applied, force = true) } finally { searching = false }
+    }
+
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.URGENT) }
+            if (searching && list != null) item(contentType = "progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            item(contentType = "search") {
+                SearchField(value = typed, onValueChange = { typed = it }, onSearch = { applied = typed.trim() })
+            }
+            item(contentType = "header") {
                 Text(
                     if (applied.isEmpty()) "Strike yoki bloki bor mijozlar" else "Qidiruv natijasi: «$applied»",
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
             val rows = list
-            if (rows == null) item { ListPlaceholder(offline) { scope.launch { load() } } }
+            if (rows == null) item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(force = true) } } }
             else {
-                if (rows.isEmpty()) item {
+                if (rows.isEmpty()) item(contentType = "empty") {
                     EmptyState(
                         title = if (applied.isEmpty()) "Hozir strike yoki bloki bor mijoz yöq" else "Heç kim topilmadi",
-                        hint = if (applied.isEmpty()) null else "Telefon uçun kamida 5 raqam yozing.",
+                        hint = if (applied.isEmpty()) null else "Ism, telefon (kamida 5 raqam), Telegram ID yoki buyurtma raqamini yozing.",
                     )
                 }
-                items(rows.size) { i ->
-                    val c = rows[i]
-                    Card(Modifier.clickable { onOpen(c.id) }) {
+                items(rows, key = { "cust-${it.id}" }, contentType = { "customer" }) { c ->
+                    AdminCard(onClick = { onOpen(c.id) }) {
                         Text(who(c.name, c.phone, c.telegramUserId), style = MaterialTheme.typography.titleMedium)
                         Text(standingText(c.blocked, c.manuallyBlocked, c.strikes, c.cashAllowed), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = standingColor(c.blocked, c.cashAllowed))
                         if (c.lastStrikeAt != null) Text("Oxirgi strike: ${stampOf(c.lastStrikeAt)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -206,40 +214,48 @@ private fun CustomerScreen(id: String, onBack: () -> Unit, onMessage: (String) -
     val context = LocalContext.current
     var detail by remember { mutableStateOf<CustomerDetailDto?>(null) }
     var offline by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    val gate = remember { LoadGate() }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<CustomerAction?>(null) }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        when (val r = app.repository.customer(id)) {
-            is ApiResult.Ok -> { detail = r.data; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            is ApiResult.Failed -> if (r.code == 404) { onMessage("Topilmadi."); onBack() } else offline = true
-            else -> offline = true
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.customer(id)) {
+                is ApiResult.Ok -> { detail = r.data; offline = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                is ApiResult.Failed -> if (r.code == 404) { onMessage("Topilmadi."); onBack() } else offline = true
+                else -> offline = true
+            }
         }
-        loading = false
     }
 
-    LaunchedEffect(id) {
-        while (true) {
-            load()
-            delay(10_000)
-        }
-    }
+    LifecyclePollEffect(id, intervalMs = 10_000) { load() }
 
     Column(Modifier.fillMaxSize()) {
         DetailHeader(detail?.let { who(it.name, it.phone, it.telegramUserId) } ?: "Mijoz", onBack)
-        if (offline) Banner("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin")
-        val d = detail
-        if (d == null) {
-            ListPlaceholder(offline) { scope.launch { load() } }
-        } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    Card {
-                        Text(who(d.name, d.phone, d.telegramUserId), style = MaterialTheme.typography.titleMedium)
+        if (offline) Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.URGENT)
+        PullRefresh(
+            onRefresh = {
+                if (!refreshing) {
+                    refreshing = true
+                    scope.launch { try { load(force = true) } finally { refreshing = false } }
+                }
+            },
+            refreshing = refreshing,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            val d = detail
+            if (d == null) {
+                ListPlaceholder(offline) { scope.launch { load(force = true) } }
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item(contentType = "detail_card") {
+                    AdminCard {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(who(d.name, d.phone, d.telegramUserId), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            CallAction(d.phone, "Mijozga qönğiroq")
+                        }
                         Text(standingText(d.blocked, d.manuallyBlocked, d.strikes, d.cashAllowed), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = standingColor(d.blocked, d.cashAllowed))
                         if (d.manuallyBlocked && d.blockNote != null) Text("Blok izohi: ${d.blockNote}", style = MaterialTheme.typography.bodyMedium)
                         Text(
@@ -247,22 +263,17 @@ private fun CustomerScreen(id: String, onBack: () -> Unit, onMessage: (String) -
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val phone = d.phone?.takeIf { dialable(it).isNotEmpty() }
-                            if (phone != null) OutlinedButton(onClick = {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${dialable(phone)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            }) { Text("Qönğiroq") }
                             SecondaryButton("Strike beriş", { pending = CustomerAction.Strike }, Modifier, enabled = !busy)
                             if (d.manuallyBlocked) SecondaryButton("Blokdan çiqariş", { pending = CustomerAction.Unblock }, Modifier, enabled = !busy)
                             else OutlinedButton(enabled = !busy, onClick = { pending = CustomerAction.Block }) { Text("Bloklaş", color = UrgentColor) }
                         }
                     }
                 }
-                item { SectionHeader("Strikelar") }
-                if (d.strikeLines.isEmpty()) item { Text("Strike yöq.", style = MaterialTheme.typography.bodyMedium) }
-                items(d.strikeLines.size) { i ->
-                    val s = d.strikeLines[i]
+                item(contentType = "header") { SectionHeader("Strikelar") }
+                if (d.strikeLines.isEmpty()) item(contentType = "empty") { Text("Strike yöq.", style = MaterialTheme.typography.bodyMedium) }
+                items(d.strikeLines, key = { "strike-${it.id}" }, contentType = { "strike" }) { s ->
                     val active = s.revokedAt == null
-                    Card {
+                    AdminCard {
                         Text(
                             "${stampOf(s.createdAt)} • ${sourceText(s.source)}" + (s.orderCode?.let { " • buyurtma #$it" } ?: "") + if (active) "" else " • BEKOR QILINGAN",
                             style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
@@ -273,15 +284,15 @@ private fun CustomerScreen(id: String, onBack: () -> Unit, onMessage: (String) -
                         else SecondaryButton("Strikeni bekor qiliş", { pending = CustomerAction.Revoke(s.id) }, Modifier, enabled = !busy)
                     }
                 }
-                item { SectionHeader("Oxirgi buyurtmalar") }
-                if (d.recentOrders.isEmpty()) item { Text("Buyurtma yöq.", style = MaterialTheme.typography.bodyMedium) }
-                items(d.recentOrders.size) { i ->
-                    val o = d.recentOrders[i]
+                item(contentType = "header") { SectionHeader("Oxirgi buyurtmalar") }
+                if (d.recentOrders.isEmpty()) item(contentType = "empty") { Text("Buyurtma yöq.", style = MaterialTheme.typography.bodyMedium) }
+                itemsIndexed(d.recentOrders, key = { i, o -> "ord-$i-${o.code}-${o.at}" }, contentType = { _, _ -> "recent_order" }) { _, o ->
                     Text(
                         "${stampOf(o.at)} • #${o.code} • ${somText(o.totalSom)} • ${if (o.payment == "CASH") "naqd" else "karta"} • ${o.status}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
+            }
             }
         }
     }
@@ -296,7 +307,7 @@ private fun CustomerScreen(id: String, onBack: () -> Unit, onMessage: (String) -
                     busy = false
                     pending = null
                     if (res != null) onMessage("Saqlandi.")
-                    load()
+                    load(force = true)
                 }
             },
         )
@@ -327,7 +338,7 @@ private fun CustomerScreen(id: String, onBack: () -> Unit, onMessage: (String) -
                     busy = false
                     pending = null
                     if (res != null) onMessage("Saqlandi.")
-                    load() // a refusal (CHANGED) also means someone else moved it on: show the current state
+                    load(force = true) // a refusal (CHANGED) also means someone else moved it on: show the current state
                 }
             },
         )

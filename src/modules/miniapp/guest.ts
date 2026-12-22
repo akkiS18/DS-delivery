@@ -63,5 +63,13 @@ export async function resolveGuestSession(token: string, now = new Date()): Prom
 }
 
 export async function revokeSession(sessionId: string, reason: string, now = new Date()): Promise<void> {
-  await db.guestSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: now, revokedReason: reason } });
+  await db.guestSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: now, revokedReason: reason, pushToken: null, pushTokenUpdatedAt: null } });
+}
+
+/** Binds this phone's FCM token to its session and takes it off any other one, so a phone never gets two pushes or another person's news. */
+export async function saveGuestPushToken(sessionId: string, token: string, now = new Date()): Promise<void> {
+  await db.$transaction([
+    db.guestSession.updateMany({ where: { pushToken: token, id: { not: sessionId } }, data: { pushToken: null, pushTokenUpdatedAt: null } }),
+    db.guestSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { pushToken: token, pushTokenUpdatedAt: now } }),
+  ]);
 }

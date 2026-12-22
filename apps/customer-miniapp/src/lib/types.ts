@@ -2,26 +2,44 @@
 
 export interface OpensNext { dayOffset: number; dayOfWeek: number; time: string }
 
+/** Per-dish sale hours, computed by the server for this moment (absent from an older backend). LATER = not yet ("11:00 dan", see saleNext),
+ *  SOLD_OUT = its hours are over or "Bugun tugadi", OFF = switched off; null = on sale. */
+export interface SaleInfo { saleNote?: 'LATER' | 'SOLD_OUT' | 'OFF' | null; saleNext?: OpensNext | null }
+
 export interface Restaurant {
   id: string;
   slug: string;
   name: string;
   isOpen: boolean;
   closedReason: 'PAUSED' | 'HOURS' | null;
+  /** Next opening by the working hours, or the end of a timed pause (PAUSED; null = the end is not known). */
   opensNext: OpensNext | null;
   /** While open: today's closing time "HH:MM" (null = no schedule, always open). An older backend omits it. */
   closesAt?: string | null;
   prepMinutes: number;
   /** Relative URL of the restaurant's photo (null = none); an older backend omits it. */
   imageUrl?: string | null;
-  /** The plain average and the number of ratings; null until enough people rated (and from an older backend). */
-  rating?: { avg: number; count: number } | null;
+  /** The plain average, how many people rated, and how many of them wrote a text; null while nobody did. */
+  rating?: { avg: number; count: number; reviews?: number } | null;
+  /** The newest text (menu answer only). */
+  latestReview?: { stars: number; note: string; at: string } | null;
   /** Present while the restaurant takes table reservations: the deposit the customer pays to the restaurant's card. */
   reservation?: { depositSom: number } | null;
 }
 
+/** One public review. The author is never named; `ordered` = has a delivered order from this restaurant. */
+export interface Review { id: string; stars: number; note: string; reasons: string[]; at: string; ordered: boolean; dishes: string[] }
+export interface ReviewsResponse {
+  restaurant: { id: string; name: string };
+  rating: { avg: number; count: number; reviews: number } | null;
+  stars: Record<1 | 2 | 3 | 4 | 5, number>;
+  items: Review[];
+  nextCursor: string | null;
+  mine: { stars: number; note: string | null; reasons: string[] } | null;
+}
+
 /** One dish in a search answer, with the restaurant it belongs to (open / closed state included). */
-export interface SearchDish {
+export interface SearchDish extends SaleInfo {
   id: string; name: string; priceSom: number; imageUrl: string | null; isAvailable: boolean;
   categoryId: string | null; categoryName: string | null;
   restaurantId: string; restaurantName: string; isOpen: boolean; closedReason: 'PAUSED' | 'HOURS' | null;
@@ -30,7 +48,7 @@ export interface SearchResponse { restaurants: Restaurant[]; dishes: SearchDish[
 
 export interface Category { id: string; name: string; imageUrl?: string | null }
 
-export interface Product {
+export interface Product extends SaleInfo {
   id: string;
   name: string;
   description: string | null;
@@ -38,6 +56,8 @@ export interface Product {
   /** The earlier price of a set offer, shown crossed out (display only; absent from an older backend). */
   oldPriceSom?: number | null;
   isAvailable: boolean;
+  /** "HH:MM" in the last hour of the dish's sale hours, else null. */
+  saleEndsAt?: string | null;
   categoryId: string | null;
   imageUrl: string | null;
   /** Packaging that goes with the dish ("soboy idishi"): the server adds one per unit (or by size, see Packaging); the app shows it as its own cart line. Absent from an older backend. */
@@ -53,7 +73,9 @@ export interface Banner { id: string; title: string; imageUrl: string; target: {
 /** The platform service fee model (src/modules/pricing/fee.ts). Dish prices shown to the customer already contain it; `Product.priceSom` is the restaurant's own price. */
 export interface PublicPricing { mode: 'FLAT' | 'PERCENT' | 'TIERED' | 'LINE'; percentBp: number; kneeSom: number; lowBp: number; highBp: number; milestonesSom: number[]; lineSom?: number; lineWaived?: boolean }
 
-export interface MenuResponse { restaurant: Restaurant; categories: Category[]; products: Product[]; pricing?: PublicPricing; promotions?: Promotion[] }
+export interface MenuResponse { restaurant: Restaurant; categories: Category[]; products: Product[]; pricing?: PublicPricing; promotions?: Promotion[];
+  /** Load the menu again after this many seconds: a dish starts or ends then. */
+  nextChangeInSeconds?: number | null }
 
 export interface Address {
   id: string;
@@ -86,7 +108,7 @@ export interface QuoteLine { productId: string; name: string; unitSom: number; b
 export type CheckoutIssue =
   | { kind: 'RESTAURANT_UNAVAILABLE' }
   | { kind: 'RESTAURANT_CLOSED'; opensNext: OpensNext | null }
-  | { kind: 'PRODUCT_UNAVAILABLE'; productId: string }
+  | ({ kind: 'PRODUCT_UNAVAILABLE'; productId: string } & SaleInfo)
   | { kind: 'PRICE_CHANGED'; productId: string; name: string; expectedUnitSom: number; currentUnitSom: number }
   | { kind: 'TOTAL_CHANGED'; expectedTotalSom: number; currentTotalSom: number }
   | { kind: 'TOTAL_TOO_LARGE' };
@@ -107,7 +129,7 @@ export interface Nearby { meters: number; walkMinutes: number }
 export type QuoteResponse =
   | { ok: true; lines: QuoteLine[]; totalSom: number; baseTotalSom?: number; pricing?: PublicPricing; paymentOptions?: PaymentOptions; estimatedPrepMinutes: number; walkingAvailable?: boolean;
     /** "O‘zim olib ketaman" may be chosen here, and where the customer collects the order. Missing (older server) = not offered. */
-    pickupAvailable?: boolean; pickupAddress?: string | null; courier?: CourierQuote;
+    pickupAvailable?: boolean; pickupAddress?: string | null; pickupPoint?: MapPoint | null; courier?: CourierQuote;
     /** Set when the customer is a short walk from the restaurant, along the streets (the server decides how short). Missing (older server) = far. */
     nearby?: Nearby | null }
   | { ok: false; issues: CheckoutIssue[]; lines: QuoteLine[]; totalSom: number; baseTotalSom?: number; pricing?: PublicPricing };
@@ -186,8 +208,23 @@ export interface CourierLiveInfo {
   } | null;
 }
 
+export interface MapPoint { lat: number; lng: number }
+
 /** Why the restaurant refused or cancelled an order (src/modules/restaurant/close-reason.ts). */
 export type CloseReason = 'OUT_OF_STOCK' | 'PRICE_CHANGED' | 'RESTAURANT_CLOSED' | 'CANNOT_FULFIL' | 'OTHER';
+
+/** "Bitta taom tugagan": the question to the customer, the answer, and where to pay the difference. */
+export interface OrderShortage {
+  state: 'ASKED' | 'PAYING' | 'KEPT' | 'CANCELLED';
+  missing: Array<{ itemId: string; name: string; quantity: number }>;
+  added: Array<{ name: string; quantity: number }>;
+  answerBy: string;
+  oldTotalSom: number; newTotalSom: number | null; refundSom: number; extraSom: number;
+  refundStatus: string | null;
+  payment: { status: string; amountSom: number; queued: boolean; instructions: PaymentInstructions | null } | null;
+}
+export interface ShortageChange { quantities: Record<string, number>; add: Array<{ productId: string; quantity: number }> }
+export interface ShortageQuote { oldTotalSom: number; newTotalSom: number; diffSom: number; cash: boolean }
 
 export interface OrderView {
   serverNow: string;
@@ -200,11 +237,16 @@ export interface OrderView {
   closeReason?: CloseReason | null;
   createdAt: string;
   restaurantName: string;
+  /** For "Shu buyurtmani takrorlash"; an older backend omits both. */
+  restaurantId?: string;
+  reorder?: Array<{ productId: string; quantity: number }>;
   /** The restaurant's photo (relative URL) for the round logo; null/absent = none (an older backend omits it). */
   restaurantImageUrl?: string | null;
   /** The restaurant's phone, for "contact the restaurant" notes (null/absent on an older backend or when not set). */
   restaurantPhone?: string | null;
-  items: Array<{ name: string; unitSom: number; quantity: number; subtotalSom: number }>;
+  items: Array<{ id?: string; productId?: string | null; packaging?: boolean; name: string; unitSom: number; quantity: number; subtotalSom: number; /** The dish's photo (absent from an older backend). */ imageUrl?: string | null }>;
+  /** null/absent = no dish ran out. */
+  shortage?: OrderShortage | null;
   foodTotalSom: number;
   /** The separate platform line: charged on top of the items, or shown crossed out (waived). Absent/null for other fee modes and older backends. */
   platformLine?: { chargedSom: number; waivedSom: number } | null;
@@ -223,7 +265,10 @@ export interface OrderView {
   } | null;
   prep: PrepClock;
   readyAt: string | null;
-  taxi: { stage: string | null; companyName: string } | null;
+  /** arrivedAt: the operator reported the courier at the door (absent from an older backend). */
+  taxi: { stage: string | null; companyName: string; arrivedAt?: string | null } | null;
+  /** The restaurant and the door while the food is on its way: two fixed points, not a live position. */
+  mapPoints?: { restaurant: MapPoint | null; customer: MapPoint | null } | null;
   /** DS Kuryer assignment details (absent on non-courier orders and older backends; name/phone appear once ASSIGNED). */
   courier?: CourierLiveInfo | null;
   /** The taxi service chosen at checkout; known before any dispatch exists. */
@@ -234,7 +279,8 @@ export interface OrderView {
   deliveryMode?: 'TAXI' | 'SELF' | 'PICKUP' | 'COURIER';
   /** Pickup only: the restaurant's address, where the customer collects the order. */
   pickupAddress?: string | null;
-  /** "Did you receive it?" is asked once the taxi is on its way; a signal only. */
+  pickupPoint?: MapPoint | null;
+  /** "Did you receive it?": open once the courier is reported at the door or the order delivered; a signal only. */
   receivedAt?: string | null;
   canConfirmReceived?: boolean;
   /** K8: the customer said "Yo‘q, olmadim" (the operator was alerted); absent from an older backend. */
@@ -254,6 +300,8 @@ export interface OrderView {
 }
 
 export interface OrderSummary {
+  /** A dish ran out and the restaurant waits for the customer. */
+  needsAnswer?: boolean;
   id: string;
   code: string;
   status: string;
@@ -290,7 +338,7 @@ export interface OrderSummary {
  * dish unit) means containers hold several portions (Bobosher 2026-11-28: 3 osh = 5 000, 6 osh = 10 000) and the app picks them like the server.
  */
 export interface Packaging { id: string; name: string; priceSom: number; sizes?: Array<{ id: string; name: string; priceSom: number; capacity: number; /** The container's icon; null/absent = none. */ imageUrl?: string | null }> }
-export interface CartLine { productId: string; name: string; priceSom: number; quantity: number; packaging?: Packaging | null; /** What the dish is (e.g. what a set contains) and its earlier price: display only, filled from the menu. */ description?: string | null; oldPriceSom?: number | null }
+export interface CartLine { productId: string; name: string; priceSom: number; quantity: number; packaging?: Packaging | null; /** What the dish is (e.g. what a set contains) and its earlier price: display only, filled from the menu. */ description?: string | null; oldPriceSom?: number | null; /** The dish's photo (undefined = a cart saved before photos were kept: read from the menu once). */ imageUrl?: string | null }
 export interface CartState { restaurantId: string | null; restaurantName: string | null; lines: CartLine[]; pricing?: PublicPricing; /** 1+1 offers of the cart's restaurant (from its menu). */ promos?: Array<{ id: string; maxFreePerOrder: number | null; productIds: string[] }> }
 
 /** Support chat (the customer's side; the admins answer in Telegram). `lastFrom` tells whose message is newest. */
@@ -303,6 +351,22 @@ export interface TicketSummary {
 export interface TicketThread {
   ticket: { id: string; number: number; orderId: string | null; orderCode: string; restaurantName: string; status: TicketStatus; createdAt: string };
   messages: Array<{ id: string; from: 'CUSTOMER' | 'ADMIN'; text: string; at: string }>;
+}
+
+/** Conversations with restaurants about the food. The restaurant does not see who writes. */
+export interface FeedbackChat {
+  id: string; status: 'OPEN' | 'MOVED' | 'CLOSED'; restaurantId: string; restaurantName: string; orderId: string | null; orderCode: string | null;
+  lastText: string; lastFrom: 'CUSTOMER' | 'RESTAURANT'; lastAt: string; unread: number;
+}
+export interface FeedbackOptions {
+  /** Delivered in the last three days; chatId = already being talked about. */
+  orders: Array<{ id: string; code: string; restaurantName: string; deliveredAt: string; items: string; chatId: string | null }>;
+  restaurants: Array<{ id: string; name: string; chatId: string | null }>;
+}
+export interface FeedbackThread {
+  /** ticketId = the DS conversation this one was passed on to. */
+  chat: { id: string; status: 'OPEN' | 'MOVED' | 'CLOSED'; restaurantName: string; orderId: string | null; orderCode: string | null; ticketId: string | null };
+  messages: Array<{ id: string; from: 'CUSTOMER' | 'RESTAURANT'; text: string; at: string; seen: boolean }>;
 }
 
 export type LinkState = 'CREATED' | 'BOT_BOUND' | 'BOT_CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'EXPIRED';

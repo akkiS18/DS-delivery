@@ -2,6 +2,7 @@ package com.dsdelivery.restaurant.ui.screens.operations
 
 import com.dsdelivery.restaurant.data.model.PayeeCard
 import com.dsdelivery.restaurant.data.model.RestaurantOperationsConfig
+import com.dsdelivery.restaurant.data.model.TimedPause
 import com.dsdelivery.restaurant.data.model.WorkingDay
 
 data class OperationsUiState(
@@ -12,6 +13,8 @@ data class OperationsUiState(
     val pickupAddress: String? = null,
     val pickupPhone: String? = null,
     val isPaused: Boolean = false,
+    val timedPause: TimedPause? = null,
+    val pauseBusy: Boolean = false,
     val defaultPrepMinutes: Int = 25,
     val workingDays: List<WorkingDay> = RestaurantOperationsConfig.defaultWorkingDays(),
     /** false = no schedule is saved on the server, so the restaurant is open at any hour whatever the list below shows. */

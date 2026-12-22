@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,7 +31,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dsdelivery.admin.AdminApp
 import com.dsdelivery.admin.BuildConfig
 import com.dsdelivery.admin.core.Biometric
@@ -53,12 +54,13 @@ fun SettingsTab(readiness: Readiness, duty: Boolean, onReadinessChanged: () -> U
     val context = LocalContext.current
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
-    val state by app.watcher.state.collectAsState()
-    val account by app.session.account.collectAsState()
+    val state by app.watcher.state.collectAsStateWithLifecycle()
+    val account by app.session.account.collectAsStateWithLifecycle()
     var confirmLogout by remember { mutableStateOf(false) }
     val bioAvailable = remember { Biometric.available(context) }
     var bioOn by remember { mutableStateOf(app.session.biometricEnabled) }
     var confirmLogoutAll by remember { mutableStateOf(false) }
+    var logoutBusy by remember { mutableStateOf(false) }
 
     fun open(intent: Intent) {
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -104,7 +106,7 @@ fun SettingsTab(readiness: Readiness, duty: Boolean, onReadinessChanged: () -> U
         Section("Jim soatlar") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (quietOn) "${quiet!!.from} – ${quiet.to}" else "Öçirilgan", style = MaterialTheme.typography.titleMedium)
+                    Text(quiet?.let { "${it.from} – ${it.to}" } ?: "Öçirilgan", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "Bu vaqtda faqat şoşilinç holatlar (mijoz tölagan, heç kim javob bermayapti) signal beradi. Qolganlari röyxatda körinadi, lekin jim.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -120,16 +122,29 @@ fun SettingsTab(readiness: Readiness, duty: Boolean, onReadinessChanged: () -> U
             }
         }
 
+        Section("Xabarlar") {
+            Text("Yangi buyurtma, murojaat va pul xabarlari tepadan tuşadi va ovoz beradi. Ovozi telefonning bildirişnoma ovozi. Jim soatlarda jim keladi.", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrimaryButton("Namuna yuboriş", { app.notifier.sample() }, Modifier.weight(1f), enabled = readiness.notifications)
+                SecondaryButton("Ovozni tanlaş", {
+                    open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }, Modifier.weight(1f))
+            }
+        }
+
         Section("Signal") {
             Text("Signal telefonning „Budilnik“ ovozida çalinadi. Jim rejim uni öçirmaydi.", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PrimaryButton("Ovozni sinaş", { app.alarm.beepOnce() }, Modifier)
-                SecondaryButton("Maksimal ovoz", { app.alarm.setVolumeFraction(1f); onReadinessChanged() }, Modifier)
+                PrimaryButton("Ovozni sinaş", { app.alarm.beepOnce() }, Modifier.weight(1f))
+                SecondaryButton("Maksimal ovoz", { app.alarm.setVolumeFraction(1f); onReadinessChanged() }, Modifier.weight(1f))
             }
         }
 
         Section("Tayyorlik") {
             Check("Bildirişnomalar", readiness.notifications, "Yoqiş") {
+                open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
+            Check("Xabarlar ovoz bilan tepadan tuşadi", readiness.popups, "Yoqiş") {
                 open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
             }
             Check("Signal ovozi yetarli", readiness.volume, "Maksimal qiliş") { app.alarm.setVolumeFraction(1f); onReadinessChanged() }
@@ -141,7 +156,8 @@ fun SettingsTab(readiness: Readiness, duty: Boolean, onReadinessChanged: () -> U
             }
             Text(
                 "Maslahat: telefonni zaryadkada va internetga ulangan holda qoldiring. Ba’zi telefonlarda (Xiaomi, Huawei, Samsung) " +
-                    "Sozlamalar → Ilovalar → DS Admin bölimida „Avtoyuklaş“ni yoqing va „Batareya: çeklovsiz“ni tanlang.",
+                    "Sozlamalar → Ilovalar → DS Admin bölimida „Avtoyuklaş“ni yoqing va „Batareya: çeklovsiz“ni tanlang. " +
+                    "Xiaomi’da xabar tepadan tuşmasa: Bildirişnomalar → „Suzuvçi bildirişnomalar“ni yoqing.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             SecondaryButton("Ilova sozlamalarini oçiş", { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))) })
@@ -152,7 +168,7 @@ fun SettingsTab(readiness: Readiness, duty: Boolean, onReadinessChanged: () -> U
                 Column(Modifier.weight(1f)) {
                     Text("Barmoq izi bilan oçiş", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (bioAvailable) "Ilova qulflangan paytda avval barmoq izi (yoki yüz) söraladi, tanilmasa PIN. PIN baribir saqlanadi."
+                        if (bioAvailable) "Ilova qulflangan paytda avval barmoq izi (yoki yuz) söraladi, tanilmasa PIN. PIN baribir saqlanadi."
                         else "Bu telefonda barmoq izi röyxatdan ötmagan: hozirça faqat PIN söraladi.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -181,33 +197,40 @@ fun SettingsTab(readiness: Readiness, duty: Boolean, onReadinessChanged: () -> U
 
     if (confirmLogout) {
         AlertDialog(
-            onDismissRequest = { confirmLogout = false },
+            onDismissRequest = { if (!logoutBusy) confirmLogout = false },
             title = { Text("Çiqasizmi?") },
             text = { Text("Çiqsangiz bu telefon signal bermaydi. Qayta kiriş uçun Telegram kodi kerak böladi.") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !logoutBusy, onClick = {
+                    if (logoutBusy) return@TextButton
+                    logoutBusy = true
                     confirmLogout = false
                     scope.launch {
                         app.repository.logout()
+                        logoutBusy = false
                         app.watcher.signOutLocally()
                     }
                 }) { Text("Ha, çiqaman") }
             },
-            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Yöq") } },
+            dismissButton = { TextButton(enabled = !logoutBusy, onClick = { confirmLogout = false }) { Text("Yöq") } },
         )
     }
 
     if (confirmLogoutAll) {
         AlertDialog(
-            onDismissRequest = { confirmLogoutAll = false },
+            onDismissRequest = { if (!logoutBusy) confirmLogoutAll = false },
             title = { Text("Barça qurilmalarni yopasizmi?") },
             text = { Text("Bu telefon ham, boşqa telefonlar ham çiqib ketadi. Har birida Telegram kodi bilan qayta kiriş kerak böladi.") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !logoutBusy, onClick = {
+                    if (logoutBusy) return@TextButton
+                    logoutBusy = true
                     confirmLogoutAll = false
                     scope.launch {
                         // The server closes every session, this one included; only then is this phone signed out locally.
-                        when (app.repository.logoutAll()) {
+                        val res = app.repository.logoutAll()
+                        logoutBusy = false
+                        when (res) {
                             is com.dsdelivery.admin.data.ApiResult.Ok -> app.watcher.signOutLocally()
                             is com.dsdelivery.admin.data.ApiResult.Unauthorized -> app.watcher.signOutLocally()
                             is com.dsdelivery.admin.data.ApiResult.Offline -> onMessage("Internet yöq. Qayta urinib köring.")
@@ -216,7 +239,7 @@ fun SettingsTab(readiness: Readiness, duty: Boolean, onReadinessChanged: () -> U
                     }
                 }) { Text("Ha, hammasini yopaman") }
             },
-            dismissButton = { TextButton(onClick = { confirmLogoutAll = false }) { Text("Yöq") } },
+            dismissButton = { TextButton(enabled = !logoutBusy, onClick = { confirmLogoutAll = false }) { Text("Yöq") } },
         )
     }
 }
@@ -225,9 +248,9 @@ fun SettingsTab(readiness: Readiness, duty: Boolean, onReadinessChanged: () -> U
 private fun HourStepper(label: String, hour: Int, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        OutlinedButton(onClick = { onChange((hour + 23) % 24) }) { Text("−") }
+        OutlinedButton(onClick = { onChange((hour + 23) % 24) }, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) { Text("−") }
         Text(hhmm(hour), Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = { onChange((hour + 1) % 24) }) { Text("+") }
+        OutlinedButton(onClick = { onChange((hour + 1) % 24) }, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) { Text("+") }
     }
 }
 

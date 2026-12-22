@@ -45,6 +45,19 @@ class AlarmPlayer(private val context: Context) {
         if (on) start() else stop()
     }
 
+    /**
+     * Somebody is talking on this phone: a normal call, or an internet call (Telegram, WhatsApp). Needs no permission; Android tells only that
+     * there is a call, not with whom.
+     */
+    val inCall: Boolean
+        get() = runCatching { audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION }.getOrDefault(false)
+
+    /** One short buzz: a new order came during a call. */
+    fun buzzOnce() {
+        val v = vibrator() ?: return
+        if (v.hasVibrator()) runCatching { v.vibrate(VibrationEffect.createOneShot(250, VibrationEffect.DEFAULT_AMPLITUDE)) }
+    }
+
     /** One bell, for the "Ovozni sinash" button. */
     fun beepOnce() {
         raiseToMaxVolume()
@@ -61,6 +74,12 @@ class AlarmPlayer(private val context: Context) {
     fun volumeFraction(): Float {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
         return audio.getStreamVolume(AudioManager.STREAM_ALARM).toFloat() / max
+    }
+
+    fun setVolumeFraction(fraction: Float) {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        val target = (max * fraction.coerceIn(0f, 1f)).toInt().coerceIn(0, max)
+        runCatching { audio.setStreamVolume(AudioManager.STREAM_ALARM, target, 0) }
     }
 
     @Synchronized

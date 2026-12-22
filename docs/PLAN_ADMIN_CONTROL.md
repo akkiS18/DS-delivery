@@ -1,6 +1,6 @@
 # DS Admin: to'liq boshqaruv rejasi (2026-12-16)
 
-Holat: **egasi tasdiqladi (2026-12-16), tartib A → C → B → D. A (ef299d3) va C serveri commit qilindi, deploy qilinmagan. Admin APK hamma bosqichdan keyin yig'iladi (egasi). Keyingisi: B.**
+Holat: **egasi tasdiqladi (2026-12-16), tartib A → C → B → D. A, C va B serveri prod ga deploy qilindi (2026-12-17, paket `4ba88578a3d1`, commit `f123f07`, teg `prod-4ba88578a3d1`, orqaga qaytarish `bfb610f1bc4f`). Admin APK 2.9.0 (versionCode 36) imzolanmagan holda yig'ildi, egasi imzolaydi. C va B Android kodi commit qilinmagan. Keyingisi: D.**
 
 Egasining javoblari (2026-12-16):
 - 1 o'chirilgan xabar mijozda butunlay yo'qoladi, adminda xira "o'chirildi" — **ha**.
@@ -85,6 +85,12 @@ DS da:
 - **B3 ilova**: umumiy `DateRangeSheet` (ds-admin-ui kit ga qo'shiladi). Buyurtmalar, Hisobot va Pul ekranlarida bir xil. Tugma yonida ‹ › strelkalar: o'sha uzunlikdagi oldingi / keyingi davr.
 - **B4 ilova**: yangi "Hisobot" ekrani (Bosh sahifadan yoki pastki menyudan), yuqoridagi B2 bo'limlari bilan.
 - **B5**: "Excel" tugmasi: server CSV qaytaradi, telefon "Ulashish" orqali yuboradi.
+
+**Qilingani (2026-12-17):**
+- **B1 server**: `/api/v1/admin/orders` ga `from`, `to` (Toshkent kuni `YYYY-MM-DD`, ko'pi bilan 366 kun), `restaurantId`, `payment` (`ALL|CARD|CASH`), `delivery` (`ALL|TAXI|COURIER|SELF|PICKUP`) qo'shildi; eski `period` saqlangan (`src/modules/admin-today/{history-query,service}.ts`). `/api/v1/admin/payouts` ga ixtiyoriy `from`/`to` qo'shildi (`src/modules/admin-payouts/{routes,service}.ts`).
+- **B2 va B5 server**: `src/modules/admin-reports/{query,aggregate,csv,service,routes}.ts`, `GET /api/v1/admin/reports` (jami, yetkazilgan, bekor sabablari, aylanma, DS ulushi, karta/naqd, o'rtacha chek, o'tgan davr bilan solishtirish, restoranlar jadvali va o'rtacha tayyorlash vaqti, 0–23 soatlar, kunlar, top 10 taom, yetkazish turlari va vaqti, yangi/qaytgan mijozlar) va `GET /api/v1/admin/reports/export.csv` (UTF-8 BOM, Excel formula himoyasi). Sinov/demo/test buyurtmalar chiqarib tashlanadi.
+- **B3–B5 Android** (commit qilinmagan, APK yig'ilmagan): umumiy `DateRangeBar` + `DateRangeSheet` (`ui/kit/{DateRange,DateRangeSheet}.kt` — Tez tanlov, oy kalendari, ‹ › strelkalar); `OrdersHistoryPane` va `PayoutsPane` shu tanlagichga va yangi filtrlarga ulandi; yangi `ReportsPane` + `ReportModel` (`MoreItem.REPORTS` va Bosh sahifadagi tezkor qator orqali) va `FileProvider` bilan CSV/Excel ulashish qo'shildi.
+- **Testlar**: `src/modules/admin-today/history-query.test.ts` (4), `src/modules/admin-reports/reports.test.ts` (4), `src/tests/admin-reports.db.test.ts`, Android `DateRangeTest.kt` va `ReportModelTest.kt`.
 
 ### C. Admin buyurtmani boshqaradi
 

@@ -4,17 +4,22 @@ import { ActiveOrderStrip } from '../components/ActiveOrderStrip';
 import { AddressChip } from '../components/AddressChip';
 import { BannerCarousel } from '../components/BannerCarousel';
 import { CottonPattern } from '../components/CottonPattern';
+import { HomeScreenStrip } from '../components/HomeScreenStrip';
 import { PlayStrip } from '../components/PlayStrip';
 import { UpdateStrip } from '../components/UpdateStrip';
 import { PriceTag } from '../components/FeeProgress';
 import { RestaurantPhoto } from '../components/RestaurantPhoto';
-import { Empty, ErrorBox, Icon, Skeletons } from '../components/ui';
+import { HomeRestaurantsSkeleton, SearchResultsSkeleton } from '../components/Skeletons';
+import { SmoothImage } from '../components/SmoothImage';
+import { Empty, ErrorBox, Icon } from '../components/ui';
 import { api } from '../lib/api';
 import { FLAT_PRICING, referenceUnitPrice } from '../lib/fee';
 import { openUntilText, opensText } from '../lib/format';
+import { saleBadge } from '../lib/saleHours';
 import { splitMatch } from '../lib/highlight';
 import { mediaUrl } from '../lib/platform';
 import { ratingText } from '../lib/rating';
+import { RatingLine } from '../components/Stars';
 import { pushBackHandler } from '../lib/telegram';
 import type { Route } from '../lib/router';
 import type { PublicPricing, Restaurant, SearchDish, SearchResponse } from '../lib/types';
@@ -59,10 +64,10 @@ const RestaurantCard = memo(function RestaurantCard({ r, go }: { r: Restaurant; 
       <div className="rphoto">
         <RestaurantPhoto name={r.name} url={r.imageUrl} />
         <span className="badge rstate open">{openUntilText(r.closesAt)}</span>
-        {ratingText(r.rating) && <span className="rrate-pill"><Icon as={Star} size={14} className="star on" />{ratingText(r.rating)}</span>}
       </div>
       <div className="rbody">
         <h3 className="rname">{r.name}</h3>
+        <RatingLine rating={r.rating} />
         {r.reservation && <div className="rtags"><span className="rtag">{t('Joy bron qilish mumkin')}</span></div>}
       </div>
     </div>
@@ -77,7 +82,8 @@ const ClosedRow = memo(function ClosedRow({ r, go }: { r: Restaurant; go: (r: Ro
       <span className="rclosed-photo"><RestaurantPhoto name={r.name} url={r.imageUrl} width={160} /></span>
       <span className="rclosed-text">
         <span className="rclosed-name">{r.name}</span>
-        <span className="rclosed-sub">{r.closedReason === 'HOURS' ? `${t('Yopiq')} • ${opensText(r.opensNext)}` : t('Hozir yopiq')}</span>
+        <span className="rclosed-sub">{r.closedReason === 'HOURS' || r.opensNext ? `${t('Yopiq')} • ${opensText(r.opensNext)}` : t('Hozir yopiq')}</span>
+        <span className="rclosed-sub"><RatingLine rating={r.rating} size={14} /></span>
       </span>
       <Icon as={ChevronRight} size={20} className="rclosed-chev" />
     </div>
@@ -111,12 +117,12 @@ const DishRow = memo(function DishRow({ d, q, pricing, go }: { d: SearchDish; q:
       onClick={open} onKeyDown={e => { if (e.key === 'Enter') open(); }}>
       <span className="srow-photo">
         {d.imageUrl
-          ? <img src={mediaUrl(d.imageUrl, 160) ?? ''} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+          ? <SmoothImage src={mediaUrl(d.imageUrl, 160) ?? ''} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
           : <Icon as={UtensilsCrossed} size={22} />}
       </span>
       <span className="srow-text">
         <span className="srow-name"><Marked text={d.name} query={q} /></span>
-        <span className="srow-sub">{d.restaurantName}{!d.isAvailable ? ` • ${t('Mavjud emas')}` : !d.isOpen ? ` • ${stateText(d) || t('Hozir yopiq')}` : ''}</span>
+        <span className="srow-sub">{d.restaurantName}{!d.isAvailable ? ` • ${saleBadge(d)!.text}` : !d.isOpen ? ` • ${stateText(d) || t('Hozir yopiq')}` : ''}</span>
       </span>
       <PriceTag unitSom={price} referenceSom={price} />
     </div>
@@ -154,6 +160,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
       <header className={`home-head ${active ? 'searching' : ''}`}>
         {!active && <CottonPattern key="cotton" id="cottonHome" />}
         {!active && <PlayStrip key="play" />}
+        {!active && <HomeScreenStrip key="homescreen" />}
         {!active && <UpdateStrip key="update" />}
         {!active && <AddressChip key="addr" go={go} />}
         {!active && <h1 key="title" className="home-title">{t('Bugun nima yeymiz?')}</h1>}
@@ -172,7 +179,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
 
       {!active && (
         <>
-          {list.loading && !list.data && <Skeletons />}
+          {list.loading && !list.data && <HomeRestaurantsSkeleton />}
           {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
           {list.data && list.data.restaurants.length === 0 && <Empty icon={<Icon as={Search} size={44} />} title={t('Hozircha restoranlar yo‘q')} hint={t('Keyinroq qaytib keling.')} />}
           {list.data && list.data.restaurants.length > 0 && (
@@ -190,7 +197,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
       {active && searching && (
         <div className={`stack sresults ${waiting ? 'waiting' : ''}`} aria-busy={waiting}>
           {found.error && <ErrorBox error={found.error} onRetry={found.reload} />}
-          {waiting && !answer && <Skeletons n={3} />}
+          {waiting && !answer && <SearchResultsSkeleton />}
           {answer && answer.restaurants.length === 0 && answer.dishes.length === 0 && (
             <Empty icon={<Icon as={Search} size={44} />} title={t('Hech narsa topilmadi')} hint={t('Boshqa so‘z bilan qidirib ko‘ring.')} />
           )}

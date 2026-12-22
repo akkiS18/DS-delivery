@@ -1,24 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Banknote, ChevronLeft, ChevronRight, CircleCheck, CreditCard, Footprints, MapPin, ShoppingBag, ShoppingBasket, Smartphone, Truck } from 'lucide-react';
-import { Fold, PayTile, Tile } from '../components/Choice';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Banknote, Bike, Check, ChevronRight, CircleAlert, CreditCard, Footprints, House, MapPin, Phone, Plus, ShoppingBag, type LucideIcon } from 'lucide-react';
+import { DishPic, FlowBar, FlowButton, FlowHead, FlowSheet } from '../components/Flow';
 import { LocationPicker } from '../components/LocationPicker';
-import { roundPoint, type MapState } from '../lib/mapConfig';
-import { locateBest } from '../lib/locate';
-import { PlatformLine, TaxiFareBox } from '../components/PriceLines';
-import { Button, Empty, Icon, Sheet, Spinner, StickyAction } from '../components/ui';
+import type { MapState } from '../lib/mapConfig';
+import { CheckoutSkeleton } from '../components/Skeletons';
+import { Icon } from '../components/ui';
 import { api, ApiError, type CheckoutBody } from '../lib/api';
 import { cartView } from '../lib/cart';
-import { autoAddress } from '../lib/landmarks';
 import { describeCheckoutError, type Described } from '../lib/checkoutErrors';
+import { checkoutStep, isWaiting } from '../lib/checkoutStep';
 import { courierCheckoutState } from '../lib/courierCheckout';
 import { newKey, som } from '../lib/format';
-import { mediaUrl } from '../lib/platform';
-import { effectiveMethod, methodChoices } from '../lib/payMethod';
+import { openMapPoint } from '../lib/mapLink';
+import { chosenMethod, methodChoices } from '../lib/payMethod';
 import { deliveryChosen, keepTaxi } from '../lib/taxi';
-import type { CourierQuote, Nearby, PaymentMethod, PaymentOptions, TaxiOption } from '../lib/types';
+import type { CourierQuote, MapPoint, Nearby, PaymentMethod, PaymentOptions, TaxiOption } from '../lib/types';
 import type { Route } from '../lib/router';
 import { haptic } from '../lib/telegram';
-import { checkoutReady, formatPhone, hasErrors, normalizePhone, validateAddress } from '../lib/validation';
+import { formatPhone, groupPhone, hasErrors, localDigits, normalizePhone, validateAddress } from '../lib/validation';
 import { useApp } from '../state';
 import { t } from '../i18n';
 
@@ -37,12 +36,12 @@ const keyFor = (signature: string): string => {
 const forgetKey = () => { try { window.sessionStorage.removeItem(KEY_STORAGE); } catch { /* ignore */ } };
 
 export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => void }) {
-  const { cart, dispatch, profile, refreshProfile, toast } = useApp();
+  const { cart, dispatch, profile, refreshProfile } = useApp();
   const [selected, setSelected] = useState<string | 'new' | null>(null);
   const [text, setText] = useState('');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const autoText = useRef<string | null>(null); // the address text the map filled in last (replaced on the next pin until the customer edits it)
   const [mapState, setMapState] = useState<MapState>('loading');
+  const [mapOpen, setMapOpen] = useState(false);
   const [save, setSave] = useState(true);
   const [phoneInput, setPhoneInput] = useState('');
   const phoneEdited = useRef(false);
@@ -53,12 +52,12 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
   const [pickup, setPickup] = useState(false);
   const [pickupAvailable, setPickupAvailable] = useState(false);
   const [pickupAddress, setPickupAddress] = useState<string | null>(null);
-  const [touched, setTouched] = useState(false);
+  const [pickupPoint, setPickupPoint] = useState<MapPoint | null>(null);
+  /** The customer tapped the button before answering this question: it is marked red until answered. */
+  const [missed, setMissed] = useState<'way' | 'pay' | null>(null);
   const [sheet, setSheet] = useState<'address' | 'phone' | null>(null); // address and phone are edited in a sheet opened from their row
   const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState<Described | null>(null);
-  // The "taxi fare is separate" question that comes before every order (card and cash alike): open = waiting for "Ha" or "Ortga".
-  const [asking, setAsking] = useState(false);
   const busy = useRef(false);
   // The taxi services that can be booked now (null = still loading). With several of them the customer chooses; the delivery price is theirs.
   const [taxiOptions, setTaxiOptions] = useState<TaxiOption[] | null>(null);
@@ -111,11 +110,12 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         const canPick = q.ok && q.pickupAvailable === true;
         setPickupAvailable(canPick);
         setPickupAddress(q.ok ? q.pickupAddress ?? null : null);
+        setPickupPoint(q.ok ? q.pickupPoint ?? null : null);
         if (!canPick) setPickup(false);
       }, () => { if (ac.signal.aborted) return; setQuoted(true); setCourierQuote(null); setNearby(null); /* no advice: card only, no walking, no pickup */ });
     return () => ac.abort();
   }, [cart.restaurantId, itemsKey, activeCoords?.lat, activeCoords?.lng, quoteTick]);
-  const method = effectiveMethod(chosen, payOptions);
+  const method = chosenMethod(chosen, payOptions); // null until the customer taps one
   const choices = methodChoices(payOptions);
   const view = cartView(cart);
   const total = view.totalSom;
@@ -131,76 +131,53 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
     hasTaxiOptions: (taxiOptions?.length ?? 0) > 0,
   });
 
-  const signature = useMemo(() => `${cart.restaurantId}|${itemsKey}|${pickup ? 'pickup' : courierState.useCourier ? `courier:${courierState.courierPrice}` : taxiId ?? ''}|${method}|${walk ? 'walk' : ''}`, [cart.restaurantId, itemsKey, taxiId, method, walk, pickup, courierState.useCourier, courierState.courierPrice]);
+  const signature = useMemo(() => `${cart.restaurantId}|${itemsKey}|${pickup ? 'pickup' : courierState.useCourier ? `courier:${courierState.courierPrice}` : taxiId ?? ''}|${method ?? ''}|${walk ? 'walk' : ''}`, [cart.restaurantId, itemsKey, taxiId, method, walk, pickup, courierState.useCourier, courierState.courierPrice]);
 
-  if (cart.lines.length === 0) return <div className="page"><Empty icon={<Icon as={ShoppingBasket} size={44} />} title={t('Savat bo‘sh')} action={<Button onClick={() => go({ name: 'home' })}>{t('Restoranlar')}</Button>} /></div>;
-  if (!profile) return <div className="page"><Spinner /></div>;
+  if (!profile && cart.lines.length > 0) return <CheckoutSkeleton />;
+  if (cart.lines.length === 0 || !profile) {
+    return (
+      <div className="flow">
+        <FlowHead back={() => go({ name: 'cart' })} />
+        <div className="fempty"><h2>{t('Savat bo‘sh')}</h2><p>{t('Restoran menyusidan taom tanlang')}</p></div>
+        <div style={{ padding: '0 20px calc(20px + var(--safe-bottom))' }}><FlowButton label={t('Restoranlarni ko‘rish')} onClick={() => go({ name: 'home' })} /></div>
+      </div>
+    );
+  }
 
-  const newErrors = selected === 'new' ? validateAddress({ addressText: text, lat: coords?.lat ?? null, lng: coords?.lng ?? null }) : {};
+  const restaurant = cart.restaurantName ?? '';
   const phone = normalizePhone(phoneInput);
-  // A pickup needs only the phone: the customer gives no address and books no taxi.
-  const ready = pickup ? checkoutReady({ addressText: 'pickup', phone }) : checkoutReady({ addressText: selected === 'new' ? text : savedAddress?.addressText ?? null, phone });
-  // Nothing is pre-selected: until a tile is tapped the order button takes the customer to the choice instead of placing the order.
+  // Nothing is pre-selected: until an answer is tapped the button leads to the question instead of placing the order.
   const chosenDelivery = deliveryChosen({ pickup, walk, carriers, courierOffered: courierState.courierPrice !== null, courierPicked, taxiId });
-  // A new address needs a spot on the map (courier zone pricing and taxi navigation use it). Only when the map itself cannot be shown does text stand alone.
-  const needPin = !pickup && selected === 'new' && mapState !== 'failed' && !coords;
-  const addressBad = !pickup && selected === 'new' && hasErrors(newErrors);
-  const canSubmit = ready.ok && !addressBad && !needPin && !submitting && !(carriers && courierState.deliveryBlocked) && chosenDelivery;
+  // A new address needs a spot on the map (courier zone pricing and navigation use it). Only when the map itself cannot be shown does text stand alone.
+  const newBad = hasErrors(validateAddress({ addressText: text, lat: coords?.lat ?? null, lng: coords?.lng ?? null }));
+  const addressOk = selected === 'new' ? !newBad && (coords !== null || mapState === 'failed') : Boolean(savedAddress && savedAddress.addressText.trim().length >= 3);
+  const step = checkoutStep({ busy: submitting, way: chosenDelivery, pickup, address: addressOk, pay: method !== null, phone: phone !== null });
+  const noWay = quoted && !walkOffered && !pickupAvailable && courierState.courierPrice === null && !courierState.courierNeedsPoint && (courierState.hideTaxi || (taxiOptions !== null && taxiOptions.length === 0));
 
-  const addressValue = selected === 'new' ? text.trim() : savedAddress ? `${savedAddress.label} • ${savedAddress.addressText}` : '';
-  const addressProblem = (selected === 'new' && hasErrors(newErrors)) || ready.missing.includes('address') ? t('Manzilni kiriting') : needPin ? t('Xaritada joyni belgilang') : '';
-
-  const missingText = [
-    !chosenDelivery ? t('Yetkazish usulini tanlang') : '',
-    ready.missing.includes('address') || addressBad ? t('Manzilni kiriting') : '',
-    needPin || (courierState.deliveryBlocked && courierState.courierNeedsPoint) ? t('Xaritada joyni belgilang') : '',
-    ready.missing.includes('phone') ? t('Telefon raqamini kiriting') : '',
-    courierState.deliveryBlocked && courierState.courierClosed ? t('Hozir bo‘sh kuryer yo‘q') : '',
-  ].filter(Boolean).join(' • ');
-  const stickyHint = touched && !canSubmit && missingText
-    ? missingText
-    : !chosenDelivery ? t('Yetkazish usulini tanlang') : method === 'CASH'
-      ? (pickup ? t('Restoran tasdiqlagach taom tayyorlanadi, pulni kassada berasiz') : walk ? t('Restoran tasdiqlagach taom tayyorlanadi, pulni taomni olganda berasiz') : t('Restoran tasdiqlagach taom tayyorlanadi, pulni kuryerga berasiz'))
-      : t('Keyingi ekranda restoran kartasiga o‘tkazma qilasiz');
-
-  const locate = () => {
-    if (!navigator.geolocation) { toast(t('Joylashuvni aniqlab bo‘lmadi')); return; }
-    locateBest({
-      onFix: (fix, last) => { setCoords(roundPoint(fix)); if (last) toast(t('Joylashuv qo‘shildi')); },
-      onProblem: p => toast(p === 'denied' ? t('Joylashuvga ruxsat berilmadi') : t('Joylashuvni aniqlab bo‘lmadi')),
-    });
-  };
-
-  const goToDelivery = () => window.setTimeout(() => document.getElementById('co-delivery')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+  const openMap = () => setMapOpen(true); // the new address becomes the chosen one only when it is saved
+  const openAddress = () => { haptic.tap(); if (addresses.length === 0) openMap(); else setSheet('address'); };
   const pick = (what: 'pickup' | 'walk' | 'courier' | { taxi: string }) => {
+    haptic.tap();
     setPickup(what === 'pickup'); setWalk(what === 'walk'); setCourierPicked(what === 'courier');
     setTaxiId(typeof what === 'object' ? what.taxi : null);
+    setMissed(m => (m === 'way' ? null : m)); setProblem(null);
   };
+  const pickPay = (m: PaymentMethod) => { haptic.tap(); setChosen(m); setMissed(x => (x === 'pay' ? null : x)); setProblem(null); };
 
-  const submit = async () => {
-    setTouched(true);
+  const press = () => {
     if (busy.current) return;   // a ref, not just state: two taps in the same frame still send one request
-    if (!canSubmit) {
-      // Not silently disabled: say what is missing and take the customer to it.
-      // The delivery choice comes first (a pickup needs no address). Address and phone live in sheets: open the one that is missing.
-      const pointFirst = courierState.deliveryBlocked && courierState.courierNeedsPoint; // the DS courier is offered only once the pin is set
-      if (!chosenDelivery && !pointFirst) {
-        const none = taxiOptions !== null && taxiOptions.length === 0 && courierState.courierPrice === null && !walkOffered && !pickupAvailable;
-        haptic.error();
-        toast(none ? t('Hozir yetkazib beradigan kuryer yo‘q. Birozdan keyin urinib ko‘ring.') : t('Yetkazish usulini tanlang'));
-        goToDelivery();
-      } else if (addressBad || ready.missing.includes('address') || needPin || (courierState.deliveryBlocked && courierState.courierNeedsPoint)) setSheet('address');
-      else if (ready.missing.includes('phone')) setSheet('phone');
-      else if (courierState.deliveryBlocked) goToDelivery();
-      return;
-    }
-    if (pickup || courierState.useCourier) { void place(); return; } // fixed courier fee / pickup: no "the taxi fare is separate" question
-    setAsking(true); // the order is placed by place(), after the customer has seen that the taxi fare is separate and said "Ha"
+    if (step === 'go') { void place(); return; }
+    // Not silently disabled: mark what is missing, or open it.
+    if (isWaiting(step)) {
+      haptic.error();
+      setMissed(step === 'way' ? 'way' : 'pay');
+      window.setTimeout(() => document.getElementById(step === 'way' ? 'co-way' : 'co-pay')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 50);
+    } else if (step === 'addr') openAddress();
+    else if (step === 'phone') setSheet('phone');
   };
 
   const place = async () => {
-    setAsking(false);
-    if (busy.current) return;
+    if (busy.current || method === null || !chosenDelivery) return; // never without the customer's own two answers
     busy.current = true; setSubmitting(true); setProblem(null);
     const body: CheckoutBody = {
       checkoutKey: keyFor(signature),
@@ -243,211 +220,196 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
   };
 
   const services = courierState.hideTaxi ? [] : taxiOptions ?? [];
-  const carrierTiles = !carriers || !quoted ? [] : [
-    ...(courierState.courierPrice !== null
-      ? [<Tile key="ds" icon={Truck} title={t('DS kuryer')} sub={t('Qat’iy narx: {sum}', { sum: som(courierState.courierPrice) })} on={courierState.useCourier} onPick={() => pick('courier')} />] : []),
-    // A taxi service is always shown as "Kuryer", never by its company name (owner 2026-12-12); several of them are numbered.
-    ...services.map((opt, i) => (
-      <Tile key={opt.id} icon={Truck} title={services.length > 1 ? `${t('Kuryer')} ${i + 1}` : t('Kuryer')} sub={t('Haqi alohida')} on={!walk && !pickup && taxiId === opt.id} onPick={() => pick({ taxi: opt.id })} />
-    )),
-  ];
-  const freeTiles = [
-    ...(walkOffered ? [<Tile key="walk" icon={Footprints} title={t('Piyoda')} sub={t('Restoran rozi bo‘lsa, haq yo‘q')} on={walk} onPick={() => pick('walk')} />] : []),
-    ...(pickupAvailable ? [<Tile key="pickup" icon={ShoppingBag} title={t('O‘zim olib ketaman')} sub={t('Restorandan, haq yo‘q')} on={pickup} onPick={() => pick('pickup')} />] : []),
-  ];
+  const loading = !quoted || (carriers && !courierState.hideTaxi && taxiOptions === null && !taxiFailed);
+  const addressRow = (
+    <SubRow title={selected === 'new' ? text.trim() || t('Manzilni kiriting') : savedAddress?.label ?? t('Manzilni kiriting')}
+      sub={addressOk ? (selected === 'new' ? t('Yangi manzil') : savedAddress!.addressText) : t('Xaritada belgilaysiz')}
+      ask={!addressOk} act={addressOk ? t('O‘zgartirish') : null} onClick={openAddress} />
+  );
+  const pickupTitle = t('{name} restorani', { name: restaurant });
+
+  const price = problem?.kind === 'PRICE';
+  const label = price && step === 'go' ? t('Tasdiqlash')
+    : problem?.kind === 'NETWORK' && step === 'go' ? t('Qayta yuborish')
+      : step === 'busy' ? t('Yuborilyapti')
+        : step === 'way' ? (method === null ? t('Yuqoridan tanlang') : t('Olish usulini tanlang'))
+          : step === 'addr' ? t('Manzilni kiriting')
+            : step === 'pay' ? t('To‘lov turini tanlang')
+              : step === 'phone' ? t('Telefon raqamini kiriting') : t('Buyurtma berish');
 
   return (
-    <>
-      <header className="screen-head">
-        <button type="button" className="round-back" onClick={() => go({ name: 'cart' })} aria-label={t('Ortga')}><ChevronLeft size={22} strokeWidth={2.2} aria-hidden /></button>
-        <h1 className="grow">{t('Rasmiylashtirish')}</h1>
-      </header>
-    <div className="page co-page" style={{ paddingTop: 4 }}>
+    <div className="flow with-bar">
+      <FlowHead back={() => go({ name: 'cart' })} right={<div className="co-pics" aria-hidden>{cart.lines.slice(0, 3).map(l => <DishPic key={l.productId} url={l.imageUrl} name={l.name} width={160} />)}</div>} />
 
-      <section className="card inforows" aria-label={pickup ? t('Olib ketish manzili') : t('Yetkazish manzili')}>
-        {pickup ? (
-          <div className="inforow" id="co-address">
-            <span className="inforow-ico" aria-hidden><Icon as={ShoppingBag} size={22} /></span>
-            <span className="inforow-body">
-              <span className="inforow-lbl">{t('Olib ketish manzili')}</span>
-              <span className="inforow-val">{pickupAddress ? `${cart.restaurantName} • ${pickupAddress}` : cart.restaurantName}</span>
-            </span>
-          </div>
-        ) : (
-        <button type="button" id="co-address" className="inforow" onClick={() => setSheet('address')}>
-          <span className="inforow-ico" aria-hidden><Icon as={MapPin} size={22} /></span>
-          <span className="inforow-body">
-            <span className="inforow-lbl">{t('Yetkazish manzili')}</span>
-            <span className={`inforow-val ${addressValue ? '' : 'empty'}`}>{addressValue || t('Manzilni kiriting')}</span>
-            {touched && addressProblem && <span className="err">{addressProblem}</span>}
-          </span>
-          <Icon as={ChevronRight} size={20} className="inforow-chev" />
-        </button>
-        )}
-        <span className="inforow-sep" aria-hidden />
-        <button type="button" id="co-phone" className="inforow" onClick={() => setSheet('phone')}>
-          <span className="inforow-ico" aria-hidden><Icon as={Smartphone} size={22} /></span>
-          <span className="inforow-body">
-            <span className="inforow-lbl">{t('Telefon raqami')}</span>
-            <span className={`inforow-val mono ${phone || phoneInput.trim() ? '' : 'empty'}`}>{phone ? formatPhone(phone) : phoneInput.trim() || t('Telefon raqamini kiriting')}</span>
-            {touched && !phone && <span className="err">{t('Telefon raqamini to‘g‘ri kiriting (masalan, 90 123 45 67)')}</span>}
-          </span>
-          <Icon as={ChevronRight} size={20} className="inforow-chev" />
-        </button>
+      <section className="co-q" id="co-way" aria-label={t('Taomni qanday olasiz?')}>
+        <div className="co-q-head"><h2>{t('Taomni qanday olasiz?')}</h2>{missed === 'way' && <span role="alert">{t('Birini tanlang')}</span>}</div>
+        <div className={`co-card ${missed === 'way' ? 'need' : ''}`} role="radiogroup" aria-label={t('Taomni qanday olasiz?')}>
+          {loading ? <div className="co-load" aria-busy="true" aria-label={t('Yuklanmoqda')} /> : (<>
+            {carriers && courierState.courierPrice !== null && (
+              <Option icon={Bike} title={t('Kuryer olib keladi')} sub={t('Qat’iy narx: {sum}', { sum: som(courierState.courierPrice) })} on={courierState.useCourier} onPick={() => pick('courier')}>{addressRow}</Option>
+            )}
+            {/* Courier mode without a point: its price needs the address first. */}
+            {carriers && courierState.courierNeedsPoint && services.length === 0 && (
+              <Option icon={Bike} title={t('Kuryer olib keladi')} sub={t('Narxi manzilga qarab chiqadi')} on={false} onPick={() => { haptic.tap(); if (addressOk) openMap(); else openAddress(); }} />
+            )}
+            {/* A taxi service is always shown as the courier, never by its company name (owner 2026-12-12); several of them are numbered. */}
+            {carriers && services.map((opt, i) => {
+              const on = !walk && !pickup && taxiId === opt.id;
+              return <Option key={opt.id} icon={Bike} title={services.length > 1 ? t('{n}-kuryer olib keladi', { n: i + 1 }) : t('Kuryer olib keladi')} sub={t('Yo‘l haqini kuryerga berasiz')} on={on} onPick={() => pick({ taxi: opt.id })}>{addressRow}</Option>;
+            })}
+            {carriers && !taxiFailed && (courierState.courierClosed || (services.length === 0 && courierState.courierPrice === null && !courierState.courierNeedsPoint)) && (
+              <Option icon={Bike} title={t('Kuryer olib keladi')} sub={t('Hozir bo‘sh kuryer yo‘q')} on={false} dead />
+            )}
+            {carriers && taxiFailed && !courierState.hideTaxi && (
+              <Option icon={Bike} title={t('Kuryer xizmati yuklanmadi')} sub={t('Qayta urinish uchun bosing')} on={false} onPick={loadTaxis} />
+            )}
+            {walkOffered && <Option icon={Footprints} title={t('Restoran olib keladi')} sub={t('Piyoda, rozi bo‘lsa bepul')} on={walk} onPick={() => pick('walk')}>{addressRow}</Option>}
+            {pickupAvailable && (
+              <Option icon={ShoppingBag} title={t('O‘zim olib ketaman')} sub={t('Bepul')} on={pickup} onPick={() => pick('pickup')}>
+                <SubRow title={pickupTitle} sub={pickupAddress ?? (pickupPoint ? t('Manzilni xaritada ko‘ring') : '')} act={pickupPoint ? t('Xarita') : null}
+                  {...(pickupPoint ? { onClick: () => { haptic.tap(); openMapPoint(pickupPoint); } } : {})} />
+              </Option>
+            )}
+          </>)}
+        </div>
+      </section>
+      {nearby && !carriers && (
+        <div className="fnote co-note" role="note"><Icon as={Footprints} size={22} /><div>{t('{name} {m} metr narida, piyoda {n} daqiqa', { name: restaurant, m: nearby.meters, n: nearby.walkMinutes })}</div></div>
+      )}
+      {noWay && <div className="fnote bad co-note" role="alert"><Icon as={CircleAlert} size={22} /><div>{t('Hozir yetkazib beradigan kuryer yo‘q. Birozdan keyin urinib ko‘ring.')}</div></div>}
+
+      <section className="co-q" id="co-pay" aria-label={t('Qanday to‘laysiz?')}>
+        <div className="co-q-head"><h2>{t('Qanday to‘laysiz?')}</h2>{missed === 'pay' && <span role="alert">{t('Birini tanlang')}</span>}</div>
+        <div className={`co-card ${missed === 'pay' ? 'need' : ''}`} role="radiogroup" aria-label={t('Qanday to‘laysiz?')}>
+          {!quoted ? <div className="co-load" style={{ height: 116 }} aria-busy="true" aria-label={t('Yuklanmoqda')} /> : (
+            <div className="co-halves">
+              {choices.card && <Half icon={CreditCard} title={t('Karta')} sub={choices.cardBusy ? t('Navbat bo‘lishi mumkin') : t('O‘tkazma qilasiz')} on={method === 'CARD'} onPick={() => pickPay('CARD')} />}
+              {choices.cash && <Half icon={Banknote} title={t('Naqd')} sub={pickup ? t('Kassada') : t('Taomni olganda')} on={method === 'CASH'} onPick={() => pickPay('CASH')} />}
+            </div>
+          )}
+        </div>
       </section>
 
       {sheet === 'address' && (
-      <Sheet title={t('Yetkazish manzili')} onClose={() => setSheet(null)}>
-      <div className="stack">
-        {addresses.map(a => (
-          <label key={a.id} className={`pickcard ${selected === a.id ? 'on' : ''}`}>
-            <input type="radio" name="addr" checked={selected === a.id} onChange={() => setSelected(a.id)} />
-            <div className="grow">
-              <div className="bold">{a.label}{a.isDefault && <span className="badge" style={{ marginLeft: 8 }}>{t('Asosiy manzil')}</span>}</div>
-              <div className="sub small">{a.addressText}</div>
+        <FlowSheet title={t('Qayerga olib boraylik?')} onClose={() => setSheet(null)}>
+          <div role="radiogroup" aria-label={t('Qayerga olib boraylik?')}>
+            {addresses.map(a => (
+              <div key={a.id} className={`co-opt ${selected === a.id ? 'on' : ''}`}>
+                <button type="button" role="radio" aria-checked={selected === a.id} className="co-row" onClick={() => { haptic.tap(); setSelected(a.id); }}>
+                  <span className="co-ico" aria-hidden><Icon as={/uy|дом/i.test(a.label) ? House : MapPin} size={22} /></span>
+                  <span className="co-txt"><b>{a.label}</b><small>{a.addressText}</small></span>
+                  <span className="co-mark" aria-hidden>{selected === a.id && <Icon as={Check} size={17} />}</span>
+                </button>
+              </div>
+            ))}
+            <div className={`co-opt ${selected === 'new' && text.trim() ? 'on' : ''}`}>
+              <button type="button" className="co-row" onClick={() => { haptic.tap(); openMap(); }}>
+                <span className="co-ico" aria-hidden><Icon as={Plus} size={22} /></span>
+                <span className="co-txt"><b>{t('Yangi manzil')}</b><small>{(selected === 'new' && text.trim()) || t('Xaritada belgilaysiz')}</small></span>
+                <Icon as={ChevronRight} size={20} />
+              </button>
             </div>
-          </label>
-        ))}
-        <label className={`pickcard ${selected === 'new' ? 'on' : ''}`}>
-          <input type="radio" name="addr" checked={selected === 'new'} onChange={() => setSelected('new')} />
-          <span className="bold">{t('+ Yangi manzil')}</span>
-        </label>
-        {selected === 'new' && (
-          <div className="card stack">
-            <div className="field"><label htmlFor="adr">{t('Manzil')}</label>
-              <textarea id="adr" className={`input ${touched && newErrors.addressText ? 'invalid' : ''}`} rows={3} value={text} maxLength={500} onChange={e => setText(e.target.value)} placeholder={t('Ko‘cha, uy, kvartira, mo‘ljal')} />
-              {touched && newErrors.addressText && <div className="err">{newErrors.addressText}</div>}</div>
-            {mapState !== 'failed'
-              ? <LocationPicker value={coords} onState={setMapState} onPick={(p, hint) => {
-                  setCoords(p);
-                  const next = autoAddress(text, autoText.current, hint);
-                  if (next !== null) { setText(next); autoText.current = next || null; }
-                }} />
-              : <Button variant="secondary" onClick={locate}><Icon as={coords ? CircleCheck : MapPin} />{coords ? t('Joylashuv qo‘shildi') : t('Joylashuvni qo‘shish (ixtiyoriy)')}</Button>}
-            <label className="switchrow"><span>{t('Keyingi buyurtmalar uchun saqlash')}</span><input type="checkbox" role="switch" checked={save} onChange={e => setSave(e.target.checked)} /><span className="switch" aria-hidden /></label>
           </div>
-        )}
-        <Button onClick={() => setSheet(null)}>{t('Tayyor')}</Button>
-      </div>
-      </Sheet>
+          <FlowButton label={t('Tayyor')} onClick={() => setSheet(null)} />
+        </FlowSheet>
+      )}
+
+      {mapOpen && (
+        <LocationPicker
+          value={coords}
+          addressText={text || (courierState.courierNeedsPoint ? savedAddress?.addressText ?? '' : '')}
+          keep={save}
+          onKeep={setSave}
+          onState={setMapState}
+          onCancel={() => setMapOpen(false)}
+          onSave={({ addressText, lat, lng }) => {
+            setSelected('new');
+            setText(addressText);
+            setCoords(lat !== null && lng !== null ? { lat, lng } : null);
+            setMapOpen(false);
+            setSheet(null);
+          }}
+        />
       )}
 
       {sheet === 'phone' && (
-      <Sheet title={t('Telefon raqami')} onClose={() => setSheet(null)}>
-      <div className="stack">
-        <div className="field">
-          <input className={`input ${touched && !phone ? 'invalid' : ''}`} inputMode="tel" autoComplete="tel" placeholder="+998 90 123 45 67" value={phoneInput}
-            onChange={e => { phoneEdited.current = true; setPhoneInput(e.target.value); }} aria-label={t('Telefon raqami')} />
-          {touched && !phone && <div className="err">{t('Telefon raqamini to‘g‘ri kiriting (masalan, 90 123 45 67)')}</div>}
-        </div>
-        <Button onClick={() => setSheet(null)}>{t('Tayyor')}</Button>
-      </div>
-      </Sheet>
+        <PhoneSheet value={phoneInput} onClose={() => setSheet(null)} onDone={v => { phoneEdited.current = true; setPhoneInput(v); setSheet(null); }} />
       )}
 
-      <section className="stack" id="co-delivery" aria-label={t('Yetkazish usuli')}>
-        <h2 className="co-h">{t('Yetkazish usuli')}</h2>
-        {(!quoted || (carriers && !courierState.hideTaxi && taxiOptions === null && !taxiFailed)) && <Spinner />}
-        {carriers && !courierState.hideTaxi && taxiFailed && !pickup && <div className="banner warn" role="alert">{t('Kuryer xizmatini yuklab bo‘lmadi.')} <Button small variant="secondary" onClick={loadTaxis}>{t('Qayta urinish')}</Button></div>}
-        {carriers && !courierState.hideTaxi && !courierState.courierMode && taxiOptions !== null && taxiOptions.length === 0 && !pickup && <div className="banner warn" role="alert">{t('Hozir yetkazib beradigan kuryer yo‘q. Birozdan keyin urinib ko‘ring.')}</div>}
-        {carriers && courierState.courierClosed && !pickup && (
-          <div className="banner warn" role="alert">{t('Hozir kuryer yo‘q. Olib ketish yoki piyoda yetkazishni tanlashingiz mumkin.')}</div>
+      <FlowBar>
+        {problem && (
+          <div className="co-prob" role="alert"><Icon as={CircleAlert} size={20} /><div>
+            {price ? t('{message} Yangi summani tasdiqlang.', { message: problem.message })
+              : problem.kind === 'NETWORK' ? t('Internet yo‘q. Qayta bosing, buyurtma ikki marta ketmaydi.') : problem.message}
+          </div></div>
         )}
-        {courierState.courierNeedsPoint && !pickup && !walk && (
-          <div className="banner warn" role="note">
-            {t('DS kuryer narxini hisoblash uchun xaritada manzil nuqtasini belgilang.')}
-            {selected !== 'new' && <div style={{ marginTop: 8 }}><Button small variant="secondary" onClick={() => { setSelected('new'); setSheet('address'); }}>{t('Xaritada belgilash')}</Button></div>}
-          </div>
-        )}
-        {nearby && !carriers && (
-          <div className="banner notice" role="note">
-            <Icon as={Footprints} size={22} />
-            <div>
-              <strong>{t('Restoran yaqin: {m} m, piyoda taxminan {n} daqiqa', { m: nearby.meters, n: nearby.walkMinutes })}</strong>
-              {walkOffered && pickupAvailable && <div>{t('O‘zingiz olib ketishingiz yoki restoran piyoda olib borishi mumkin.')}</div>}
-            </div>
-          </div>
-        )}
-        {(carrierTiles.length > 0 || freeTiles.length > 0) && (
-          <div className={`tiles ${carrierTiles.length + freeTiles.length === 2 ? 'two' : ''} ${touched && !chosenDelivery ? 'need' : ''}`} role="radiogroup" aria-label={t('Yetkazish usuli')}>
-            {carrierTiles}{freeTiles}
-          </div>
-        )}
-        {touched && !chosenDelivery && <div className="err" role="alert">{t('Yetkazish usulini tanlang')}</div>}
-      </section>
-
-      {choices.cash && (
-        <section className="stack" aria-label={t('To‘lov usuli')}>
-          <h2 className="co-h">{courierState.useCourier ? t('To‘lov usuli') : t('Taom uchun to‘lov')}</h2>
-          <div className="paytiles" role="radiogroup" aria-label={t('To‘lov usuli')}>
-            {choices.card && <PayTile icon={CreditCard} title={t('Karta')} sub={choices.cardBusy ? t('Navbat bo‘lishi mumkin') : t('Kartaga o‘tkazma')} on={method === 'CARD'} onPick={() => setChosen('CARD')} />}
-            <PayTile icon={Banknote} title={t('Naqd pul')} sub={pickup ? t('Kassada to‘laysiz') : walk || !chosenDelivery ? t('Taomni olganda') : t('Kuryerga berasiz')} on={method === 'CASH'} onPick={() => setChosen('CASH')} />
-          </div>
-        </section>
-      )}
-
-      <section className="receipt" aria-label={t('Buyurtma xulosasi')}>
-       <div className="receipt-top">
-        <h2 className="co-h" style={{ fontSize: 17 }}>{cart.restaurantName}</h2>
-        {view.lines.map(l => <div key={l.productId} className="row between small"><span className="grow">{l.quantity} × {l.name}{l.freeQty > 0 ? ` (${t('{n} ta bepul', { n: l.freeQty })})` : ''}</span><span className="mono">{som(l.subtotalSom)}</span></div>)}
-        {view.extras.map(x => <div key={x.productId} className="row between small" style={{ gap: 8 }}>{x.imageUrl && <img className="pack-icon sm" src={mediaUrl(x.imageUrl, 160) ?? ''} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}<span className="grow">{x.quantity} × {x.name}</span><span className="mono">{som(x.subtotalSom)}</span></div>)}
-        {view.dealSavedSom > 0 && <div className="row between small saved"><span>{t('Aksiya chegirmasi')}</span><span className="mono">−{som(view.dealSavedSom)}</span></div>}
-        {view.promoSavedSom > 0 && <div className="row between small saved"><span>{t('Aksiya (1+1)')}</span><span className="mono">−{som(view.promoSavedSom)}</span></div>}
-        <PlatformLine pricing={view.pricing} />
-        {courierState.useCourier && courierState.courierPrice !== null && (
-          <div className="row between small"><span>{t('DS kuryer')}</span><span className="mono">{som(courierState.courierPrice)}</span></div>
-        )}
-        <Fold title={t('Qo‘shimcha')}>
-          {pickup
-            ? <p className="sub small">{t('Buyurtmani restorandan o‘zingiz olib ketasiz: kuryer chaqirilmaydi. Tayyor bo‘lganda xabar beramiz.')}</p>
-            : courierState.useCourier && courierState.courierPrice !== null
-              ? <p className="sub small">{t('Yetkazib berish DS kuryer orqali ({sum}), narxi qat’iy.', { sum: som(courierState.courierPrice) })}</p>
-              : <TaxiFareBox walk={walk && walkingAvailable} />}
-          <p className="sub small">{method === 'CASH'
-            ? (pickup ? t('Naqd to‘lov: restoran tasdiqlagach taom tayyorlanadi, pulni olib ketayotganda kassaga berasiz.') : courierState.useCourier ? t('Naqd to‘lov: taom va yetkazish haqini buyurtmani olganda kuryerga berasiz.') : walk || !chosenDelivery ? t('Naqd to‘lov: restoran tasdiqlagach taom tayyorlanadi, pulni taomni olganda berasiz.') : t('Naqd to‘lov: restoran tasdiqlagach taom tayyorlanadi, pulni yetkazib berganda kuryerga berasiz.'))
-            : courierState.useCourier ? t('Karta bilan to‘lovga taom va yetkazish haqi kiradi. Keyingi qadam — to‘lov.') : t('Taom uchun to‘lov to‘g‘ridan-to‘g‘ri restoranga. Keyingi qadam — to‘lov.')}</p>
-        </Fold>
-       </div>
-       <div className="receipt-notch" aria-hidden><i /></div>
-       <div className="receipt-total">
-         <span className="bold">{pickup ? t('Jami') : courierState.useCourier ? (method === 'CASH' ? t('Kuryerga beriladi') : t('Jami (yetkazish bilan)')) : t('Jami (yetkazishdan tashqari)')}</span>
-         <span className="receipt-sum mono">{som(courierState.grandTotalSom)}</span>
-       </div>
-      </section>
-
-      {problem && (
-        <div className={`banner ${problem.kind === 'PRICE' ? 'warn' : 'bad'}`} role="alert">
-          {problem.message}
-          {problem.kind === 'PRICE' && <div style={{ marginTop: 8 }}><strong>{t('Yangi summani tasdiqlash uchun tugmani qayta bosing.')}</strong></div>}
-          {problem.kind === 'CASH' && <div style={{ marginTop: 8 }}><Button small variant="secondary" onClick={() => { setChosen('CARD'); setProblem(null); }}>{t('Karta bilan to‘lash')}</Button></div>}
-          {problem.kind === 'UNAVAILABLE' && <div style={{ marginTop: 8 }}><Button small variant="secondary" onClick={() => go({ name: 'cart' })}>{t('Savatga qaytish')}</Button></div>}
-        </div>
-      )}
-
-      {asking && (
-        <Sheet title={t('Kuryer haqi alohida')} onClose={() => setAsking(false)}>
-          <div className="stack">
-            <div className="banner warn notice" role="note">
-              <Icon as={Truck} size={22} />
-              <div>
-                <strong>{t('Taom narxi {sum}. Yetkazib berish (kuryer) haqi bunga kirmaydi.', { sum: som(total) })}</strong>
-                <div>{t('Taomni olgach, yetkazish haqini kuryerga alohida to‘laysiz. Narxni kuryer xizmati aytadi.')}</div>
-                {walk && walkingAvailable && <div>{t('Restoran piyoda olib borishga rozi bo‘lsa, kuryer haqi olinmaydi; rozi bo‘lmasa, kuryer olib boradi va haq to‘lanadi.')}</div>}
-                {method === 'CASH' && <div>{t('Taom pulini ({sum}) esa naqd holda kuryerga berasiz.', { sum: som(total) })}</div>}
-              </div>
-            </div>
-            <Button onClick={() => void place()}>{t('Ha, tushundim')}</Button>
-            <Button variant="secondary" onClick={() => setAsking(false)}>{t('Ortga')}</Button>
-          </div>
-        </Sheet>
-      )}
-
-      <StickyAction tone={touched && !canSubmit ? 'bad' : 'soft'} hint={stickyHint}>
-        <Button loading={submitting} onClick={() => void submit()}>
-          <span className="btn-split"><span>{method === 'CASH' ? t('Buyurtma berish') : problem?.kind === 'PRICE' ? t('Yangi narxda to‘lovga o‘tish') : t('To‘lovga o‘tish')}</span><span className="mono">{som(courierState.grandTotalSom)}</span></span>
-        </Button>
-      </StickyAction>
+        <button type="button" className={`co-phone ${phone ? '' : 'ask'}`} onClick={() => { haptic.tap(); setSheet('phone'); }}>
+          <Icon as={Phone} size={19} />
+          <span className="mono">{phone ? formatPhone(phone) : t('Telefon raqamini kiriting')}</span>
+          {phone ? <span className="co-act">{t('O‘zgartirish')}</span> : <Icon as={ChevronRight} size={20} />}
+        </button>
+        {problem?.kind === 'UNAVAILABLE'
+          ? <FlowButton label={t('Savatga qaytish')} onClick={() => go({ name: 'cart' })} />
+          : <FlowButton tone={step === 'go' || step === 'busy' ? 'go' : isWaiting(step) ? 'wait' : 'next'} busy={step === 'busy'} label={label}
+              sum={step === 'go' || isWaiting(step) ? som(courierState.grandTotalSom) : undefined} onClick={press} />}
+      </FlowBar>
     </div>
-    </>
+  );
+}
+
+/** One way to get the food. When chosen, what it needs (the address, or where to come) opens right under it. */
+function Option({ icon, title, sub, on, dead, onPick, children }: { icon: LucideIcon; title: string; sub: string; on: boolean; dead?: boolean; onPick?: () => void; children?: ReactNode }) {
+  return (
+    <div className={`co-opt ${on ? 'on' : ''}`}>
+      <button type="button" role="radio" aria-checked={on} className="co-row" disabled={dead} onClick={onPick}>
+        <span className="co-ico" aria-hidden><Icon as={icon} size={22} /></span>
+        <span className="co-txt"><b>{title}</b><small>{sub}</small></span>
+        {!dead && <span className="co-mark" aria-hidden>{on && <Icon as={Check} size={17} />}</span>}
+      </button>
+      {on && children}
+    </div>
+  );
+}
+
+function SubRow({ title, sub, act, ask, onClick }: { title: string; sub: string; act: string | null; ask?: boolean; onClick?: () => void }) {
+  const inner = (<>
+    <span className={`co-txt ${ask ? 'ask' : ''}`}><b>{title}</b>{sub && <small>{sub}</small>}</span>
+    {act ? <span className="co-act">{act}</span> : ask ? <Icon as={ChevronRight} size={20} /> : null}
+  </>);
+  return onClick ? <button type="button" className="co-sub" onClick={onClick}>{inner}</button> : <div className="co-sub">{inner}</div>;
+}
+
+function Half({ icon, title, sub, on, onPick }: { icon: LucideIcon; title: string; sub: string; on: boolean; onPick: () => void }) {
+  return (
+    <button type="button" role="radio" aria-checked={on} className={`co-half ${on ? 'on' : ''}`} onClick={onPick}>
+      <span className="co-half-top"><span className="co-ico" aria-hidden><Icon as={icon} size={22} /></span><span className="co-mark" aria-hidden>{on && <Icon as={Check} size={17} />}</span></span>
+      <span className="co-txt"><b>{title}</b><small>{sub}</small></span>
+    </button>
+  );
+}
+
+/** The nine digits after +998. A number that is not complete is not taken: the sheet says so instead of closing. */
+function PhoneSheet({ value, onClose, onDone }: { value: string; onClose: () => void; onDone: (v: string) => void }) {
+  const [digits, setDigits] = useState(() => localDigits(value));
+  const [bad, setBad] = useState(false);
+  const done = () => {
+    const full = normalizePhone(digits);
+    if (!full) { haptic.error(); setBad(true); return; }
+    onDone(formatPhone(full));
+  };
+  return (
+    <FlowSheet title={t('Telefon raqamingiz')} onClose={onClose}>
+      <form className="fsheet-acts" style={{ gap: 14 }} noValidate onSubmit={e => { e.preventDefault(); done(); }}>
+        <label className={`ffield ${bad ? 'bad' : ''}`}>
+          <span aria-hidden>+998</span>
+          <input className="mono" type="tel" inputMode="tel" autoComplete="tel-national" autoFocus placeholder="90 123 45 67" aria-label={t('Telefon raqami')} aria-invalid={bad}
+            value={groupPhone(digits)} onChange={e => { setBad(false); setDigits(localDigits(e.target.value)); }} />
+        </label>
+        {bad
+          ? <p className="ferr" role="alert">{t('Raqam to‘liq emas. Masalan: 90 123 45 67')}</p>
+          : <p className="fsheet-p" style={{ fontSize: 15 }}>{t('Kuryer va restoran shu raqamga qo‘ng‘iroq qiladi')}</p>}
+        <FlowButton label={t('Tayyor')} onClick={done} />
+      </form>
+    </FlowSheet>
   );
 }

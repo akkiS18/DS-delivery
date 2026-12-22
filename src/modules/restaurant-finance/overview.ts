@@ -19,7 +19,7 @@ const BUCKET = Prisma.sql`CASE WHEN p."method" = 'CASH' THEN 'cash' WHEN p."meth
 /** One row per delivered, cleared, non-test order of the restaurant. */
 const delivered = (restaurantId: string) => Prisma.sql`
   SELECT o."id" AS order_id, o."code" AS code, ${BUCKET} AS bucket,
-    (p."amountTiyin" / 100)::bigint AS collected,
+    ((p."amountTiyin" / 100) + COALESCE((SELECT sum(h."extraSom") FROM "OrderShortage" h WHERE h."orderId" = o."id" AND h."status" = 'KEPT'), 0))::bigint AS collected,
     (CASE WHEN c."id" IS NULL OR w."id" IS NOT NULL THEN 0 ELSE c."amountSom" END)::bigint AS fee,
     (CASE WHEN c."id" IS NOT NULL AND w."id" IS NULL AND s."entryId" IS NOT NULL THEN c."amountSom" ELSE 0 END)::bigint AS fee_settled,
     COALESCE((SELECT min(e."createdAt") FROM "OrderEvent" e WHERE e."orderId" = o."id" AND e."toStatus" = 'COMPLETED'), o."updatedAt") AS at,

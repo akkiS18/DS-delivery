@@ -64,13 +64,13 @@ describe('order picker dish line', () => {
 
 describe('floating basket button', () => {
   it('shows on any browsing screen once the cart has something, never on an empty cart', () => {
-    for (const r of [{ name: 'home' }, { name: 'menu', id: 'x' }, { name: 'orders' }, { name: 'order', id: 'x' }, { name: 'support' }, { name: 'profile' }] as const) {
+    for (const r of [{ name: 'home' }, { name: 'menu', id: 'x' }, { name: 'orders' }, { name: 'support' }, { name: 'profile' }] as const) {
       expect(cartBarVisible(r, 1)).toBe(true);
       expect(cartBarVisible(r, 0)).toBe(false);
     }
   });
-  it('is hidden where the basket itself, the checkout button or a message input already occupy the bottom', () => {
-    for (const r of [{ name: 'cart' }, { name: 'checkout' }, { name: 'ticket', id: 'x' }, { name: 'supportNew', orderId: 'x' }] as const) expect(cartBarVisible(r, 3)).toBe(false);
+  it('is hidden where the basket itself, the checkout or order buttons, or a message input already occupy the bottom', () => {
+    for (const r of [{ name: 'cart' }, { name: 'checkout' }, { name: 'order', id: 'x' }, { name: 'ticket', id: 'x' }, { name: 'supportNew', orderId: 'x' }] as const) expect(cartBarVisible(r, 3)).toBe(false);
   });
   it('the basket is a tab of its own', () => {
     expect(isTab({ name: 'cart' })).toBe(true);

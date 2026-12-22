@@ -67,7 +67,10 @@ data class RequestDto(
     /** Absent from an older server. */
     @SerializedName("payment") val payment: PaymentInfo? = null,
     @SerializedName("actions") val actions: List<String>,
-    @SerializedName("deliverBlockedReason") val deliverBlockedReason: String?
+    @SerializedName("deliverBlockedReason") val deliverBlockedReason: String?,
+    /** "Yetib keldi" may be pressed now (tells the customer; not a delivery). Absent from an older server. */
+    @SerializedName("canArrive") val canArrive: Boolean = false,
+    @SerializedName("arrivedAt") val arrivedAt: String? = null
 )
 
 data class RequestsResponse(
@@ -98,4 +101,5 @@ object Action {
     const val SENT = "SENT"
     const val NO_TAXI = "NO_TAXI"
     const val DELIVERED = "DELIVERED"
+    const val ARRIVED = "ARRIVED"
 }

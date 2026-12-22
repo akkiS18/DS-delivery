@@ -29,14 +29,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.dsdelivery.admin.BuildConfig
 import com.dsdelivery.admin.ui.kit.AdminCard
 import com.dsdelivery.admin.ui.kit.DetailHeader
 import com.dsdelivery.admin.ui.kit.PrimaryButton
-import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /** The page's answer: a zone shape, or a restaurant point. */
@@ -61,8 +64,13 @@ private fun editorOrigin(): String = BuildConfig.API_BASE_URL.trimEnd('/') + "/a
 fun ZoneEditorScreen(title: String, payload: String, busy: Boolean, onBack: () -> Unit, onResult: (EditorResult) -> Unit) {
     BackHandler(onBack = onBack)
     val latestResult by rememberUpdatedState(onResult)
+    val latestPayload by rememberUpdatedState(payload)
+    val latestBusy by rememberUpdatedState(busy)
+    val lifecycleOwner = LocalLifecycleOwner.current
     var web by remember { mutableStateOf<WebView?>(null) }
     var webError by remember { mutableStateOf<String?>(null) }
+    var pageReady by remember { mutableStateOf(false) }
+    val bridgeHandler = remember { Handler(Looper.getMainLooper()) }
 
     Column(Modifier.fillMaxSize()) {
         DetailHeader(title, onBack)
@@ -71,6 +79,7 @@ fun ZoneEditorScreen(title: String, payload: String, busy: Boolean, onBack: () -
                 modifier = Modifier.fillMaxSize(),
                 factory = { context ->
                     WebView(context).apply {
+                        fillParent()
                         settings.javaScriptEnabled = true
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
@@ -82,6 +91,9 @@ fun ZoneEditorScreen(title: String, payload: String, busy: Boolean, onBack: () -
                             // Only the editor page itself; any link or redirect elsewhere is refused.
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                                 !request.url.toString().startsWith(editorUrl())
+
+                            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                                interceptMapRequest(context, request, BuildConfig.API_BASE_URL) ?: super.shouldInterceptRequest(view, request)
 
                             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                                 webError = null
@@ -98,20 +110,21 @@ fun ZoneEditorScreen(title: String, payload: String, busy: Boolean, onBack: () -
                             }
                         }
                         val view = this
-                        val main = Handler(Looper.getMainLooper())
                         addJavascriptInterface(object {
                             @JavascriptInterface fun ready() {
-                                main.post {
+                                bridgeHandler.post {
                                     if (view.url?.startsWith(editorOrigin()) == true) {
                                         webError = null
-                                        view.evaluateJavascript("window.dsZoneEditor && window.dsZoneEditor.load(${JSONObject.quote(payload)})", null)
+                                        pageReady = true
+                                        view.evaluateJavascript("window.dsZoneEditor && window.dsZoneEditor.load(${JSONObject.quote(latestPayload)})", null)
+                                        view.evaluateJavascript("window.dsZoneEditor && window.dsZoneEditor.setBusy($latestBusy)", null)
                                     }
                                 }
                             }
                             @JavascriptInterface fun save(json: String) {
-                                main.post {
+                                bridgeHandler.post {
                                     if (view.url?.startsWith(editorOrigin()) != true || json.length > 100_000) return@post
-                                    val r = runCatching { Gson().fromJson(json, EditorResult::class.java) }.getOrNull() ?: return@post
+                                    val r = runCatching { SHARED_GSON.fromJson(json, EditorResult::class.java) }.getOrNull() ?: return@post
                                     latestResult(r)
                                 }
                             }
@@ -129,6 +142,7 @@ fun ZoneEditorScreen(title: String, payload: String, busy: Boolean, onBack: () -
                             "Qayta uriniş",
                             onClick = {
                                 webError = null
+                                pageReady = false
                                 web?.loadUrl(editorUrl())
                             },
                         )
@@ -138,11 +152,32 @@ fun ZoneEditorScreen(title: String, payload: String, busy: Boolean, onBack: () -
         }
     }
 
-    LaunchedEffect(busy, web) {
-        web?.evaluateJavascript("window.dsZoneEditor && window.dsZoneEditor.setBusy($busy)", null)
+    LaunchedEffect(pageReady, webError, web) {
+        if (web != null && !pageReady && webError == null) {
+            delay(MAP_READY_TIMEOUT_MS)
+            webError = "Xarita uzoq yuklanyapti. Internetni tekşirib, qayta urinib köring."
+        }
+    }
+    LaunchedEffect(busy, pageReady, web) {
+        if (pageReady) web?.evaluateJavascript("window.dsZoneEditor && window.dsZoneEditor.setBusy($busy)", null)
+    }
+    LaunchedEffect(payload, pageReady, web) {
+        if (pageReady) web?.evaluateJavascript("window.dsZoneEditor && window.dsZoneEditor.load(${JSONObject.quote(payload)})", null)
+    }
+    DisposableEffect(lifecycleOwner, web) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> web?.onResume()
+                Lifecycle.Event.ON_PAUSE -> web?.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     DisposableEffect(Unit) {
         onDispose {
+            bridgeHandler.removeCallbacksAndMessages(null)
             web?.apply { removeJavascriptInterface("DSZoneBridge"); stopLoading(); destroy() }
             web = null
         }

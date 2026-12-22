@@ -7,7 +7,9 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val clock = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
+private val TIME_FMT = DateTimeFormatter.ofPattern("HH:mm")
+private val DAY_FMT = DateTimeFormatter.ofPattern("dd.MM")
+private val clock = TIME_FMT.withZone(ZoneId.systemDefault())
 
 fun clockOf(iso: String?): String? = iso?.let { runCatching { clock.format(Instant.parse(it)) }.getOrNull() }
 
@@ -16,8 +18,8 @@ fun stampOf(iso: String?, today: java.time.LocalDate = java.time.LocalDate.now()
     iso?.let {
         runCatching {
             val at = Instant.parse(it).atZone(zone)
-            val time = DateTimeFormatter.ofPattern("HH:mm").format(at)
-            if (at.toLocalDate() == today) time else DateTimeFormatter.ofPattern("dd.MM").format(at) + " " + time
+            val time = TIME_FMT.format(at)
+            if (at.toLocalDate() == today) time else DAY_FMT.format(at) + " " + time
         }.getOrNull()
     } ?: ""
 
@@ -27,7 +29,7 @@ fun dayLabel(key: String, today: java.time.LocalDate = java.time.LocalDate.now()
     return when (day) {
         today -> "Bugun"
         today.minusDays(1) -> "Keça"
-        else -> DateTimeFormatter.ofPattern("dd.MM").format(day)
+        else -> DAY_FMT.format(day)
     }
 }
 
@@ -54,6 +56,14 @@ fun somText(amount: Long): String {
 
 /** Phone numbers are dialled as typed; spaces and dashes are dropped. */
 fun dialable(phone: String): String = phone.filter { it.isDigit() || it == '+' }
+
+private val TYPED_PHONE_RE = Regex("^\\+?\\d{9,15}$")
+
+/** A typed restaurant phone without its spaces, dashes and brackets ("" = no phone); null when it is not a phone. The server has the same rule. */
+fun typedPhone(text: String): String? {
+    val t = text.filterNot { it.isWhitespace() || it in "-()." }
+    return if (t.isEmpty() || TYPED_PHONE_RE.matches(t)) t else null
+}
 
 enum class Tone { URGENT, WARN, INFO, OK, NEUTRAL }
 
@@ -84,3 +94,7 @@ fun severityLabel(severity: String): String = when (severity) {
 fun hourOf(hhmm: String): Int = hhmm.substringBefore(':').toIntOrNull()?.coerceIn(0, 23) ?: 0
 
 fun hhmm(hour: Int): String = "%02d:00".format(((hour % 24) + 24) % 24)
+
+/** A road distance: "850 m" under one kilometre, else "2.3 km" (the same rounding as distanceText on the server, so the taxi, courier and admin apps agree). */
+fun roadText(metres: Int): String =
+    if (metres < 995) "${maxOf(10, Math.round(metres / 10.0).toInt() * 10)} m" else String.format(java.util.Locale.US, "%.1f km", metres / 1000.0)

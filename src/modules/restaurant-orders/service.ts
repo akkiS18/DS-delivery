@@ -1,3 +1,7 @@
+import { WHOLE_REFUND } from '../refunds/workflow.js';
+import { canAskShortage } from '../order-shortage/service.js';
+import { shortageSelect, shortageView } from '../order-shortage/state.js';
+import { effectiveTotalSom, shortageOpen } from '../order-shortage/state.js';
 import { Prisma, type OrderStatus } from '@prisma/client';
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
@@ -18,6 +22,7 @@ import { applyDemoAction, demoAllowedActions } from './demo.js';
 import { CARD_MANUAL, CASH_PENDING, RESTAURANT_CHECK, isPaymentCleared } from '../payment/status.js';
 import { acceptCashOrder, rejectCashOrder } from '../restaurant/cash.js';
 import { confirmRestaurantCheckedPayment, rejectRestaurantCheckedOrder } from '../restaurant/manual-payment.js';
+import { courierArrival, type Arrival } from '../courier/arrival.js';
 import { isProdRealMode } from '../courier/test-order.js';
 
 /** Same buckets the Android tabs use. */
@@ -115,19 +120,20 @@ const detailSelect = {
   deliveryPreference: true, deliveryMode: true, selfDeliveredAt: true, pickedUpAt: true, courierDeliveredAt: true, courierFeeSom: true, deliveryLat: true, deliveryLng: true,
   restaurantDeadlineAt: true, acceptedAt: true, paymentVerifiedAt: true, preparingStartedAt: true, readyAt: true,
   restaurantId: true,
-  restaurant: { select: { defaultPrepMinutes: true, isPaused: true } },
+  restaurant: { select: { defaultPrepMinutes: true, isPaused: true, pickupLat: true, pickupLng: true } },
   customer: { select: { displayName: true } },
   taxiCompany: { select: { name: true } },
-  items: { where: { supersededAt: null }, select: { productId: true, name: true, unitSom: true, baseUnitSom: true, quantity: true, subtotalSom: true } },
+  items: { where: { supersededAt: null }, select: { id: true, productId: true, name: true, unitSom: true, baseUnitSom: true, quantity: true, subtotalSom: true, product: { select: { isPackaging: true } } } },
+  shortages: shortageSelect,
   payment: { select: { number: true, status: true, method: true, expiresAt: true, isTest: true, amountTiyin: true, assignedAt: true, matchedAt: true, matchedTransactionId: true, card: { select: { last4: true } } } },
   taxiDispatches: { orderBy: { attemptNo: 'desc' }, take: 1, select: {
     status: true, attemptNo: true, acceptedAt: true, dispatchedAt: true, deliveredAt: true, taxiCompany: { select: { name: true } },
   } },
   courierDeliveries: { orderBy: { createdAt: 'desc' }, take: 1, select: {
-    status: true, assignedAt: true, pickedUpAt: true, deliveredAt: true,
-    courier: { select: { name: true, phone: true } },
+    status: true, assignedAt: true, pickedUpAt: true, deliveredAt: true, courierId: true, transport: true, assignedLat: true, assignedLng: true, handoverCode: true,
+    courier: { select: { name: true, phone: true, lastLat: true, lastLng: true, lastLocationAt: true } },
   } },
-  refundRequests: { orderBy: { number: 'desc' }, take: 1, select: {
+  refundRequests: { where: WHOLE_REFUND, orderBy: { number: 'desc' }, take: 1, select: {
     id: true, number: true, kind: true, status: true, reasonCode: true, requestedByType: true, paidAmountTiyin: true,
     approvedAmountTiyin: true, bankReference: true, receiptKey: true, sentAt: true, rejectReason: true, requestedAt: true,
   } },
@@ -147,6 +153,8 @@ const som = (t: bigint): number => Number(t / 100n);
 export interface Extras {
   incoming: { source: string; amountTiyin: bigint; occurredAt: Date; receivedAt: Date; trustedSender: boolean; cardLast4: string; minutePrecision: boolean; status: string } | null;
   menuProblems: SnapshotProblem[];
+  /** The courier on the way to the restaurant; null = nobody is, or his place is not known now. */
+  arrival?: Arrival | null;
 }
 const NO_EXTRAS: Extras = { incoming: null, menuProblems: [] };
 
@@ -156,6 +164,8 @@ type ActionInput = Pick<Row, 'status' | 'createdViaBot' | 'restaurantDeadlineAt'
   paymentStatus: string | null; paymentMethod?: string | null; refund: { status: string } | null; paymentIsTest: boolean;
   /** Optional so older callers keep compiling: only 'SELF' and 'PICKUP' matter. */
   deliveryMode?: string;
+  /** "A dish ran out": while the customer decides (or pays the difference) the kitchen can neither accept nor finish the order. */
+  shortages?: Array<{ status: string }>;
 };
 
 /** What the app may offer. The server re-checks every transition; this only drives which buttons are shown.
@@ -164,6 +174,8 @@ export function allowedActions(o: ActionInput, extras: Pick<Extras, 'menuProblem
   if (!o.createdViaBot) return [];
   if (o.isDemo) return demoAllowedActions(o.status);
   const actions: OrderAction[] = [];
+  if (o.shortages?.some(s => s.status === 'PAYING')) return [];
+  if (o.shortages?.some(s => s.status === 'ASKED')) return o.status === 'PAYMENT_PENDING' ? ['REJECT'] : ['CANCEL_ORDER'];
   const openRefund = o.refund && OPEN_REFUND.includes(o.refund.status) ? o.refund.status : null;
   if (o.status === 'WAITING_RESTAURANT') {
     // Legacy/rollback only: orders created before 6F (or with RESTAURANT_MANUAL_ACCEPTANCE=true). With a stale price or a missing
@@ -235,16 +247,19 @@ export function orderView(o: Row, extras: Extras = NO_EXTRAS, now = new Date()) 
   return {
     serverNow: now.toISOString(),
     prep: prepClock(o, now),
-    id: o.id, code: o.code, status: o.status, totalSom: o.totalSom, createdAt: o.createdAt.toISOString(),
+    id: o.id, code: o.code, status: o.status, totalSom: effectiveTotalSom(o), createdAt: o.createdAt.toISOString(),
     estimatedPrepMinutes: o.estimatedPrepMinutes ?? o.prepMinutes,
     /** Pre-selected preparation time for accept / start: the restaurant default (override is optional). */
     defaultPrepMinutes: o.estimatedPrepMinutes ?? o.restaurant.defaultPrepMinutes,
     // The restaurant sees its OWN menu prices; what the customer pays is the sum of these plus the platform's service share (totalSom, which is also
     // the amount to look for on the card). Legacy/FLAT orders: serviceFeeSom is 0 and the lines are the prices as before.
-    items: o.items.map(({ name, unitSom, baseUnitSom, quantity, subtotalSom }) => (baseUnitSom === null
+    items: o.items.map(({ id, name, unitSom, baseUnitSom, quantity, subtotalSom, product }) => ({ id, packaging: product?.isPackaging ?? false, ...(baseUnitSom === null
       ? { name, unitSom, quantity, subtotalSom }
-      : { name, unitSom: baseUnitSom, quantity, subtotalSom: baseUnitSom * quantity })),
-    serviceFeeSom: o.serviceFeeSom ?? 0,
+      : { name, unitSom: baseUnitSom, quantity, subtotalSom: baseUnitSom * quantity }) })),
+    serviceFeeSom: (o.serviceFeeSom ?? 0) + o.shortages.reduce((s, x) => s + (x.status === 'KEPT' ? x.feeDeltaSom : 0), 0),
+    /** "Bitta taom tugagan": what was asked and what the customer answered; null = never asked. */
+    shortage: shortageView(o.shortages),
+    canAskShortage: canAskShortage({ ...o, refundOpen: refund !== null && OPEN_REFUND.includes(refund.status) }),
     payment: o.payment ? {
       status: appPaymentStatus(o.payment.status), method: o.payment.method, isTest: o.payment.isTest, amountSom: som(o.payment.amountTiyin),
       cardLast4: o.payment.card?.last4 ?? null,
@@ -281,6 +296,9 @@ export function orderView(o: Row, extras: Extras = NO_EXTRAS, now = new Date()) 
       assignedAt: iso(c.assignedAt),
       pickedUpAt: iso(c.pickedUpAt),
       deliveredAt: iso(c.deliveredAt),
+      /** While he is on the way to the restaurant: when he comes, and the digits the restaurant tells him. */
+      arrival: c.status === 'ASSIGNED' ? extras.arrival ?? null : null,
+      handoverCode: c.status === 'ASSIGNED' ? c.handoverCode : null,
     } : null,
     taxiCompanyName: o.taxiCompany?.name ?? null,
     /** Walking delivery. preference: what the customer allowed (TAXI | WALK_OK); mode: what happens (TAXI | SELF, fixed at "Tayyor").
@@ -312,8 +330,18 @@ export function orderView(o: Row, extras: Extras = NO_EXTRAS, now = new Date()) 
 export type OrderView = ReturnType<typeof orderView>;
 
 /** The detail view needs a few more reads (bank signal, current menu vs the order snapshot). */
+async function loadArrival(row: Row): Promise<Arrival | null> {
+  const c = row.courierDeliveries[0];
+  if (c?.status !== 'ASSIGNED') return null;
+  return courierArrival({
+    courierId: c.courierId, transport: c.transport, assignedLat: c.assignedLat, assignedLng: c.assignedLng,
+    last: c.courier && { lat: c.courier.lastLat, lng: c.courier.lastLng, at: c.courier.lastLocationAt },
+    restaurant: { lat: row.restaurant.pickupLat, lng: row.restaurant.pickupLng },
+  });
+}
+
 async function loadExtras(row: Row): Promise<Extras> {
-  const extras: Extras = { ...NO_EXTRAS };
+  const extras: Extras = { ...NO_EXTRAS, arrival: await loadArrival(row) };
   if (row.payment?.matchedTransactionId) {
     const t = await db.incomingTransaction.findUnique({ where: { id: row.payment.matchedTransactionId } });
     if (t) extras.incoming = { source: t.source, amountTiyin: t.amountTiyin, occurredAt: t.occurredAt, receivedAt: t.receivedAt, trustedSender: t.trustedSender, cardLast4: t.cardLast4, minutePrecision: t.minutePrecision, status: t.status };
@@ -353,8 +381,9 @@ export async function listOrders(restaurantId: string, q: z.output<typeof listQu
   ]);
   const page = rows.slice(0, q.limit);
   const count = (s: readonly OrderStatus[]) => grouped.filter(g => s.includes(g.status)).reduce((n, g) => n + g._count._all, 0);
+  const arrivals = await Promise.all(page.map(loadArrival));
   return {
-    orders: page.map(r => orderView(r)),
+    orders: page.map((r, i) => orderView(r, { ...NO_EXTRAS, arrival: arrivals[i] })),
     nextCursor: rows.length > q.limit ? encodeCursor(page[page.length - 1]!.createdAt, page[page.length - 1]!.id) : null,
     counts: {
       incoming: count(FILTERS.incoming), inProgress: count(FILTERS.inProgress), toCook: count(FILTERS.toCook), ready: count(FILTERS.ready), attention,
@@ -396,6 +425,8 @@ export async function setPrepTime(restaurantId: string, orderId: string, chosen:
       data: { prepMinutes: total, prepChosenMinutes: minutes, prepChosenAt: now },
     });
     if (updated.count !== 1) return 'STALE';
+    if (await shortageOpen(tx, o.id)) throw new Error('HOLAT_ORALIQDA_OZGARDI'); // the customer is still choosing: nothing to accept yet (rolls back)
+    await tx.orderShortage.updateMany({ where: { orderId: o.id, status: 'KEPT', restaurantSeenAt: null }, data: { restaurantSeenAt: now } }); // "Qabul qildim" is said about the changed order
     await rescheduleTaxiForPrep(tx, o.id, o.preparingStartedAt, total);
     await tx.orderEvent.create({ data: {
       orderId: o.id, actorTelegramId: `restaurant-api:${restaurantId}`, actorType: 'RESTAURANT_STAFF', action: 'PREP_TIME_SET',

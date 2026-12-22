@@ -1,9 +1,15 @@
 package com.dsdelivery.admin.ui
 
+import com.dsdelivery.admin.ui.kit.AdminCard
+import com.dsdelivery.admin.ui.kit.DsIcons
+import com.dsdelivery.admin.ui.kit.IconAction
+import com.dsdelivery.admin.ui.kit.ConfirmDialog
 import com.dsdelivery.admin.ui.kit.EmptyState
+import com.dsdelivery.admin.ui.kit.Notice
+import com.dsdelivery.admin.ui.kit.PrimaryButton as KitPrimaryButton
+import com.dsdelivery.admin.ui.kit.SearchField
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.ListPlaceholder
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -30,6 +37,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import com.dsdelivery.admin.AdminApp
 import com.dsdelivery.admin.data.ApiResult
 import com.dsdelivery.admin.data.LandmarkDto
-import com.dsdelivery.admin.data.LandmarksResponse
 import com.dsdelivery.admin.data.PatchLandmarkRequest
 import kotlinx.coroutines.launch
 
@@ -69,24 +76,24 @@ fun LandmarksPane(onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var data by remember { mutableStateOf<LandmarksResponse?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    var data by remember { mutableStateOf(app.cache.landmarks) }
+    val gate = remember { LoadGate() }
     var offline by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<LandmarkDto?>(null) }
     var deleting by remember { mutableStateOf<LandmarkDto?>(null) }
     var filter by remember { mutableStateOf("") }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        when (val r = app.repository.landmarks()) {
-            is ApiResult.Ok -> { data = r.data; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            else -> offline = true
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.landmarks()) {
+                is ApiResult.Ok -> { data = r.data; app.cache.landmarks = r.data; offline = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                else -> offline = true
+            }
         }
-        loading = false
     }
 
     LaunchedEffect(Unit) { load() }
@@ -103,44 +110,54 @@ fun LandmarksPane(onMessage: (String) -> Unit) {
                 unwrap(r, onMessage)
             }
             saving = false
-            load()
+            load(force = true)
         }
     }
 
     fun showOnMap(l: LandmarkDto) {
         val uri = Uri.parse("geo:${l.lat},${l.lng}?q=${l.lat},${l.lng}(${Uri.encode(l.name)})")
-        try { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (e: ActivityNotFoundException) { onMessage("Xarita ilovasi topilmadi.") }
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            .onFailure { onMessage("Xarita ilovasini oçib bölmadi.") }
     }
 
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
+    val shown = remember(data, filter) {
+        val q = filter.trim()
+        data?.landmarks?.filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }.orEmpty()
+    }
+
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Banner("Ulaniş yöq — röyxat eskirgan bölişi mumkin") }
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — röyxat eskirgan bölişi mumkin", Tone.URGENT) }
             val d = data
             if (d == null) {
-                item { ListPlaceholder(offline) { scope.launch { load() } } }
+                item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(force = true) } } }
             } else {
-                item { Text("Joylar (${d.landmarks.size})", style = MaterialTheme.typography.titleLarge) }
-                item {
+                item(contentType = "header") { Text("Joylar (${d.landmarks.size})", style = MaterialTheme.typography.titleLarge) }
+                item(contentType = "info") {
                     Text(
                         "Mijoz xaritada şu joylarni köradi va ular orqali möljal oladi; taksi haydovçisi yetkaziş manzili tagida eng yaqin joyni öqiydi. " +
                             "Joyning özida turib «Hozirgi joyim»ni bosing yoki xaritadan nusxalangan koordinatani qöying.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                item { PrimaryButton("Yangi joy", enabled = !saving) { adding = true } }
+                item(contentType = "actions") { KitPrimaryButton("Yangi joy", { adding = true }, enabled = !saving) }
                 if (d.landmarks.size > 6) {
-                    item {
-                        OutlinedTextField(
-                            value = filter, onValueChange = { filter = it.take(60) }, label = { Text("Qidiriş") },
-                            singleLine = true, modifier = Modifier.fillMaxWidth(),
-                        )
+                    item(contentType = "search") {
+                        SearchField(value = filter, onValueChange = { filter = it }, placeholder = "Qidiruv", maxLength = 60)
                     }
                 }
-                val shown = d.landmarks.filter { filter.isBlank() || it.name.contains(filter.trim(), ignoreCase = true) }
-                if (shown.isEmpty()) item { EmptyState(title = if (d.landmarks.isEmpty()) "Hali joy qöşilmagan" else "Topilmadi") }
-                items(shown.size) { i ->
-                    val l = shown[i]
-                    Card {
+                if (shown.isEmpty()) item(contentType = "empty") { EmptyState(title = if (d.landmarks.isEmpty()) "Hali joy qöşilmagan" else "Topilmadi") }
+                items(shown, key = { it.id }, contentType = { "landmark" }) { l ->
+                    AdminCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(l.name, style = MaterialTheme.typography.titleMedium)
@@ -153,10 +170,12 @@ fun LandmarksPane(onMessage: (String) -> Unit) {
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                             color = if (l.isActive) OkColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Text(CoordText.format(GeoPoint(l.lat, l.lng)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(CoordText.format(GeoPoint(l.lat, l.lng)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            IconAction(DsIcons.Map, "Xaritada köriş", { showOnMap(l) })
+                        }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SecondaryButton("Tahrirlaş", { editing = l }, Modifier, enabled = !saving)
-                            SecondaryButton("Xaritada", { showOnMap(l) }, Modifier)
                             OutlinedButton(enabled = !saving, onClick = { deleting = l }) { Text("Öçiriş", color = UrgentColor) }
                         }
                     }
@@ -186,17 +205,18 @@ fun LandmarksPane(onMessage: (String) -> Unit) {
     }
 
     deleting?.let { l ->
-        AlertDialog(
-            onDismissRequest = { if (!saving) deleting = null },
-            title = { Text("«${l.name}» öçirilsinmi?") },
-            text = { Text("Joy xaritadan va taksi matnidan yöqoladi. Berilgan buyurtmalarga ta’sir qilmaydi. Vaqtinça yaşiriş uçun öçirmasdan, tugmani öçiring.") },
-            confirmButton = {
-                TextButton(enabled = !saving, onClick = {
-                    deleting = null
-                    run("«${l.name}» öçirildi.") { app.repository.deleteLandmark(l.id) }
-                }) { Text("Ha, öçiriş", color = UrgentColor) }
+        ConfirmDialog(
+            title = "«${l.name}» öçirilsinmi?",
+            message = "Joy xaritadan va taksi matnidan yöqoladi. Berilgan buyurtmalarga ta’sir qilmaydi. Vaqtinça yaşiriş uçun öçirmasdan, tugmani öçiring.",
+            confirmText = "Ha, öçiriş",
+            onConfirm = {
+                deleting = null
+                run("«${l.name}» öçirildi.") { app.repository.deleteLandmark(l.id) }
             },
-            dismissButton = { TextButton(enabled = !saving, onClick = { deleting = null }) { Text("Yöq") } },
+            onDismiss = { deleting = null },
+            danger = true,
+            busy = saving,
+            dismissText = "Yöq",
         )
     }
 }
@@ -214,14 +234,19 @@ private fun LandmarkDialog(
     var coords by remember { mutableStateOf(initial?.let { CoordText.format(GeoPoint(it.lat, it.lng)) } ?: "") }
     var gpsNote by remember { mutableStateOf("") }
     var finding by remember { mutableStateOf(false) }
+    var cancelLocation by remember { mutableStateOf<(() -> Unit)?>(null) }
     val point = CoordText.parse(coords)
     val ready = name.trim().length >= 2 && kind != null && point != null
 
+    DisposableEffect(Unit) { onDispose { cancelLocation?.invoke() } }
+
     fun findHere() {
+        cancelLocation?.invoke()
         finding = true
         gpsNote = ""
-        LocationFinder.current(context) { fix, problem ->
+        cancelLocation = LocationFinder.current(context) { fix, problem ->
             finding = false
+            cancelLocation = null
             if (fix != null) {
                 coords = CoordText.format(GeoPoint(fix.lat, fix.lng))
                 gpsNote = if (fix.accuracyM > 40f) "Aniqlik past (±${if (fix.accuracyM < 10_000f) fix.accuracyM.toInt() else 0} m). Oçiq joyda qayta bosing."
@@ -278,7 +303,13 @@ private fun LandmarkDialog(
                 )
             }
         },
-        confirmButton = { TextButton(enabled = !busy && ready, onClick = { onSave(name.trim(), kind!!, point!!) }) { Text("Saqlaş") } },
+        confirmButton = {
+            TextButton(enabled = !busy && ready, onClick = {
+                val k = kind ?: return@TextButton
+                val p = point ?: return@TextButton
+                onSave(name.trim(), k, p)
+            }) { Text("Saqlaş") }
+        },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Bekor qiliş") } },
     )
 }

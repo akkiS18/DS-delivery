@@ -5,7 +5,7 @@ import { windowsClientConfig } from './client-config.js';
 import { act, getRequest, listRequests, TaxiAppError } from './service.js';
 
 const loginSchema = z.object({ login: z.string().regex(LOGIN_RE), password: z.string().min(1).max(200) }).strict();
-const actionSchema = z.object({ action: z.enum(['ACCEPT', 'SENT', 'NO_TAXI', 'DELIVERED']) }).strict();
+const actionSchema = z.object({ action: z.enum(['ACCEPT', 'SENT', 'NO_TAXI', 'DELIVERED', 'ARRIVED']) }).strict();
 const idSchema = z.object({ id: z.string().regex(/^[a-zA-Z0-9_-]{1,40}$/) });
 
 type Session = { sessionId: string; expiresAt: Date; company: PublicTaxiCompany };

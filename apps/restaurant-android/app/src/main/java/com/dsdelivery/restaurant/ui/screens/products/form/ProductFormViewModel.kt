@@ -2,7 +2,10 @@ package com.dsdelivery.restaurant.ui.screens.products.form
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dsdelivery.restaurant.data.model.Product
 import com.dsdelivery.restaurant.data.model.Resource
+import com.dsdelivery.restaurant.data.model.SaleHours
+import com.dsdelivery.restaurant.data.model.canHaveHours
 import com.dsdelivery.restaurant.data.repository.RestaurantRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +61,11 @@ class ProductFormViewModel(
                                     description = product.description ?: "",
                                     categoryId = product.categoryId,
                                     isAvailable = product.isAvailable,
+                                    savedPriceSom = product.priceSom,
+                                    savedAvailable = product.isAvailable,
+                                    saleHours = product.saleHours,
+                                    savedSaleHours = product.saleHours,
+                                    hoursAllowed = product.canHaveHours,
                                     imageUrl = repository.absoluteUrl(product.imageUrl),
                                     version = product.version
                                 )
@@ -113,6 +121,26 @@ class ProductFormViewModel(
 
     fun onAvailabilityChange(isAvailable: Boolean) {
         _uiState.update { it.copy(isAvailable = isAvailable) }
+    }
+
+    fun showHours(show: Boolean) = _uiState.update { it.copy(showHoursSheet = show) }
+
+    fun onHoursPicked(hours: SaleHours?) = _uiState.update { it.copy(saleHours = hours, showHoursSheet = false) }
+
+    /** The dish form and its two switches are separate requests; each saved part is remembered, so a retry repeats only what failed. */
+    private suspend fun saveExtras(saved: Product, s: ProductFormUiState): Resource<Product> {
+        _uiState.update { it.copy(version = saved.version, savedPriceSom = saved.priceSom) }
+        var last = saved
+        if (s.isAvailable != s.savedAvailable) when (val r = repository.updateProductAvailability(last.id, s.isAvailable, last.version)) {
+            is Resource.Success -> { last = r.data; _uiState.update { it.copy(version = last.version, savedAvailable = s.isAvailable) } }
+            else -> return r
+        }
+        if (s.saleHours != s.savedSaleHours) when (val r = repository.setSaleHours(listOf(last.id), s.saleHours)) {
+            is Resource.Success -> { last = r.data.firstOrNull { it.id == last.id } ?: last; _uiState.update { it.copy(version = last.version, savedSaleHours = s.saleHours) } }
+            is Resource.Error -> return r
+            Resource.Loading -> {}
+        }
+        return Resource.Success(last)
     }
 
     /** A photo was picked (and already shrunk). Editing a dish: upload now. Creating one: keep it until the dish exists. */
@@ -200,7 +228,7 @@ class ProductFormViewModel(
                     description = description,
                     categoryId = categoryId,
                     version = current.version
-                )
+                ).let { if (it is Resource.Success) saveExtras(it.data, current) else it }
             } else {
                 repository.createProduct(
                     name = name,

@@ -9,13 +9,13 @@ import { db as appDb } from '../lib/db.js';
 import { publicRating, rankingScore, ratingConfig } from '../modules/ratings/score.js';
 
 // Restaurant ratings against ds_delivery_test: the rules (delivered orders only, own orders only, 24 h window), the numbers a customer
-// sees (hidden until 5 ratings), the ranking switch, and what the restaurant/admin reports show. Rows are deleted by id in after().
+// sees (hidden until 5 ratings), the list order, and what the restaurant/admin reports show. Rows are deleted by id in after().
 const ADMIN = String(randomInt(100000000000, 400000000000));
 process.env.MINIAPP_ENABLED = 'true';
 process.env.ANDROID_GUEST_ENABLED = 'true';
 process.env.GUEST_BOOTSTRAP_PER_IP_HOUR = '1000';
 process.env.SUPPORT_ADMIN_1_TELEGRAM_ID = ADMIN;
-const { rankingScores, restaurantReport, platformRatingsOverview, setRankingEnabled, rankingEnabled, RANKING_KEY } = await import('../modules/ratings/service.js');
+const { restaurantReport, platformRatingsOverview } = await import('../modules/ratings/service.js');
 
 const db = new PrismaClient();
 const engine = new PaymentEngineV3(db, defaultOptions, () => {});
@@ -23,7 +23,6 @@ const app = buildApp(engine);
 const nonce = randomUUID().slice(0, 8);
 const restaurantIds: string[] = [];
 const customerIds = new Set<string>();
-let rankingBefore: string | null = null;
 
 const call = (method: 'GET' | 'PUT' | 'POST', url: string, auth: string, payload?: unknown) =>
   app.inject({ method, url: `/api/v1/miniapp${url}`, payload: payload as object | undefined, headers: { authorization: auth } });
@@ -47,11 +46,8 @@ async function order(restaurantId: string, customerId: string, over: Record<stri
 
 before(async () => {
   await db.$connect();
-  rankingBefore = (await db.platformSetting.findUnique({ where: { key: RANKING_KEY } }))?.value ?? null;
 });
 after(async () => {
-  if (rankingBefore === null) await db.platformSetting.deleteMany({ where: { key: RANKING_KEY } });
-  else await db.platformSetting.update({ where: { key: RANKING_KEY }, data: { value: rankingBefore } });
   const all = [...customerIds];
   await db.order.deleteMany({ where: { restaurantId: { in: restaurantIds } } }); // cascades ratings
   await db.guestSession.deleteMany({ where: { customerId: { in: all } } });
@@ -62,7 +58,7 @@ after(async () => {
   await appDb.$disconnect();
 });
 
-test('maths: one lucky 5 does not beat a proven 4.8; recent ratings count more; the public number waits for 5 ratings', () => {
+test('maths: one lucky 5 does not beat a proven 4.8; recent ratings count more; the public number shows from the first rating', () => {
   const cfg = ratingConfig({} as NodeJS.ProcessEnv);
   const now = new Date('2026-10-26T12:00:00Z');
   const day = (n: number) => new Date(now.getTime() - n * 86_400_000);
@@ -75,7 +71,9 @@ test('maths: one lucky 5 does not beat a proven 4.8; recent ratings count more; 
   const recentBad = rankingScore([...Array.from({ length: 20 }, () => ({ stars: 5, createdAt: day(400) })), ...Array.from({ length: 6 }, () => ({ stars: 1, createdAt: day(2) }))], now, cfg);
   const oldBad = rankingScore([...Array.from({ length: 20 }, () => ({ stars: 5, createdAt: day(2) })), ...Array.from({ length: 6 }, () => ({ stars: 1, createdAt: day(400) }))], now, cfg);
   assert.ok(recentBad < oldBad, 'what happened lately matters more');
-  assert.equal(publicRating(16, 4, cfg), null);
+  assert.equal(publicRating(0, 0, cfg), null);
+  assert.deepEqual(publicRating(5, 1, cfg), { avg: 5, count: 1 }, 'shown from the first rating');
+  assert.equal(publicRating(16, 4, { ...cfg, minPublic: 5 }), null);
   assert.deepEqual(publicRating(23, 5, cfg), { avg: 4.6, count: 5 });
   assert.throws(() => ratingConfig({ RATING_PRIOR_MEAN: '9' } as NodeJS.ProcessEnv));
 });
@@ -138,21 +136,22 @@ test('an existing rating stays visible but locked after the window', async () =>
   assert.equal((await db.orderRating.findUniqueOrThrow({ where: { orderId: oid } })).stars, 4);
 });
 
-test('customers see the average only after 5 ratings; the restaurant report and the admin overview have the details', async () => {
+test('customers see the average from the first rating, one voice per customer; the restaurant report and the admin overview have the details', async () => {
   const rid = await newRestaurant('d');
   const name = `Reyting d ${nonce}`;
-  const g = await newGuest();
+  let g = await newGuest();
   const listed = async () => ((await call('GET', `/restaurants?q=${encodeURIComponent(name)}`, g.auth)).json().restaurants as Array<{ id: string; rating: { avg: number; count: number } | null; imageUrl: string | null }>).find(r => r.id === rid)!;
   const stars = [5, 4, 4, 3, 5];
   for (let i = 0; i < stars.length; i++) {
+    g = await newGuest();
     const oid = await order(rid, g.id);
     assert.equal((await call('PUT', `/orders/${oid}/rating`, g.auth, { stars: stars[i], ...(stars[i]! <= 3 ? { reasons: ['TASTELESS'], note: 'Mazasiz chiqdi' } : {}) })).statusCode, 200);
-    if (i < 4) assert.equal((await listed()).rating, null, `after ${i + 1} ratings`);
+    if (i === 0) assert.deepEqual((await listed()).rating, { avg: 5, count: 1, reviews: 0 });
   }
-  assert.deepEqual((await listed()).rating, { avg: 4.2, count: 5 });
+  assert.deepEqual((await listed()).rating, { avg: 4.2, count: 5, reviews: 0 });
   assert.equal((await listed()).imageUrl, null);
   const menu = (await call('GET', `/restaurants/${rid}/menu`, g.auth)).json();
-  assert.deepEqual(menu.restaurant.rating, { avg: 4.2, count: 5 });
+  assert.deepEqual(menu.restaurant.rating, { avg: 4.2, count: 5, reviews: 0 });
 
   const report = await restaurantReport(rid);
   assert.equal(report.count, 5);
@@ -167,8 +166,8 @@ test('customers see the average only after 5 ratings; the restaurant report and 
   await assert.rejects(platformRatingsOverview({ adminId: '1' }));
 });
 
-test('ranking is off by default (alphabetical); switched on, the better-rated restaurant comes first; only an admin can switch it', async () => {
-  const worse = await newRestaurant('e1'); // alphabetically first
+test('ratings never change the list order: equal restaurants stay in name order, whoever is rated better', async () => {
+  const worse = await newRestaurant('e1');
   const better = await newRestaurant('e2');
   const g = await newGuest();
   for (const [rid, star] of [[worse, 2], [better, 5]] as const) {
@@ -177,18 +176,21 @@ test('ranking is off by default (alphabetical); switched on, the better-rated re
       await db.orderRating.create({ data: { orderId: oid, restaurantId: rid, customerId: g.id, stars: star } });
     }
   }
-  const order_ = async () => ((await call('GET', `/restaurants?q=${encodeURIComponent(`Reyting e`)}`, g.auth)).json().restaurants as Array<{ id: string; name: string }>).filter(r => r.name.endsWith(nonce)).map(r => r.id);
-  await db.platformSetting.deleteMany({ where: { key: RANKING_KEY } });
-  assert.equal(await rankingEnabled(), false);
-  assert.deepEqual(await order_(), [worse, better]);
-  await assert.rejects(setRankingEnabled({ adminId: '1', enabled: true }));
-  assert.equal(await setRankingEnabled({ adminId: ADMIN, enabled: true }), 'CHANGED');
-  assert.equal(await setRankingEnabled({ adminId: ADMIN, enabled: true }), 'UNCHANGED');
-  assert.deepEqual(await order_(), [better, worse]);
-  const scores = await rankingScores([worse, better]);
-  assert.ok(scores.get(better)! > scores.get(worse)!);
-  await setRankingEnabled({ adminId: ADMIN, enabled: false });
-  assert.deepEqual(await order_(), [worse, better]);
+  const list = async () => ((await call('GET', `/restaurants?q=${encodeURIComponent('Reyting e')}`, g.auth)).json().restaurants as Array<{ id: string; name: string }>).filter(r => r.name.endsWith(nonce)).map(r => r.id);
+  assert.deepEqual(await list(), [worse, better]);
+  for (let i = 0; i < 2; i++) await order(worse, g.id, { status: 'RESTAURANT_REJECTED' });
+  assert.deepEqual(await list(), [better, worse], 'refused orders push a restaurant down');
+});
+
+test('an archived (test) order and its rating do not count on production', async () => {
+  const rid = await newRestaurant('arx');
+  const g = await newGuest();
+  const oid = await order(rid, g.id, { paymentIsTest: true });
+  await db.orderRating.create({ data: { orderId: oid, restaurantId: rid, customerId: g.id, stars: 1 } });
+  assert.equal((await restaurantReport(rid)).count, 1, 'MOCK environment: every order is a test');
+  const mode = process.env.BOT_PAYMENT_MODE;
+  process.env.BOT_PAYMENT_MODE = 'REAL';
+  try { assert.equal((await restaurantReport(rid)).count, 0); } finally { if (mode === undefined) delete process.env.BOT_PAYMENT_MODE; else process.env.BOT_PAYMENT_MODE = mode; }
 });
 
 test('concurrent identical ratings leave exactly one row', async () => {

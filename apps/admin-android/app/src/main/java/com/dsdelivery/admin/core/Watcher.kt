@@ -29,6 +29,8 @@ data class WatchState(
     val waiting: Set<String> = emptySet(),
     /** SystemClock.elapsedRealtime() of the last good answer: ages shown on screen = server age + time since then. */
     val fetchedAtMs: Long = 0L,
+    /** Conversations waiting for our answer; null from an older server. */
+    val waitingTickets: Int? = null,
 )
 
 /**
@@ -42,15 +44,18 @@ class Watcher(
     private val alarm: AlarmPlayer,
     private val notifier: Notifier,
     private val onSignedOut: () -> Unit,
+    private val onClearCache: () -> Unit = {},
 ) {
     private val tracker = AttentionTracker()
     private val notices = NoticeTracker()
+    private val news = NewsTracker(session.seenNews) { session.seenNews = it }
     private val _state = MutableStateFlow(WatchState())
     val state: StateFlow<WatchState> = _state.asStateFlow()
 
     private var job: Job? = null
     private var failures = 0
     private var latest: List<AttentionItem> = emptyList()
+    private var lastDutyText: String? = null
 
     @Synchronized
     fun start() {
@@ -73,6 +78,7 @@ class Watcher(
         notifier.notices(emptyList(), notices.update(emptyList()).gone, false, 0)
         failures = 0
         latest = emptyList()
+        lastDutyText = null
         _state.value = WatchState()
     }
 
@@ -114,10 +120,19 @@ class Watcher(
         when (val r = repo.attention()) {
             is ApiResult.Ok -> {
                 failures = 0
+                r.data.news?.let { lines -> notifier.news(news.update(lines, session.duty.value), r.data.quietActive) }
+                // Customers and restaurants that wait for an answer: one number on the chats tab.
+                val waiting = r.data.waitingTickets?.plus(r.data.waitingRestaurantChats ?: 0)
+                val current = _state.value
+                if (r.data.items.isEmpty() && current.items.isEmpty() && current.loaded && !current.offline &&
+                    current.quiet == r.data.quiet && current.quietActive == r.data.quietActive && current.waitingTickets == waiting
+                ) {
+                    return
+                }
                 latest = r.data.items
                 _state.update {
                     it.copy(items = r.data.items, quiet = r.data.quiet, quietActive = r.data.quietActive, loaded = true, offline = false,
-                        fetchedAtMs = SystemClock.elapsedRealtime())
+                        fetchedAtMs = SystemClock.elapsedRealtime(), waitingTickets = waiting)
                 }
                 publish()
             }
@@ -137,7 +152,13 @@ class Watcher(
         val level = if (onDuty) AttentionTracker.levelOf(ringingNow) else AlarmLevel.NONE
         alarm.setLevel(level)
         if (onDuty) notifier.alert(waiting, level != AlarmLevel.NONE) else notifier.alert(emptyList(), false)
-        if (onDuty) notifier.updateDuty(dutyText(latest.size, waiting.size))
+        if (onDuty) {
+            val dutyMsg = dutyText(latest.size, waiting.size)
+            if (dutyMsg != lastDutyText) {
+                lastDutyText = dutyMsg
+                notifier.updateDuty(dutyMsg)
+            }
+        }
         // Items that never ring: one ordinary notification each (silent in quiet hours), withdrawn when solved or when off duty.
         val upd = notices.update(if (onDuty) latest.filter { it.notify } else emptyList())
         notifier.notices(upd.fresh, upd.gone, _state.value.quietActive, notices.openCount())
@@ -154,6 +175,8 @@ class Watcher(
     fun dutyChanged() = publish()
 
     private fun signedOut() {
+        onClearCache()
+        news.reset()
         session.clear()
         stop()
         onSignedOut()

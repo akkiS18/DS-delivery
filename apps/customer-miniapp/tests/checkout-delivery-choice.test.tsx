@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Checkout in the real App (API mocked): nothing is pre-selected, the order button leads to the choice, and a close customer is offered no courier. */
+/** Checkout in the real App (API mocked): nothing is pre-selected (neither the way to get the food nor the way to pay), and no order leaves without every answer. */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -7,6 +7,7 @@ const mock = vi.hoisted(() => ({
   walking: true, pickup: true,
   nearby: null as { meters: number; walkMinutes: number } | null,
   companies: [{ id: 'tx1', name: 'Joxa taxi' }],
+  cash: true, me: {} as Record<string, unknown>,
   createOrder: vi.fn(() => new Promise(() => undefined)),
   scroll: vi.fn(),
 }));
@@ -14,14 +15,15 @@ vi.mock('../src/lib/api', async orig => {
   const real = await orig<typeof import('../src/lib/api')>();
   const api = new Proxy({} as Record<string, unknown>, { get: (_t, k: string) => {
     if (k === 'config') return async () => ({});
-    if (k === 'me') return async () => ({ id: 'u1', displayName: 'Ali', phone: '+998901234567', addresses: [{ id: 'a1', label: 'Uy', addressText: 'Akmal Gold', lat: 40.03, lng: 65.66 }], defaultAddressId: 'a1' });
+    if (k === 'me') return async () => mock.me;
     if (k === 'taxiCompanies') return async () => ({ companies: mock.companies });
-    if (k === 'quote') return async () => ({ ok: true, lines: [], totalSom: 30_000, estimatedPrepMinutes: 20, walkingAvailable: mock.walking, pickupAvailable: mock.pickup, pickupAddress: 'Avto shox bekat', nearby: mock.nearby });
+    if (k === 'quote') return async () => ({ ok: true, lines: [], totalSom: 30_000, estimatedPrepMinutes: 20, walkingAvailable: mock.walking, pickupAvailable: mock.pickup, pickupAddress: 'Avto shox bekat', nearby: mock.nearby, paymentOptions: { card: { state: 'FREE' }, cash: mock.cash ? { available: true, maxSom: 1_000_000 } : { available: false, reason: 'OFF' } } });
     if (k === 'createOrder') return mock.createOrder;
     return () => new Promise(() => undefined);
   } });
   return { ...real, api };
 });
+import { ApiError } from '../src/lib/api';
 import { App } from '../src/App';
 import { STORAGE_KEY } from '../src/lib/cart';
 import { AppProvider } from '../src/state';
@@ -36,68 +38,126 @@ const open = async () => {
   render(<AppProvider><App /></AppProvider>);
   await wait(20); await wait(20);
 };
-const tiles = () => [...document.querySelectorAll('.tiles .tile')].map(b => ({ name: b.querySelector('.tile-title')!.textContent, on: b.getAttribute('aria-checked') === 'true' }));
-const order = () => fireEvent.click(document.querySelector('.btn-split')!.closest('button')!);
+const ME = { id: 'u1', displayName: 'Ali', phone: '+998901234567', addresses: [{ id: 'a1', label: 'Uy', addressText: 'Akmal Gold', lat: 40.03, lng: 65.66 }], defaultAddressId: 'a1' };
+const radios = (id: string) => [...document.querySelectorAll(`#${id} [role=radio]`)].map(b => ({ name: b.querySelector('b')!.textContent, on: b.getAttribute('aria-checked') === 'true' }));
+const ways = () => radios('co-way');
+const cta = () => document.querySelector('.fbar .fbtn') as HTMLButtonElement;
+const tap = (text: string) => fireEvent.click(screen.getByText(text));
+const sent = () => (mock.createOrder.mock.calls as unknown as Array<[Record<string, unknown>]>)[0]![0];
 
-beforeEach(() => { mock.nearby = null; mock.walking = true; mock.pickup = true; mock.createOrder.mockClear(); mock.scroll.mockClear(); window.localStorage.clear(); window.sessionStorage.clear(); });
+beforeEach(() => { mock.nearby = null; mock.walking = true; mock.pickup = true; mock.cash = true; mock.me = ME; mock.createOrder.mockReset(); mock.createOrder.mockImplementation(() => new Promise(() => undefined)); mock.scroll.mockClear(); window.localStorage.clear(); window.sessionStorage.clear(); });
 afterEach(cleanup);
 
-it('far away: the courier is first, nothing is selected, and the taxi company is never named', async () => {
+it('nothing is selected at first: no way to get the food, no way to pay; the taxi company is never named', async () => {
   await open();
-  expect(tiles()).toEqual([{ name: 'Kuryer', on: false }, { name: 'Piyoda', on: false }, { name: 'O‘zim olib ketaman', on: false }]);
+  expect(ways()).toEqual([{ name: 'Kuryer olib keladi', on: false }, { name: 'Restoran olib keladi', on: false }, { name: 'O‘zim olib ketaman', on: false }]);
+  expect(radios('co-pay')).toEqual([{ name: 'Karta', on: false }, { name: 'Naqd', on: false }]);
+  expect(cta().textContent).toContain('Yuqoridan tanlang');
   expect(document.body.textContent).not.toMatch(/joxa|taksi/i);
-  expect(screen.queryByText(/Restoran yaqin/)).toBeNull();
 });
 
-it('ordering without a choice: no order, a toast, and the page scrolls to the choice', async () => {
+it('the button marks the unanswered question and never sends the order before both answers', async () => {
   await open();
-  order(); await wait(80);
+  fireEvent.click(cta()); await wait(80);
+  expect(document.querySelector('#co-way .co-card')!.className).toContain('need');
+  expect((mock.scroll.mock.contexts[0] as Element).id).toBe('co-way');
+  tap('Kuryer olib keladi');
+  expect(document.querySelector('.need')).toBeNull();
+  expect(cta().textContent).toContain('To‘lov turini tanlang');
+  fireEvent.click(cta()); await wait(80);
+  expect(document.querySelector('#co-pay .co-card')!.className).toContain('need');
   expect(mock.createOrder).not.toHaveBeenCalled();
-  expect(document.querySelector('.toast')?.textContent).toBe('Yetkazish usulini tanlang');
-  expect((mock.scroll.mock.contexts[0] as Element).id).toBe('co-delivery');
-  expect(document.querySelector('.tiles')!.className).toContain('need');
+  tap('Karta');
+  expect(cta().textContent).toContain('Buyurtma berish');
+  fireEvent.click(cta()); await wait(0);
+  expect(sent()).toMatchObject({ taxiCompanyId: 'tx1', addressId: 'a1' });
+  expect(sent()).not.toHaveProperty('paymentMethod');
+});
+
+it('paying first and choosing the way last is refused the same way', async () => {
+  await open();
+  tap('Naqd');
+  expect(cta().textContent).toContain('Olish usulini tanlang');
+  fireEvent.click(cta()); await wait(80);
+  expect(mock.createOrder).not.toHaveBeenCalled();
+});
+
+it('card only: the single way to pay still has to be tapped', async () => {
+  mock.cash = false;
+  await open();
+  expect(radios('co-pay')).toEqual([{ name: 'Karta', on: false }]);
+  tap('Kuryer olib keladi'); fireEvent.click(cta()); await wait(80);
+  expect(mock.createOrder).not.toHaveBeenCalled();
+});
+
+it('two taps in the same moment send one order', async () => {
+  await open();
+  tap('Restoran olib keladi'); tap('Naqd');
+  fireEvent.click(cta()); fireEvent.click(cta()); await wait(0);
+  expect(mock.createOrder).toHaveBeenCalledTimes(1);
+  expect(sent()).toMatchObject({ deliveryPreference: 'WALK_OK', addressId: 'a1', paymentMethod: 'CASH' });
+  expect(sent()).not.toHaveProperty('taxiCompanyId');
+});
+
+it('pickup needs no address and no courier', async () => {
+  mock.me = { ...ME, addresses: [], defaultAddressId: null };
+  await open();
+  tap('O‘zim olib ketaman'); tap('Naqd');
+  expect(screen.getByText('Avto shox bekat')).toBeTruthy();
+  fireEvent.click(cta()); await wait(0);
+  expect(sent()).toMatchObject({ deliveryPreference: 'PICKUP', paymentMethod: 'CASH' });
+  for (const k of ['taxiCompanyId', 'addressId', 'address']) expect(sent()).not.toHaveProperty(k);
+});
+
+it('no address: the button asks for it instead of ordering', async () => {
+  mock.me = { ...ME, addresses: [], defaultAddressId: null };
+  await open();
+  tap('Kuryer olib keladi'); tap('Karta');
+  expect(cta().textContent).toContain('Manzilni kiriting');
+  fireEvent.click(cta()); await wait(20);
+  expect(mock.createOrder).not.toHaveBeenCalled();
+  expect(document.querySelector('.map-overlay')).toBeTruthy();
+});
+
+it('no phone: the button opens the phone sheet, an incomplete number is not taken, a full one is sent', async () => {
+  mock.me = { ...ME, phone: null };
+  await open();
+  tap('Kuryer olib keladi'); tap('Karta');
+  expect(cta().className).toContain('next');
+  fireEvent.click(cta());
+  const field = screen.getByLabelText('Telefon raqami');
+  fireEvent.change(field, { target: { value: '90 123' } });
+  tap('Tayyor');
+  expect(screen.getByRole('alert').textContent).toContain('Raqam to‘liq emas');
+  fireEvent.change(field, { target: { value: '901234568' } });
+  tap('Tayyor');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(cta()); await wait(0);
+  expect(sent()).toMatchObject({ phone: '+998901234568' });
 });
 
 it('within a short walk: the distance is shown and there is no courier at all', async () => {
   mock.nearby = { meters: 170, walkMinutes: 3 };
   await open();
-  expect(screen.getByText('Restoran yaqin: 170 m, piyoda taxminan 3 daqiqa')).toBeTruthy();
-  expect(tiles().map(x => x.name)).toEqual(['Piyoda', 'O‘zim olib ketaman']);
-  expect(tiles().some(x => x.on)).toBe(false);
-  order(); await wait(80);
-  expect(mock.createOrder).not.toHaveBeenCalled();
-  expect(document.querySelector('.toast')?.textContent).toBe('Yetkazish usulini tanlang');
+  expect(screen.getByText('BOBUR OSH 170 metr narida, piyoda 3 daqiqa')).toBeTruthy();
+  expect(ways()).toEqual([{ name: 'Restoran olib keladi', on: false }, { name: 'O‘zim olib ketaman', on: false }]);
 });
 
 it('within a short walk, but the restaurant offers neither walking nor pickup: the courier stays, or nothing could be ordered', async () => {
   mock.nearby = { meters: 170, walkMinutes: 3 }; mock.walking = false; mock.pickup = false;
   await open();
-  expect(tiles().map(x => x.name)).toEqual(['Kuryer']);
-  expect(screen.queryByText(/Restoran yaqin/)).toBeNull();
+  expect(ways().map(x => x.name)).toEqual(['Kuryer olib keladi']);
+  expect(screen.queryByText(/metr narida/)).toBeNull();
 });
 
-it('pickup is ordered at once, without an address or a taxi', async () => {
+it('a lost connection keeps the same order key, so sending again cannot make a second order', async () => {
+  mock.createOrder.mockImplementation(() => Promise.reject(new ApiError(0, 'NETWORK')));
   await open();
-  fireEvent.click(screen.getByText('O‘zim olib ketaman'));
-  order(); await wait(0);
-  const body = (mock.createOrder.mock.calls as unknown as Array<[Record<string, unknown>]>)[0]![0];
-  expect(body).toMatchObject({ deliveryPreference: 'PICKUP' });
-  expect(body).not.toHaveProperty('taxiCompanyId');
-  expect(body).not.toHaveProperty('addressId');
-});
-
-it('courier: the fare question first, then the chosen service; changing to walking drops it', async () => {
-  await open();
-  fireEvent.click(screen.getByText('Kuryer'));
-  expect(tiles()[0]).toEqual({ name: 'Kuryer', on: true });
-  order(); await wait(0);
-  expect(mock.createOrder).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Ortga'));
-  fireEvent.click(screen.getByText('Piyoda'));
-  expect(tiles().filter(x => x.on).map(x => x.name)).toEqual(['Piyoda']);
-  order(); await wait(0);
-  fireEvent.click(screen.getByText('Ha, tushundim')); await wait(0);
-  const body = (mock.createOrder.mock.calls as unknown as Array<[Record<string, unknown>]>)[0]![0];
-  expect(body).toMatchObject({ deliveryPreference: 'WALK_OK', addressId: 'a1' });
-  expect(body).not.toHaveProperty('taxiCompanyId');
+  tap('Kuryer olib keladi'); tap('Karta');
+  fireEvent.click(cta()); await wait(10);
+  expect(cta().textContent).toContain('Qayta yuborish');
+  fireEvent.click(cta()); await wait(10);
+  const keys = (mock.createOrder.mock.calls as unknown as Array<[{ checkoutKey: string }]>).map(c => c[0].checkoutKey);
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBe(keys[1]);
 });

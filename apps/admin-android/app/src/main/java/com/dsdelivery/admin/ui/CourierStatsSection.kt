@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -15,6 +16,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,11 +33,11 @@ import androidx.compose.ui.unit.dp
 import com.dsdelivery.admin.AdminApp
 import com.dsdelivery.admin.data.ApiResult
 import com.dsdelivery.admin.data.CourierRowDto
-import com.dsdelivery.admin.data.CourierStatsResponse
 import com.dsdelivery.admin.data.CourierStrikesResponse
 import com.dsdelivery.admin.ui.kit.AdminCard
 import com.dsdelivery.admin.ui.kit.ConfirmDialog
 import com.dsdelivery.admin.ui.kit.EmptyState
+import com.dsdelivery.admin.ui.kit.ErrorState
 import com.dsdelivery.admin.ui.kit.FormField
 import com.dsdelivery.admin.ui.kit.ListPlaceholder
 import com.dsdelivery.admin.ui.kit.MetricTile
@@ -44,7 +46,6 @@ import com.dsdelivery.admin.ui.kit.PrimaryButton
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.SectionHeader
 import com.dsdelivery.admin.ui.kit.StatusChip
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -57,49 +58,70 @@ internal fun CourierStatsSection(onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
     var days by remember { mutableIntStateOf(30) }
-    var data by remember { mutableStateOf<CourierStatsResponse?>(null) }
+    var data by remember { mutableStateOf(app.cache.courierStats(30)) }
     var offline by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var switching by remember { mutableStateOf(false) }
+    val gate = remember { LoadGate() }
 
-    suspend fun load() {
-        when (val r = app.repository.courierStats(days)) {
-            is ApiResult.Ok -> { data = r.data; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            is ApiResult.Failed -> { offline = true; onMessage(courierFailText(r)) }
-            else -> offline = true
+    suspend fun load(forDays: Int = days, force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.courierStats(forDays)) {
+                is ApiResult.Ok -> {
+                    app.cache.putCourierStats(forDays, r.data)
+                    if (days == forDays) {
+                        data = r.data
+                        offline = false
+                    }
+                }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                is ApiResult.Failed -> { offline = true; onMessage(courierFailText(r)) }
+                else -> offline = true
+            }
         }
     }
-    LaunchedEffect(days) {
-        data = null
-        while (true) {
-            load()
-            delay(60_000)
-        }
+    LifecyclePollEffect(days, intervalMs = 60_000) {
+        val cached = app.cache.courierStats(days)
+        if (cached != null) data = cached else switching = true
+        try { load(forDays = days, force = true) } finally { switching = false }
     }
 
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(days, force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
-            item {
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
+            item(contentType = "filters") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(7, 30, 90).forEach { d ->
                         FilterChip(selected = days == d, onClick = { days = d }, label = { Text("$d kun") })
                     }
                 }
             }
+            if (switching && data != null) {
+                item(contentType = "progress") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            }
             val s = data
             if (s == null) {
-                item { ListPlaceholder(offline) { scope.launch { load() } } }
+                item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(days, force = true) } } }
             } else if (s.deliveries == 0) {
-                item {
+                item(contentType = "empty") {
                     EmptyState(
                         "Hali statistika yöq",
                         hint = "Har bir yetkaziş yopilgandan 2 daqiqa keyin uning yöli va vaqti şu yerga qöşiladi.",
                     )
                 }
             } else {
-                item { MetricTile("Yetkazişlar ($days kun)", s.deliveries.toString()) }
-                if (s.groups.isNotEmpty()) item { SectionHeader("Yönalişlar böyiça (median)") }
-                items(s.groups, key = { "g_${it.fromZoneId}_${it.toZoneId}_${it.transport}" }) { g ->
+                item(contentType = "metric") { MetricTile("Yetkazişlar ($days kun)", s.deliveries.toString()) }
+                if (s.groups.isNotEmpty()) item(contentType = "header") { SectionHeader("Yönalişlar böyiça (median)") }
+                items(s.groups, key = { "g_${it.fromZoneId}_${it.toZoneId}_${it.transport}" }, contentType = { "route_group" }) { g ->
                     AdminCard {
                         Text(
                             "${s.zones[g.fromZoneId] ?: "?"} → ${s.zones[g.toZoneId] ?: "?"}",
@@ -120,8 +142,8 @@ internal fun CourierStatsSection(onMessage: (String) -> Unit) {
                         )
                     }
                 }
-                if (s.couriers.isNotEmpty()) item { SectionHeader("Kuryerlar") }
-                items(s.couriers, key = { "c_${it.courierId}" }) { c ->
+                if (s.couriers.isNotEmpty()) item(contentType = "header") { SectionHeader("Kuryerlar") }
+                items(s.couriers, key = { "c_${it.courierId}" }, contentType = { "courier_stat" }) { c ->
                     AdminCard {
                         Text(c.name, style = MaterialTheme.typography.titleMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -150,6 +172,7 @@ internal fun CourierStrikesDialog(courier: CourierRowDto, onMessage: (String) ->
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<CourierStrikesResponse?>(null) }
+    var loadFailed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var kind by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
@@ -158,10 +181,14 @@ internal fun CourierStrikesDialog(courier: CourierRowDto, onMessage: (String) ->
     var confirmUnblock by remember { mutableStateOf(false) }
 
     suspend fun load() {
+        loadFailed = false
         when (val r = app.repository.courierStrikes(courier.id)) {
             is ApiResult.Ok -> data = r.data
             is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            else -> unwrapCourier(r, onMessage)
+            else -> {
+                loadFailed = true
+                unwrapCourier(r, onMessage)
+            }
         }
     }
     LaunchedEffect(courier.id) { load() }
@@ -175,7 +202,8 @@ internal fun CourierStrikesDialog(courier: CourierRowDto, onMessage: (String) ->
             Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val d = data
                 if (d == null) {
-                    Text("Yuklanmoqda…", style = MaterialTheme.typography.bodyMedium)
+                    if (loadFailed) ErrorState { scope.launch { load() } }
+                    else Text("Yuklanmoqda…", style = MaterialTheme.typography.bodyMedium)
                 } else {
                     Text(
                         "Oxirgi 30 kunda: ${d.activeStrikes} ta. 1 ta — ogohlantiriş, 2 ta — 24 soat blok, 3 ta — admin oçgunça blok.",

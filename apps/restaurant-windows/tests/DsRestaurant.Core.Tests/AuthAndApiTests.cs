@@ -190,4 +190,36 @@ public class AuthAndApiTests
         authService.IsAuthenticated.Should().BeFalse();
         sessionStore.StoredSession.Should().BeNull();
     }
+
+    [Fact]
+    public async Task Initialize_WithoutInternet_KeepsTheSavedSession()
+    {
+        var mockHttp = new MockHttpMessageHandler();
+        mockHttp.When(HttpMethod.Get, $"{BaseUrl}api/v1/restaurant/auth/me").Throw(new HttpRequestException("no internet"));
+        var api = new RestaurantApi(mockHttp.ToHttpClient(), BaseUrl);
+        var sessionStore = new InMemorySessionStore { StoredSession = new SessionData("valid-token", "Bearer", null, null, BaseUrl) };
+        var authService = new AuthService(api, sessionStore);
+
+        (await authService.InitializeAsync()).Should().BeTrue();
+
+        authService.IsAuthenticated.Should().BeTrue();
+        api.AccessToken.Should().Be("valid-token");
+        sessionStore.StoredSession.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Initialize_RevokedSession_IsCleared()
+    {
+        var mockHttp = new MockHttpMessageHandler();
+        mockHttp.When(HttpMethod.Get, $"{BaseUrl}api/v1/restaurant/auth/me").Respond(HttpStatusCode.Unauthorized, "application/json", """{"error":"UNAUTHENTICATED"}""");
+        mockHttp.When(HttpMethod.Post, $"{BaseUrl}api/v1/restaurant/auth/logout").Respond(HttpStatusCode.NoContent);
+        var api = new RestaurantApi(mockHttp.ToHttpClient(), BaseUrl);
+        var sessionStore = new InMemorySessionStore { StoredSession = new SessionData("old-token", "Bearer", null, null, BaseUrl) };
+        var authService = new AuthService(api, sessionStore);
+
+        (await authService.InitializeAsync()).Should().BeFalse();
+
+        authService.IsAuthenticated.Should().BeFalse();
+        sessionStore.StoredSession.Should().BeNull();
+    }
 }

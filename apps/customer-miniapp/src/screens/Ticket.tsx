@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, Send } from 'lucide-react';
-import { Button, ErrorBox, Icon, Skeletons } from '../components/ui';
+import { ChatThreadSkeleton } from '../components/Skeletons';
+import { Button, ErrorBox, Icon } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { clock, newKey } from '../lib/format';
 import type { Route } from '../lib/router';
@@ -45,7 +46,7 @@ export function Ticket({ id, go }: { id: string; go: (r: Route) => void }) {
   const n = thread?.messages.length ?? 0;
   useEffect(() => { if (n !== count.current) { count.current = n; end.current?.scrollIntoView({ block: 'end' }); } }, [n]);
 
-  if (!thread && !error) return <div className="page"><Skeletons n={3} /></div>;
+  if (!thread && !error) return <ChatThreadSkeleton />;
   if (!thread) return <div className="page"><ErrorBox error={error} onRetry={() => void load()} /></div>;
   const tk = thread.ticket;
   const resolved = tk.status === 'RESOLVED';

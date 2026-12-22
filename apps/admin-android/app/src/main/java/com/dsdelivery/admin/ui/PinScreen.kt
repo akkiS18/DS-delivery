@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -148,7 +149,7 @@ fun PinScreen(create: Boolean, onDone: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 48.dp),
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 48.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -159,7 +160,7 @@ fun PinScreen(create: Boolean, onDone: () -> Unit) {
             Text("Barmoq izi bilan oçiş", style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Keyingi safar PIN terişning orniga barmoq izi (yoki yüz) bilan oçişingiz mumkin. PIN baribir saqlanadi: barmoq izi tanilmasa, PIN söraladi.",
+                "Keyingi safar PIN terişning örniga barmoq izi (yoki yuz) bilan oçişingiz mumkin. PIN baribir saqlanadi: barmoq izi tanilmasa, PIN söraladi.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
             )
             error?.let {
@@ -177,75 +178,78 @@ fun PinScreen(create: Boolean, onDone: () -> Unit) {
             })
             Spacer(Modifier.height(8.dp))
             SecondaryButton("Hozir emas", { onDone() })
-            return@Column
-        }
-
-        Text(if (create) "PIN örnating" else "PIN kiriting", style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (create) "Telefon boşqa birovning qöliga tuşsa, ilovani PIN himoya qiladi. Signal PIN siz ham çalinaveradi."
-            else if (autoOpen || app.session.pinLength > 0) "PIN ni terişingiz bilan ilova oçiladi."
-            else "Ilova bir daqiqadan köp fonda turdi.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
-        )
-        Spacer(Modifier.height(28.dp))
-        OutlinedTextField(
-            value = pin,
-            onValueChange = { v ->
-                if (v.length <= PinLock.MAX_LEN && v.all { it.isDigit() } && !busy) {
-                    pin = v
-                    // No confirm button: the app opens by itself when as many digits as the saved PIN were typed.
-                    if (!create && PinLock.autoSubmit(v.length, app.session.pinLength)) submitEnter(v)
-                }
-            },
-            label = { Text("PIN") }, singleLine = true, enabled = !locked,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = if (create) ImeAction.Next else ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submitEnter(pin) }),
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
-        )
-        if (create) {
-            Spacer(Modifier.height(12.dp))
+        } else {
+            Text(if (create) "PIN örnating" else "PIN kiriting", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (create) "Telefon boşqa birovning qöliga tuşsa, ilovani PIN himoya qiladi. Signal PIN siz ham çalinaveradi."
+                else if (autoOpen || app.session.pinLength > 0) "PIN ni terişingiz bilan ilova oçiladi."
+                else "Ilova bir daqiqadan köp fonda turdi.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+            )
+            Spacer(Modifier.height(28.dp))
             OutlinedTextField(
-                value = again, onValueChange = { v -> if (v.length <= PinLock.MAX_LEN && v.all { it.isDigit() }) again = v },
-                label = { Text("PIN ni takrorlang") }, singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submitCreate() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (locked) {
-            Spacer(Modifier.height(12.dp))
-            Text("Qulflangan: $lockLeft soniya", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
-        }
-        error?.let {
-            Spacer(Modifier.height(12.dp))
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        }
-        // Saving a new PIN is explicit. Entering one is not: the button only exists for a PIN whose length is not known yet.
-        if (create || app.session.pinLength == 0) {
-            Spacer(Modifier.height(24.dp))
-            PrimaryButton(
-                if (create) "Saqlaş" else "Oçiş", { if (create) submitCreate() else submitEnter(pin) },
-                enabled = !locked && pin.length >= PinLock.MIN_LEN && (!create || again.length >= PinLock.MIN_LEN), loading = busy,
-            )
-        }
-        if (!create) {
-            Spacer(Modifier.height(12.dp))
-            if (bioOn) {
-                SecondaryButton("Barmoq izi bilan oçiş", { askBiometric() })
-                Spacer(Modifier.height(4.dp))
-            }
-            TextButton(
-                onClick = {
-                    scope.launch {
-                        app.repository.logout()
-                        app.watcher.signOutLocally()
+                value = pin,
+                onValueChange = { v ->
+                    if (v.length <= PinLock.MAX_LEN && v.all { it.isDigit() } && !busy) {
+                        pin = v
+                        // No confirm button: the app opens by itself when as many digits as the saved PIN were typed.
+                        if (!create && PinLock.autoSubmit(v.length, app.session.pinLength)) submitEnter(v)
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("PIN ni unutdim — Telegram kodi bilan qayta kiriş") }
+                label = { Text("PIN") }, singleLine = true, enabled = !locked,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = if (create) ImeAction.Next else ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submitEnter(pin) }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+            if (create) {
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = again, onValueChange = { v -> if (v.length <= PinLock.MAX_LEN && v.all { it.isDigit() }) again = v },
+                    label = { Text("PIN ni takrorlang") }, singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitCreate() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (locked) {
+                Spacer(Modifier.height(12.dp))
+                Text("Qulflangan: $lockLeft soniya", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyLarge)
+            }
+            error?.let {
+                Spacer(Modifier.height(12.dp))
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+            // Saving a new PIN is explicit. Entering one is not: the button only exists for a PIN whose length is not known yet.
+            if (create || app.session.pinLength == 0) {
+                Spacer(Modifier.height(24.dp))
+                PrimaryButton(
+                    if (create) "Saqlaş" else "Oçiş", { if (create) submitCreate() else submitEnter(pin) },
+                    enabled = !locked && pin.length >= PinLock.MIN_LEN && (!create || again.length >= PinLock.MIN_LEN), loading = busy,
+                )
+            }
+            if (!create) {
+                Spacer(Modifier.height(12.dp))
+                if (bioOn) {
+                    SecondaryButton("Barmoq izi bilan oçiş", { askBiometric() })
+                    Spacer(Modifier.height(4.dp))
+                }
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        if (busy) return@TextButton
+                        busy = true
+                        scope.launch {
+                            app.repository.logout()
+                            busy = false
+                            app.watcher.signOutLocally()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("PIN ni unutdim — Telegram kodi bilan qayta kiriş") }
+            }
         }
     }
 }

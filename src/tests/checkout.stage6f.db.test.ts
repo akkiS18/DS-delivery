@@ -4,7 +4,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { buildApp } from '../app.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
-import { CheckoutError, placeOrder } from '../modules/orders/service.js';
+import { CheckoutError, placeOrder, validateCheckout } from '../modules/orders/service.js';
 import { checkoutRequestSchema, customerCancelRequestSchema, quoteCheckout, quoteRequestSchema, toPlaceOrderInput } from '../modules/orders/contract.js';
 import { attemptKey, setRestaurantPassword } from '../modules/restaurant-auth/service.js';
 import { autoAdvanceMockOrders } from '../modules/restaurant-orders/auto.js';
@@ -171,6 +171,31 @@ test('checkout validation: closed restaurant, unavailable/foreign products and c
   const ok = await placeOrder(engine, { ...base, checkoutKey: randomUUID(), items: [{ productId: p.id, quantity: 2 }],
     expectedTotalSom: p.priceSom * 2, expectedUnitPrices: { [p.id]: p.priceSom } });
   assert.equal(ok!.totalSom, p.priceSom * 2);
+});
+
+test('sale hours: a dish is sold until the last minute and refused at the next one; an order placed before is not touched', async () => {
+  const gumma = await product();
+  const osh = await product();
+  const all = [1, 2, 3, 4, 5, 6, 7];
+  await db.product.update({ where: { id: gumma.id }, data: { saleHours: { ranges: [{ days: all, from: '00:00', to: '11:00' }] } } });
+  await db.product.update({ where: { id: osh.id }, data: { saleHours: { ranges: [{ days: all, from: '11:00', to: '24:00' }] } } });
+  const at = (time: string) => new Date(`2026-12-21T${time}+05:00`);
+  const check = (id: string, now: Date) => validateCheckout(db, { restaurantId: ids.a!, items: [{ productId: id, quantity: 1 }] }, now);
+  assert.equal((await check(gumma.id, at('10:59:59'))).ok, true);
+  assert.equal((await check(osh.id, at('11:00:00'))).ok, true);
+  const late = await check(gumma.id, at('11:00:00'));
+  assert.ok(!late.ok);
+  assert.deepEqual(late.issues, [{ kind: 'PRODUCT_UNAVAILABLE', productId: gumma.id, saleNote: 'SOLD_OUT', saleNext: { dayOffset: 1, dayOfWeek: 2, time: '00:00' } }]);
+  const early = await check(osh.id, at('10:59:59'));
+  assert.ok(!early.ok);
+  assert.deepEqual(early.issues, [{ kind: 'PRODUCT_UNAVAILABLE', productId: osh.id, saleNote: 'LATER', saleNext: { dayOffset: 0, dayOfWeek: 1, time: '11:00' } }]);
+  // an order that already exists keeps its line whatever happens to the dish afterwards
+  const { o, p } = await order('MOCK');
+  await db.product.update({ where: { id: p.id }, data: { saleOverride: 'OFF', saleOverrideUntil: new Date(Date.now() + 3600_000) } });
+  assert.equal((await row(o.id)).status, 'PAYMENT_PENDING');
+  assert.equal(await db.orderItem.count({ where: { orderId: o.id, productId: p.id } }), 1);
+  await assert.rejects(placeOrder(engine, { restaurantId: ids.a!, telegramUserId: customerTg, phone: '+998901234567', addressText: 'Test manzil', taxiCompanyId: taxiId,
+    checkoutKey: randomUUID(), createdViaBot: true, paymentMode: 'MOCK', items: [{ productId: p.id, quantity: 1 }] }), (e: Error) => e.message === 'MAHSULOT_MAVJUD_EMAS');
 });
 
 test('REAL order needs a pickup address (taxi dispatch would otherwise fail later)', async () => {

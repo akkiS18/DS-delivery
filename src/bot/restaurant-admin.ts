@@ -1,4 +1,5 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
+import { dangerButton, okButton } from './buttons.js';
 import { isSupportAdmin } from '../modules/support/service.js';
 import { listRestaurantsForAdmin, setRestaurantActive, type AdminRestaurantRow } from '../modules/restaurant/admin.js';
 
@@ -87,7 +88,7 @@ export function registerRestaurantAdminHandlers<C extends Context>(bot: Telegraf
       await ctx.reply(
         active ? `${name}: qayta yoqilsinmi? Restoran yana buyurtma qabul qila oladi.`
           : `${name}: to‘xtatilsinmi? Yangi buyurtmalar qabul qilinmaydi va restoran ilovadan chiqarib yuboriladi. Mavjud buyurtmalar o‘zgarmaydi.`,
-        Markup.inlineKeyboard([[Markup.button.callback(active ? '▶️ Ha, yoqish' : '⛔ Ha, to‘xtatish', `rst:go:${id}:${flag}`)]]));
+        Markup.inlineKeyboard([[(active ? okButton : dangerButton)(active ? '▶️ Ha, yoqish' : '⛔ Ha, to‘xtatish', `rst:go:${id}:${flag}`)]]));
       return;
     }
     try {

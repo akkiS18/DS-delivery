@@ -11,6 +11,7 @@ data class GeoPoint(val lat: Double, val lng: Double)
 object CoordText {
     // Not preceded by a digit or a dot, so "1234.5" is never read as "234.5".
     private val decimals = Regex("(?<![\\d.])-?\\d{1,3}\\.\\d+")
+    private val whitespace = Regex("\\s+")
 
     fun parse(text: String): GeoPoint? {
         val t = text.trim()
@@ -20,7 +21,7 @@ object CoordText {
                 decimals.findAll(t).map { it.value }.toList()
             } else {
                 // No dot anywhere: a comma can only be a decimal sign, and the two numbers are separated by space or semicolon.
-                t.replace(';', ' ').split(Regex("\\s+")).filter { it.isNotEmpty() }.map { it.replace(',', '.') }
+                t.replace(';', ' ').split(whitespace).filter { it.isNotEmpty() }.map { it.replace(',', '.') }
             }
         if (numbers.size < 2) return null
         if (numbers.size > 2 && '.' !in t) return null

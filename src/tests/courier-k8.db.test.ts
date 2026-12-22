@@ -5,7 +5,7 @@ import { PrismaClient } from '@prisma/client';
 import { setAdminMessenger } from '../modules/admin-auth/messenger.js';
 import { adminMarkCourierLost, createCourier } from '../modules/courier/admin.js';
 import { _resetLiveLocations } from '../modules/courier/live-location.js';
-import { completeCourierDelivery, getCourierState, markCourierPickedUp, setCourierDuty } from '../modules/courier/runtime.js';
+import { acceptCourierOffer, completeCourierDelivery, getCourierState, markCourierPickedUp, setCourierDuty } from '../modules/courier/runtime.js';
 import { adminAddCourierStrike, adminRevokeCourierStrike, adminUnblockCourier, listCourierStrikes } from '../modules/courier/strikes.js';
 import { createCourierTestOrder } from '../modules/courier/test-order.js';
 import { computePendingDeliveryStats, recordCourierTrack, STATS_DELAY_MS } from '../modules/courier/track.js';
@@ -84,7 +84,10 @@ async function makeCourier(now: Date) {
 async function assignedOrder(courierId: string, now: Date, paymentMethod: 'CARD' | 'CASH' = 'CARD') {
   const o = await createCourierTestOrder({ adminId: ADMIN, paymentMethod, restaurantId, courierId, now, totalSom: 50_000, deliveryFeeSom: 10_000, env: { NODE_ENV: 'test', BOT_PAYMENT_MODE: 'MOCK' } });
   orderIds.push(o.orderId);
-  assert.equal(o.deliveryStatus, 'ASSIGNED');
+  // A test order for a named courier is only offered to them (since 27bc75a); these tests start from an accepted one.
+  assert.equal(o.deliveryStatus, 'OFFERED');
+  const offer = await db.courierOffer.findFirstOrThrow({ where: { courierId, delivery: { orderId: o.orderId } }, select: { id: true } });
+  await acceptCourierOffer({ courierId, offerId: offer.id, now });
   return o;
 }
 

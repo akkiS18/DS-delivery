@@ -16,12 +16,14 @@ import { SERVER_HEALTH_KEY, buildServerHealthAttentionItem, parseServerHealthRep
 export type AttentionKind =
   | 'ORDER_UNSEEN' | 'CASH_UNACCEPTED' | 'PAYMENT_UNVERIFIED' | 'TAXI_NEEDS_HELP' | 'MONEY_REVIEW' | 'GMAIL_DOWN'
   | 'RESTAURANT_OFFLINE' | 'READY_NO_TAXI' | 'NOT_DELIVERED' | 'CARD_PENDING' | 'SUPPORT_TICKET' | 'CARD_TURN_MID' | 'CARD_TURN_HIGH' | 'REFUND_DISPUTED' | 'REFUND_POOL_DUE'
-  | 'PICKUP_WAITING' | 'SERVER_DAILY_REPORT';
+  | 'PICKUP_WAITING' | 'SHORTAGE_NO_ANSWER' | 'SERVER_DAILY_REPORT';
 export type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM';
 
 const SEVERITY: Record<AttentionKind, Severity> = {
   ORDER_UNSEEN: 'CRITICAL', CASH_UNACCEPTED: 'CRITICAL', PAYMENT_UNVERIFIED: 'CRITICAL', TAXI_NEEDS_HELP: 'CRITICAL', MONEY_REVIEW: 'CRITICAL', GMAIL_DOWN: 'CRITICAL',
   RESTAURANT_OFFLINE: 'HIGH', READY_NO_TAXI: 'HIGH',
+  // A dish ran out, the customer did not answer in time: the kitchen stands still until somebody calls the customer.
+  SHORTAGE_NO_ANSWER: 'CRITICAL',
   NOT_DELIVERED: 'MEDIUM', CARD_PENDING: 'MEDIUM', SUPPORT_TICKET: 'MEDIUM',
   CARD_TURN_MID: 'MEDIUM', CARD_TURN_HIGH: 'HIGH', REFUND_DISPUTED: 'HIGH', REFUND_POOL_DUE: 'HIGH',
   // A pickup order ready long ago and not handed over: the customer did not come, or the restaurant forgot "Mijozga berildi". Nobody is in danger: no ring.
@@ -37,7 +39,7 @@ const SILENT_KINDS: ReadonlySet<AttentionKind> = new Set<AttentionKind>(['CARD_T
  * notification: it stays in the list, it never rings, so the administrator does not have to watch the app all day.
  */
 const RING_KINDS: ReadonlySet<AttentionKind> = new Set<AttentionKind>([
-  'ORDER_UNSEEN', 'CASH_UNACCEPTED', 'PAYMENT_UNVERIFIED', 'TAXI_NEEDS_HELP', 'GMAIL_DOWN', 'RESTAURANT_OFFLINE', 'READY_NO_TAXI',
+  'ORDER_UNSEEN', 'CASH_UNACCEPTED', 'PAYMENT_UNVERIFIED', 'TAXI_NEEDS_HELP', 'GMAIL_DOWN', 'RESTAURANT_OFFLINE', 'READY_NO_TAXI', 'SHORTAGE_NO_ANSWER',
 ]);
 const RANK: Record<Severity, number> = { CRITICAL: 0, HIGH: 1, MEDIUM: 2 };
 
@@ -51,7 +53,7 @@ export const RESOLVABLE_KINDS: ReadonlySet<AttentionKind> = new Set<AttentionKin
 ]);
 
 /** Kinds the Telegram copy announces: the others already reach the administrator through their own Telegram alerts. */
-export const TELEGRAM_COPY_KINDS: readonly AttentionKind[] = ['ORDER_UNSEEN', 'CASH_UNACCEPTED', 'PAYMENT_UNVERIFIED', 'RESTAURANT_OFFLINE', 'READY_NO_TAXI', 'NOT_DELIVERED'];
+export const TELEGRAM_COPY_KINDS: readonly AttentionKind[] = ['ORDER_UNSEEN', 'CASH_UNACCEPTED', 'PAYMENT_UNVERIFIED', 'RESTAURANT_OFFLINE', 'READY_NO_TAXI', 'NOT_DELIVERED', 'SHORTAGE_NO_ANSWER'];
 
 export interface RawItem {
   key: string;
@@ -137,6 +139,7 @@ export function inQuietHours(q: QuietHours, now: Date): boolean {
 export const orderSelect = {
   id: true, code: true, status: true, totalSom: true, createdAt: true, updatedAt: true, deliveryMode: true, readyAt: true,
   preparingStartedAt: true, paymentVerifiedAt: true, prepChosenMinutes: true,
+  shortages: { select: { status: true, answeredAt: true } },
   restaurant: { select: { id: true, name: true, pickupPhone: true } },
   payment: { select: { method: true, status: true, matchedAt: true } },
   taxiDispatches: { orderBy: { attemptNo: 'desc' }, take: 1, select: { status: true, dispatchedAt: true, updatedAt: true, taxiCompany: { select: { name: true } } } },
@@ -179,9 +182,13 @@ export function evaluateOrders(rows: OrderRow[], online: ReadonlySet<string>, no
     const method = o.payment?.method;
     const pstatus = o.payment?.status;
     const base = { restaurant: r, orderCode: o.code };
+    // A dish ran out: while the customer decides the kitchen cannot accept; afterwards its time starts again.
+    const deciding = o.shortages?.some(s => s.status === 'ASKED' || s.status === 'PAYING') ?? false;
+    const answered = Math.max(0, ...(o.shortages ?? []).map(s => s.answeredAt?.getTime() ?? 0));
+    const from = (d: Date): Date => new Date(Math.max(d.getTime(), answered));
 
     if (o.status === 'PAYMENT_PENDING' && method === 'CASH' && pstatus === CASH_PENDING) {
-      if (ageSec(o.createdAt, now) >= cfg.cashSeconds) {
+      if (!deciding && ageSec(from(o.createdAt), now) >= cfg.cashSeconds) {
         out.push({ ...base, key: `CASH_UNACCEPTED:${o.id}`, kind: 'CASH_UNACCEPTED', title: 'Naqd buyurtma qabul qilinmadi',
           detail: `#${o.code} · ${somText(o.totalSom)} söm · ${minutes(ageSec(o.createdAt, now))} daqiqa`, since: o.createdAt });
       }
@@ -199,8 +206,8 @@ export function evaluateOrders(rows: OrderRow[], online: ReadonlySet<string>, no
       }
     } else if ((method === 'CARD' || method === CARD_MANUAL) && o.prepChosenMinutes === null && (o.status === 'PREPARING' || o.status === 'PAYMENT_CONFIRMED')) {
       // A paid order the kitchen has not acknowledged (the one-tap "SET_PREP_TIME" silences the app's bell).
-      const since = o.status === 'PREPARING' ? (o.preparingStartedAt ?? o.paymentVerifiedAt ?? o.updatedAt) : (o.paymentVerifiedAt ?? o.updatedAt);
-      if (ageSec(since, now) >= cfg.unseenSeconds) {
+      const since = from(o.status === 'PREPARING' ? (o.preparingStartedAt ?? o.paymentVerifiedAt ?? o.updatedAt) : (o.paymentVerifiedAt ?? o.updatedAt));
+      if (!deciding && ageSec(since, now) >= cfg.unseenSeconds) {
         out.push({ ...base, key: `ORDER_UNSEEN:${o.id}`, kind: 'ORDER_UNSEEN', title: 'Restoran tölangan buyurtmani körmadi',
           detail: `#${o.code} · ${somText(o.totalSom)} söm · ${minutes(ageSec(since, now))} daqiqa`, since });
       }
@@ -303,7 +310,7 @@ export async function getQuietHours(): Promise<QuietHours> {
 
 export async function computeAttention(now = new Date(), env: NodeJS.ProcessEnv = process.env): Promise<AttentionSnapshot> {
   const cfg = attentionConfig(env);
-  const [orders, reviews, cards, tickets, quiet, acks, poolCards, disputes, poolDue, serverHealthRow] = await Promise.all([
+  const [orders, reviews, cards, tickets, quiet, acks, poolCards, disputes, poolDue, serverHealthRow, shortages] = await Promise.all([
     db.order.findMany({ where: activeOrdersWhere(now, cfg), select: orderSelect, orderBy: { createdAt: 'asc' }, take: 300 }),
     listUnhandledReviews(5),
     db.card.findMany({ where: { approvalStatus: 'PENDING', isTest: false }, orderBy: { createdAt: 'asc' }, take: 10,
@@ -315,11 +322,20 @@ export async function computeAttention(now = new Date(), env: NodeJS.ProcessEnv 
     db.card.findMany({ where: { restaurantId: null, isTest: false, active: true, approvalStatus: 'APPROVED' }, select: { id: true, last4: true } }),
     // The customer says the refunded money never arrived: an administrator sends it again or checks and confirms.
     db.refundRequest.findMany({ where: { status: 'DISPUTED' }, orderBy: { disputedAt: 'asc' }, take: 10,
-      select: { id: true, number: true, paidAmountTiyin: true, disputedAt: true, order: { select: { code: true, restaurant: { select: { id: true, name: true, pickupPhone: true } } } } } }),
+      select: { id: true, number: true, paidAmountTiyin: true, approvedAmountTiyin: true, disputedAt: true, order: { select: { code: true, restaurant: { select: { id: true, name: true, pickupPhone: true } } } } } }),
     // The restaurant approved the cancellation: the administrator sends the money back (owner decision 2026-11-22: every refund, whoever holds the money).
     db.refundRequest.findMany({ where: { status: 'APPROVED' }, orderBy: { decidedAt: 'asc' }, take: 10,
       select: { id: true, number: true, approvedAmountTiyin: true, paidAmountTiyin: true, decidedAt: true, requestedAt: true, order: { select: { code: true, restaurant: { select: { id: true, name: true, pickupPhone: true } } } } } }),
     db.platformSetting.findUnique({ where: { key: SERVER_HEALTH_KEY }, select: { value: true } }),
+    // Unanswered in time, or the difference arrived but did not confirm itself.
+    db.orderShortage.findMany({
+      where: { order: { paymentIsTest: false, isDemo: false }, OR: [
+        { status: 'ASKED', answerBy: { lte: now } },
+        { status: 'PAYING', topUpPayment: { is: { status: 'MATCHED_UNVERIFIED', matchedAt: { lte: new Date(now.getTime() - cfg.unverifiedSeconds * 1000) } } } },
+      ] },
+      orderBy: { askedAt: 'asc' }, take: 20,
+      select: { id: true, status: true, answerBy: true, missing: true, order: { select: { code: true, phoneSnapshot: true, restaurant: { select: { id: true, name: true, pickupPhone: true } } } } },
+    }),
   ]);
 
   const restaurantIds = [...new Set(orders.map(o => o.restaurant.id))];
@@ -349,13 +365,20 @@ export async function computeAttention(now = new Date(), env: NodeJS.ProcessEnv 
   }
   for (const d of disputes) {
     raw.push({ key: `REFUND_DISPUTED:${d.id}`, kind: 'REFUND_DISPUTED', title: 'Qaytariş: mijoz pul KELMADI dedi',
-      detail: `Qaytariş #${d.number} · buyurtma #${d.order.code} · ${somText(Number(d.paidAmountTiyin / 100n))} söm`,
+      detail: `Qaytariş #${d.number} · buyurtma #${d.order.code} · ${somText(Number((d.approvedAmountTiyin ?? d.paidAmountTiyin) / 100n))} söm`,
       restaurant: { id: d.order.restaurant.id, name: d.order.restaurant.name, phone: d.order.restaurant.pickupPhone }, orderCode: d.order.code, since: d.disputedAt });
   }
   for (const d of poolDue) {
     raw.push({ key: `REFUND_POOL_DUE:${d.id}`, kind: 'REFUND_POOL_DUE', title: 'Qaytariş: mijozga pulni qaytaring',
       detail: `Qaytariş #${d.number} · buyurtma #${d.order.code} · ${somText(Number((d.approvedAmountTiyin ?? d.paidAmountTiyin) / 100n))} söm`,
       restaurant: { id: d.order.restaurant.id, name: d.order.restaurant.name, phone: d.order.restaurant.pickupPhone }, orderCode: d.order.code, since: d.decidedAt ?? d.requestedAt });
+  }
+  for (const s of shortages) {
+    const paying = s.status === 'PAYING';
+    const dishes = (s.missing as Array<{ name: string }>).map(m => m.name).join(', ');
+    raw.push({ key: `SHORTAGE_NO_ANSWER:${s.id}`, kind: 'SHORTAGE_NO_ANSWER', title: paying ? 'Qöşimça tölov tasdiqlanmadi' : 'Taom tugagan, mijoz javob bermadi',
+      detail: paying ? `#${s.order.code} · pul kelgan, buyurtmani oçib tasdiqlang` : `#${s.order.code} · ${dishes} · mijozga qönğiroq qiling: ${s.order.phoneSnapshot ?? 'raqami yöq'}`,
+      restaurant: { id: s.order.restaurant.id, name: s.order.restaurant.name, phone: s.order.restaurant.pickupPhone }, orderCode: s.order.code, since: s.answerBy });
   }
   const cap = poolCapSom(env);
   if (cap > 0 && poolCards.length) raw.push(...evaluateTurnover(poolCards, await cardTurnoverSom(db, poolCards.map(c => c.id), now), cap));

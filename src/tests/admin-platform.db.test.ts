@@ -139,12 +139,12 @@ test('fee: modes, percent range and precision, unchanged is a no-op', async () =
   assert.ok((await audits('SERVICE_FEE_MODE_CHANGED')) >= 4);
 });
 
-test('taxi mode and ranking switches', async () => {
+test('taxi mode switch; the retired ranking switch stays off', async () => {
   assert.equal((await api('PUT', '/settings/taxi-mode', { mode: 'LEAD' })).json().settings.taxiMode, 'LEAD');
   assert.equal((await api('PUT', '/settings/taxi-mode', { mode: 'LEAD' })).json().result, 'UNCHANGED');
   assert.equal((await api('PUT', '/settings/taxi-mode', { mode: 'READY' })).json().settings.taxiMode, 'READY');
   assert.equal((await api('PUT', '/settings/taxi-mode', { mode: 'SOON' })).statusCode, 400);
-  assert.equal((await api('PUT', '/settings/ranking', { enabled: true })).json().settings.ranking.enabled, true);
+  assert.equal((await api('PUT', '/settings/ranking', { enabled: true })).json().settings.ranking.enabled, false);
   assert.equal((await api('PUT', '/settings/ranking', { enabled: false })).json().settings.ranking.enabled, false);
   const r = (await api('GET', '/ratings')).json();
   assert.equal(r.rankingOn, false);

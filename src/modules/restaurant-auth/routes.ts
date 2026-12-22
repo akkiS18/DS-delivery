@@ -1,10 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { authenticate, bearerToken, login, logout, type PublicRestaurant } from './service.js';
+import { authenticate, bearerToken, clearPushToken, login, logout, savePushToken, type PublicRestaurant } from './service.js';
 
 const loginSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]{2,40}$/),
   password: z.string().min(1).max(200),
+}).strict();
+
+const pushTokenSchema = z.object({
+  token: z.string().trim().min(20).max(512),
 }).strict();
 
 type Session = { sessionId: string; expiresAt: Date; restaurant: PublicRestaurant };
@@ -53,6 +57,19 @@ export async function restaurantAuthRoutes(app: FastifyInstance): Promise<void> 
   app.get('/auth/me', async request => {
     const session = await requireRestaurantSession(request);
     return { restaurant: session.restaurant, session: { expiresAt: iso(session.expiresAt) } };
+  });
+
+  app.post('/auth/push-token', async (request, reply) => {
+    const session = await requireRestaurantSession(request);
+    const body = pushTokenSchema.parse(request.body);
+    await savePushToken(session.sessionId, body.token);
+    return reply.code(204).send();
+  });
+
+  app.delete('/auth/push-token', async (request, reply) => {
+    const session = await requireRestaurantSession(request);
+    await clearPushToken(session.sessionId);
+    return reply.code(204).send();
   });
 
   // Order list/detail and the order actions live in modules/restaurant-orders.

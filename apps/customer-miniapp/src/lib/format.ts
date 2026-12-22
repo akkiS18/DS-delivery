@@ -13,10 +13,10 @@ export const clock = (iso: string | null | undefined): string => {
 };
 
 const DAYS = ['', T('Dushanba'), T('Seshanba'), T('Chorshanba'), T('Payshanba'), T('Juma'), T('Shanba'), T('Yakshanba')];
+export const whenText = (next: OpensNext): string => (next.dayOffset === 0 ? t('Bugun') : next.dayOffset === 1 ? t('Ertaga') : t(DAYS[next.dayOfWeek] ?? ''));
 export function opensText(next: OpensNext | null): string {
   if (!next) return t('Hozir yopiq');
-  const when = next.dayOffset === 0 ? t('Bugun') : next.dayOffset === 1 ? t('Ertaga') : t(DAYS[next.dayOfWeek] ?? '');
-  return t('{when} {time} da ochiladi', { when, time: next.time });
+  return t('{when} {time} da ochiladi', { when: whenText(next), time: next.time });
 }
 
 /** The badge of an open restaurant: "Ochiq • 22:00 gacha", or just "Ochiq" when it has no closing time (no schedule / older backend). */

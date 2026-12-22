@@ -78,9 +78,9 @@ export class PaymentEngineV3 {
    *  against reassigning the pair while the first payer's late transfer may still arrive; such a late mail is
    *  classified LATE_FOR_EXPIRED_PAYMENT (manual review) by ingest. */
   async cancelOpenPayment(
-    tx: Prisma.TransactionClient, orderId: string, now: Date, actor: { type: string; id: string },
+    tx: Prisma.TransactionClient, of: string | { paymentId: string }, now: Date, actor: { type: string; id: string },
   ): Promise<{ cancelled: boolean; status: string | null }> {
-    const p = await tx.payment.findUnique({ where: { orderId } });
+    const p = await tx.payment.findUnique({ where: typeof of === 'string' ? { orderId: of } : { id: of.paymentId } });
     if (!p) return { cancelled: false, status: null };
     // A cash order the restaurant has not accepted yet can be cancelled too (it never held a card, so there is no cooldown). The same for a
     // restaurant-checked ("Shirin") order the restaurant has not confirmed: no engine card slot was held, so nothing to cool down.
@@ -157,7 +157,7 @@ export class PaymentEngineV3 {
    *  transaction, so a crash can never leave a reservation without its payment or a payment nobody asked for. Allocation, queueing, the one-AWAITING
    *  per (card, amount) rule and the cooldowns are exactly those of an order payment. */
   async createReservationCheckout<T extends { id: string }>(
-    input: { restaurantId: string; depositSom: number; isTest: boolean },
+    input: { restaurantId: string; depositSom: number; isTest: boolean; /** What the payment is for (audit only): ORDER_EXTRA = the difference of a changed order. */ kind?: 'ORDER_EXTRA' },
     createReservation: (tx: Prisma.TransactionClient, payment: Payment) => Promise<T>,
   ): Promise<{ reservation: T; payment: Payment }> {
     const { reservation, payment, assigned } = await this.locked(async tx => {
@@ -166,7 +166,7 @@ export class PaymentEngineV3 {
       const amountTiyin = BigInt(input.depositSom) * 100n;
       allowedMoney(amountTiyin);
       const payment = await tx.payment.create({ data: { amountTiyin, isTest: input.isTest, status: 'QUEUED', restaurantId: input.restaurantId } });
-      await record(tx, { paymentId: payment.id, action: 'CREATED', toStatus: 'QUEUED', details: { kind: 'RESERVATION_DEPOSIT' } });
+      await record(tx, { paymentId: payment.id, action: 'CREATED', toStatus: 'QUEUED', details: { kind: input.kind ?? 'RESERVATION_DEPOSIT' } });
       const reservation = await createReservation(tx, payment);
       const assigned = await this.assignForAmount(tx, amountTiyin, input.isTest, input.restaurantId, now);
       return { reservation, payment, assigned };

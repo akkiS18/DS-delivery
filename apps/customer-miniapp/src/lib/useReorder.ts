@@ -4,15 +4,18 @@ import { catalogAction } from './cart';
 import { planReorder } from './reorder';
 import { confirmDialog } from './telegram';
 import type { Route } from './router';
-import type { OrderSummary } from './types';
 import { useApp } from '../state';
 import { t } from '../i18n';
+
+/** What a repeat needs from a past order (a list row or the order screen). */
+export interface Reorderable { id: string; restaurantId?: string | undefined; reorder?: Array<{ productId: string; quantity: number }> | undefined }
+export const canReorder = (o: Reorderable): boolean => Boolean(o.restaurantId && o.reorder && o.reorder.length > 0);
 
 /** "Yana buyurtma berish": puts the dishes of a past order that are still on the menu into the basket and opens it. Prices come from today's menu. */
 export function useReorder(go: (r: Route) => void) {
   const { cart, dispatch, toast } = useApp();
   const [busy, setBusy] = useState<string | null>(null); // id of the order being put together
-  const reorder = useCallback(async (o: OrderSummary) => {
+  const reorder = useCallback(async (o: Reorderable) => {
     if (busy || !o.restaurantId || !o.reorder || o.reorder.length === 0) return;
     setBusy(o.id);
     try {
@@ -26,7 +29,7 @@ export function useReorder(go: (r: Route) => void) {
       if (menu.pricing) dispatch({ type: 'pricing', pricing: menu.pricing });
       for (const { product, quantity } of plan.adds) {
         for (let i = 0; i < quantity; i++) {
-          dispatch({ type: 'add', restaurantId: menu.restaurant.id, restaurantName: menu.restaurant.name, product: { id: product.id, name: product.name, priceSom: product.priceSom, packaging: product.packaging ?? null, description: product.description, oldPriceSom: product.oldPriceSom ?? null } });
+          dispatch({ type: 'add', restaurantId: menu.restaurant.id, restaurantName: menu.restaurant.name, product: { id: product.id, name: product.name, priceSom: product.priceSom, packaging: product.packaging ?? null, description: product.description, oldPriceSom: product.oldPriceSom ?? null, imageUrl: product.imageUrl ?? null } });
         }
       }
       dispatch(catalogAction(menu));

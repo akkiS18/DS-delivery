@@ -1,26 +1,26 @@
 package com.dsdelivery.admin.ui
 
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,43 +29,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.admin.AdminApp
 import com.dsdelivery.admin.data.ApiResult
 import com.dsdelivery.admin.data.RefundDetailDto
 import com.dsdelivery.admin.data.RefundRowDto
 import com.dsdelivery.admin.ui.kit.AdminCard
-import com.dsdelivery.admin.ui.kit.DetailHeader
 import com.dsdelivery.admin.ui.kit.EmptyState
+import com.dsdelivery.admin.ui.kit.IconAction
 import com.dsdelivery.admin.ui.kit.ListPlaceholder
 import com.dsdelivery.admin.ui.kit.Notice
+import com.dsdelivery.admin.ui.kit.PrimaryButton
+import com.dsdelivery.admin.ui.kit.SearchField
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.SectionHeader
 import com.dsdelivery.admin.ui.kit.StatusChip
-import com.dsdelivery.admin.ui.kit.PrimaryButton as KitPrimaryButton
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private fun statusText(status: String, byPlatform: Boolean = false): String = when (status) {
-    "REQUESTED" -> "restoran javobi kutilmoqda"
-    "APPROVED" -> if (byPlatform) "pul platforma kartasida — SIZ qaytarasiz" else "restoran pulni qaytarişi kerak"
-    "SENT" -> if (byPlatform) "siz yubordingiz — mijoz tasdiği kutilmoqda" else "restoran yubordi — mijoz tasdiği kutilmoqda"
-    "DISPUTED" -> "mijoz: «pul KELMADI»"
-    "CONFIRMED" -> "yopilgan (pul kelgani tasdiqlangan)"
-    "REJECTED" -> "restoran rad etdi"
-    else -> status
-}
-
-/** The tone of a refund's state. [canSend] = the administrator has to send the money himself, which is the urgent case. */
-private fun statusTone(status: String, canSend: Boolean = false): Tone = when {
-    canSend || status == "DISPUTED" -> Tone.URGENT
-    status == "SENT" || status == "APPROVED" || status == "REQUESTED" -> Tone.WARN
-    status == "CONFIRMED" -> Tone.OK
-    else -> Tone.NEUTRAL
-}
+// Refunds. The restaurant agrees or refuses; the administrator sends the money in the bank, writes the reference, and the customer confirms it arrived.
+// The app never moves money.
 
 private fun actionText(action: String): String = when (action) {
     "REQUESTED" -> "sörov yuborildi"
@@ -85,192 +67,222 @@ private fun actorText(actor: String): String = when (actor) {
     else -> actor.lowercase()
 }
 
-private fun amountLine(r: RefundRowDto): String =
-    "Tölangan: ${somText(r.paidSom)}" + (r.approvedSom?.let { " • qaytariladi: ${somText(it)}" } ?: "")
-
-/** Refunds (the bot's /refunds list and "Izoh bilan tasdiqlash"). The platform never moves money; only the restaurant does. */
-@Composable
-fun RefundsPane(onMessage: (String) -> Unit) {
-    var openId by rememberSaveable { mutableStateOf<String?>(null) }
-    val id = openId
-    BackHandler(enabled = id != null) { openId = null }
-    if (id == null) RefundsHome(onOpen = { openId = it }, onMessage = onMessage)
-    else RefundScreen(id = id, onBack = { openId = null }, onMessage = onMessage)
+/** What is being waited for when it is not the administrator's turn. */
+private fun waitingText(status: String): String = when (status) {
+    "REQUESTED" -> "Restoran hali javob bermadi"
+    "SENT" -> "Mijozdan „Pul keldimi?“ deb söraldi"
+    else -> ""
 }
 
 @Composable
-private fun RefundsHome(onOpen: (String) -> Unit, onMessage: (String) -> Unit) {
+internal fun RefundList(onOpen: (RefundRowDto) -> Unit, onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf<List<RefundRowDto>?>(null) }
-    var recent by remember { mutableStateOf<List<RefundRowDto>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
+    var data by remember { mutableStateOf(app.cache.refunds) }
+    val gate = remember { LoadGate() }
     var offline by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf("") }
+    var ask by remember { mutableStateOf<MoneyAsk?>(null) }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        when (val r = app.repository.refunds()) {
-            is ApiResult.Ok -> { open = r.data.open; recent = r.data.recent; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            else -> offline = true
-        }
-        loading = false
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            load()
-            delay(10_000)
-        }
-    }
-
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Banner("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin") }
-            item { SectionHeader("Oçiq qaytarişlar") }
-            val list = open
-            if (list == null) item { ListPlaceholder(offline) { scope.launch { load() } } }
-            else {
-                if (list.isEmpty()) item { EmptyState(title = "Oçiq qaytariş sörovi yöq", icon = Icons.Filled.CheckCircle) }
-                items(list.size) { i -> RefundCard(list[i], onOpen) }
-            }
-            if (recent.isNotEmpty()) {
-                item { SectionHeader("Oxirgi 14 kun (yopilgan)") }
-                items(recent.size) { i -> RefundCard(recent[i], onOpen) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RefundCard(r: RefundRowDto, onOpen: (String) -> Unit) {
-    AdminCard(onClick = { onOpen(r.id) }) {
-        Text("#${r.orderCode} • ${r.restaurantName}", style = MaterialTheme.typography.titleMedium)
-        StatusChip(statusText(r.status, r.byPlatform), statusTone(r.status, r.canSend))
-        Text(amountLine(r), style = MaterialTheme.typography.bodyMedium.merge(AmountStyle))
-        if (r.reason != null) Text("Sabab: ${r.reason}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(stampOf(r.lastAt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun RefundScreen(id: String, onBack: () -> Unit, onMessage: (String) -> Unit) {
-    val app = AdminApp.instance
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    var detail by remember { mutableStateOf<RefundDetailDto?>(null) }
-    var offline by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var confirming by remember { mutableStateOf(false) }
-    var sending by remember { mutableStateOf(false) }
-
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        when (val r = app.repository.refund(id)) {
-            is ApiResult.Ok -> { detail = r.data; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            is ApiResult.Failed -> if (r.code == 404) { onMessage("Topilmadi."); onBack() } else offline = true
-            else -> offline = true
-        }
-        loading = false
-    }
-
-    LaunchedEffect(id) {
-        while (true) {
-            load()
-            delay(8_000)
-        }
-    }
-
-    fun dial(phone: String) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${dialable(phone)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        DetailHeader(detail?.let { "Qaytariş #${it.number}" } ?: "Qaytariş", onBack)
-        if (offline) Banner("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin")
-        val d = detail
-        if (d == null) {
-            ListPlaceholder(offline) { scope.launch { load() } }
-        } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                item {
-                    AdminCard {
-                        Text("Buyurtma #${d.orderCode} • ${d.restaurantName}", style = MaterialTheme.typography.titleMedium)
-                        StatusChip(statusText(d.status, d.byPlatform), statusTone(d.status, d.canSend))
-                        Text("Tölangan: ${somText(d.paidSom)}", style = MaterialTheme.typography.bodyMedium.merge(AmountStyle))
-                        if (d.approvedSom != null) Text("Qaytariladi: ${somText(d.approvedSom)}", style = MaterialTheme.typography.bodyMedium.merge(AmountStyle))
-                        if (d.reason != null) Text("Sabab: ${d.reason}", style = MaterialTheme.typography.bodyMedium)
-                        if (d.rejectReason != null) Text("Rad etiş sababi: ${d.rejectReason}", style = MaterialTheme.typography.bodyMedium)
-                        if (d.hasReceipt) Text("Restoran çek/bank raqamini körsatgan.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (d.confirmNote != null) Text("Izoh (${actorText(d.confirmedByType ?: "")}): ${d.confirmNote}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                item {
-                    AdminCard {
-                        Text("Mustaqil tekşiriş uçun", style = MaterialTheme.typography.titleMedium)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val rp = d.restaurantPhone?.takeIf { dialable(it).isNotEmpty() }
-                            val cp = d.customerPhone?.takeIf { dialable(it).isNotEmpty() }
-                            if (rp != null) SecondaryButton(d.restaurantName, { dial(rp) }, Modifier)
-                            if (cp != null) SecondaryButton("Mijoz${d.customerName?.let { " ($it)" } ?: ""}", { dial(cp) }, Modifier)
-                            if (rp == null && cp == null) Text("Telefon raqami yöq.", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-                if (d.canSend) item {
-                    AdminCard(highlight = Tone.URGENT) {
-                        Text("Pul platforma kartasida", style = MaterialTheme.typography.titleMedium, color = UrgentColor)
-                        Text(
-                            "Mijoz restoranga emas, platforma kartasiga tölagan, şuning uçun qaytarişni SIZ yuborasiz: mijoz bilan boğlanib karta raqamini sörang, " +
-                                "${somText(d.approvedSom ?: d.paidSom)} ni platforma kartasidan ötkazing, söng bank ma’lumotini (kvitansiya raqami) yozing. " +
-                                "Ilova pul ötkazmaydi.",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        KitPrimaryButton(if (d.status == "DISPUTED") "Qayta yubordim" else "Qaytardim", { sending = true }, enabled = !busy)
-                    }
-                }
-                item {
-                    if (d.canConfirm) {
-                        AdminCard {
-                            Notice("Pul mijozga yetib borganini restoran hisobi va mijoz bilan gaplaşib tekşiring. Tasdiqlaş yozma izoh bilan qayd etiladi. DS pul ötkazmaydi.", Tone.WARN)
-                            KitPrimaryButton("Izoh bilan tasdiqlaş", { confirming = true }, enabled = !busy)
-                        }
-                    } else if (d.status == "CONFIRMED" || d.status == "REJECTED") {
-                        Notice("Bu sörov yopilgan.", Tone.OK)
-                    } else if (!d.canSend) {
-                        Text("Restoran hali pulni yubormagan — administrator tasdiqlay olmaydi.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                item { SectionHeader("Tarix") }
-                items(d.events.size) { i ->
-                    val e = d.events[i]
-                    Text("${stampOf(e.at)} — ${actorText(e.actor)}: ${actionText(e.action)}", style = MaterialTheme.typography.bodyMedium)
-                }
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.refunds()) {
+                is ApiResult.Ok -> { data = r.data; app.cache.refunds = r.data; offline = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                else -> offline = true
             }
         }
     }
 
-    if (sending) SendRefundDialog(
-        amountSom = detail?.let { it.approvedSom ?: it.paidSom } ?: 0, busy = busy, onDismiss = { sending = false },
-        onSubmit = { reference ->
-            busy = true
-            scope.launch {
-                val res = unwrap(app.repository.sentRefund(id, reference), onMessage)
-                busy = false
-                sending = false
-                if (res != null) onMessage("✅ Qaytariş belgilandi. Mijozdan tasdiq söraladi.")
-                load()
+    LifecyclePollEffect(intervalMs = 10_000) { load() }
+
+    fun matches(r: RefundRowDto, q: String): Boolean =
+        q.isEmpty() || listOfNotNull(r.orderCode, r.restaurantName, r.reason, r.customerName).any { it.contains(q, ignoreCase = true) }
+    val open = remember(data, filter) { data?.open.orEmpty().filter { matches(it, filter.trim()) } }
+    val recent = remember(data, filter) { data?.recent.orEmpty().filter { matches(it, filter.trim()) } }
+
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(force = true) } finally { refreshing = false } }
             }
         },
-    )
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val d = data
+            if (d == null) {
+                item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(force = true) } } }
+                return@LazyColumn
+            }
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.URGENT) }
+            if (d.open.size + d.recent.size > 4) item(contentType = "search") {
+                SearchField(value = filter, onValueChange = { filter = it }, placeholder = "Qidiruv")
+            }
+            item(contentType = "header") { SectionHeader("Oçiq sörovlar") }
+            if (open.isEmpty()) item(contentType = "empty") { EmptyState(title = if (d.open.isEmpty()) "Oçiq qaytariş sörovi yöq" else "Topilmadi", icon = Icons.Filled.CheckCircle) }
+            items(open, key = { "open-${it.id}" }, contentType = { "refund" }) { r ->
+                RefundCard(r, live = !offline, onSend = { ask = MoneyAsk.refund(r) }, onOpen = { onOpen(r) })
+            }
+            if (recent.isNotEmpty()) {
+                item(contentType = "header") { SectionHeader("Yopilganlar (14 kun)") }
+                item(contentType = "recent") {
+                    GroupBlock(recent) { r ->
+                        GroupRow(r.customerName ?: r.restaurantName, "#${r.orderCode} · ${stampOf(r.lastAt)}", onClick = { onOpen(r) }) {
+                            AmountText(r.amountSom(), MaterialTheme.typography.titleSmall)
+                            if (r.status == "CONFIRMED") StatusChip("Pul keldi", Tone.OK) else StatusChip("Rad etildi", Tone.NEUTRAL)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    MoneySheets(ask, onClose = { ask = null }, onChanged = { scope.launch { load(force = true) } }, onMessage = onMessage)
+}
+
+@Composable
+private fun RefundCard(r: RefundRowDto, live: Boolean, onSend: () -> Unit, onOpen: () -> Unit) {
+    AdminCard(onClick = onOpen, border = if (r.canSend) Tone.URGENT else null) {
+        MoneyHead(Icons.AutoMirrored.Filled.Undo, if (r.canSend) Tone.URGENT else Tone.INFO, r.customerName ?: "Mijoz", "#${r.orderCode} · ${r.restaurantName}", r.amountSom())
+        Stepper(refundDots(r.status, r.requestedAt, r.decidedAt, r.sentAt, r.confirmedAt), onTint = false, modifier = Modifier)
+        ActionRow {
+            if (r.canSend) PrimaryButton(if (r.status == "DISPUTED") "Qayta yubordim" else "Qaytardim", onSend, Modifier.weight(1f), enabled = live)
+            else Text(waitingText(r.status), style = MaterialTheme.typography.titleSmall, color = WarnColor, modifier = Modifier.weight(1f))
+            if (r.status == "REQUESTED") CallAction(r.restaurantPhone, "Restoranga qönğiroq") else CallAction(r.customerPhone, "Mijozga qönğiroq")
+            DetailAction(onOpen)
+        }
+    }
+}
+
+/** One refund: how much and where it stands, what to do now, why, and everything that happened. */
+@Composable
+internal fun RefundScreen(id: String, onGone: () -> Unit, onChat: (ChatTarget) -> Unit, onMessage: (String) -> Unit) {
+    val app = AdminApp.instance
+    val scope = rememberCoroutineScope()
+    var detail by remember(id) { mutableStateOf<RefundDetailDto?>(null) }
+    var offline by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    val gate = remember(id) { LoadGate() }
+    var busy by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<MoneyAsk?>(null) }
+
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.refund(id)) {
+                is ApiResult.Ok -> { detail = r.data; offline = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                is ApiResult.Failed -> if (r.code == 404) { onMessage("Topilmadi."); onGone() } else offline = true
+                else -> offline = true
+            }
+        }
+    }
+
+    LifecyclePollEffect(id, intervalMs = 8_000) { load() }
+
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val d = detail
+            if (d == null) {
+                item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(force = true) } } }
+                return@LazyColumn
+            }
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.URGENT) }
+            val som = d.approvedSom ?: d.paidSom
+            item(contentType = "summary") {
+                AdminCard {
+                    Text("${d.customerName ?: "Mijoz"}: qaytariş", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AmountText(som, MaterialTheme.typography.displaySmall, Modifier.weight(1f), color = if (d.canSend) UrgentColor else MaterialTheme.colorScheme.onSurface)
+                        CopySomAction(som, onMessage)
+                    }
+                    Stepper(refundDots(d.status, d.requestedAt, d.decidedAt, d.sentAt, d.confirmedAt), onTint = false, modifier = Modifier)
+                }
+            }
+            if (d.canSend) {
+                item(contentType = "header") { SectionHeader("Nima qiliş kerak") }
+                item(contentType = "todo") {
+                    AdminCard(border = Tone.URGENT) {
+                        if (d.status == "DISPUTED") Notice("Mijoz „pul kelmadi“ dedi. Avval bankdan oldingi ötkazmani tekşiring.", Tone.URGENT)
+                        Todo(1, "Mijozdan karta raqamini oling", d.customerPhone ?: "telefon raqami yöq") {
+                            CallAction(d.customerPhone, "Mijozga qönğiroq")
+                            ChatAction(d, onChat)
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Todo(
+                            2, "Bankda ${somText(som)} ötkazing",
+                            if (d.byPlatform) "Pul platforma kartasida, uni siz yuborasiz" else "Pul restoranda edi: siz yuborasiz, summa restorandan uşlab qolinadi",
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        Todo(3, "Kvitansiya raqamini yozing", "Keyin mijozdan pul kelgani söraladi")
+                        PrimaryButton(if (d.status == "DISPUTED") "Qayta yubordim" else "Qaytardim", { ask = MoneyAsk.refund(d) }, enabled = !busy && !offline)
+                    }
+                }
+            } else if (d.status == "REQUESTED") item(contentType = "todo") {
+                AdminCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${waitingText(d.status)}. Rozi bölsa, pulni siz yuborasiz.", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        CallAction(d.restaurantPhone, "Restoranga qönğiroq")
+                    }
+                }
+            }
+            if (d.canConfirm) item(contentType = "confirm") {
+                AdminCard {
+                    Text("Mijoz özi tasdiqlamasa", style = MaterialTheme.typography.titleSmall)
+                    GreyNote("Pul yetib borganini mijoz bilan gaplaşib tekşiring, keyin yozma izoh bilan yoping.")
+                    ActionRow {
+                        SecondaryButton("Izoh bilan tasdiqlaş", { confirming = true }, Modifier.weight(1f), enabled = !busy && !offline)
+                        if (!d.canSend) { CallAction(d.customerPhone, "Mijozga qönğiroq"); ChatAction(d, onChat) }
+                    }
+                }
+            }
+            item(contentType = "header") { SectionHeader("Sabab") }
+            item(contentType = "reason") {
+                AdminCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(d.reason ?: "Sabab yozilmagan", style = MaterialTheme.typography.titleSmall)
+                            GreyNote("#${d.orderCode} · ${d.restaurantName} · tölangan ${somText(d.paidSom)}")
+                            if (d.rejectReason != null) GreyNote("Restoran rad etdi: ${d.rejectReason}")
+                            if (d.confirmNote != null) GreyNote("Izoh (${actorText(d.confirmedByType ?: "")}): ${d.confirmNote}")
+                        }
+                        if (d.status != "REQUESTED") CallAction(d.restaurantPhone, "Restoranga qönğiroq")
+                    }
+                }
+            }
+            if (d.events.isNotEmpty()) {
+                item(contentType = "header") { SectionHeader("Tarix") }
+                item(contentType = "events") {
+                    AdminCard {
+                        d.events.forEach { e ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(stampOf(e.at), style = MaterialTheme.typography.bodySmall.merge(AmountStyle), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(76.dp))
+                                Text("${actorText(e.actor)}: ${actionText(e.action)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    MoneySheets(ask, onClose = { ask = null }, onChanged = { scope.launch { load(force = true) } }, onMessage = onMessage)
     if (confirming) NoteDialog(
         title = "Qaytarişni tasdiqlaş",
-        hint = "Nima tekşirilganini yozing: restoran hisobi köçirmasi, mijoz bilan telefon orqali gaplaşuv va hokazo.",
+        hint = "Nima tekşirilganini yozing: bank köçirmasi, mijoz bilan telefon orqali gaplaşuv va hokazo.",
         busy = busy, onDismiss = { confirming = false },
         onSubmit = { note ->
             busy = true
@@ -278,30 +290,30 @@ private fun RefundScreen(id: String, onBack: () -> Unit, onMessage: (String) -> 
                 val res = unwrap(app.repository.confirmRefund(id, note), onMessage)
                 busy = false
                 confirming = false
-                if (res != null) onMessage("✅ Qaytariş tasdiqlandi.")
-                load() // a refusal (CHANGED) also means someone else moved it on: show the current state
+                if (res != null) onMessage("Qaytariş tasdiqlandi.")
+                load(force = true) // a refusal (CHANGED) also means someone else moved it on: show the current state
             }
         },
     )
 }
-/** The administrator's record of a refund he sent from the platform card: only the bank reference is typed (the database needs a proof for "sent"). */
+
 @Composable
-private fun SendRefundDialog(amountSom: Long, busy: Boolean, onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
-    var reference by remember { mutableStateOf("") }
-    val ok = reference.trim().length in 4..64 && reference.any { it.isDigit() }
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Qaytarişni belgilaş") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${somText(amountSom)} ni mijozga bankdan özingiz ötkazib bölgaç bosing. Bank ma’lumoti (kvitansiya yoki tranzaksiya raqami) şart; bitta ötkazma faqat bitta qaytarişga yoziladi.", style = MaterialTheme.typography.bodyLarge)
-                androidx.compose.material3.OutlinedTextField(
-                    value = reference, onValueChange = { if (it.length <= 64) reference = it }, label = { Text("Bank ma’lumoti") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = { TextButton(enabled = !busy && ok, onClick = { onSubmit(reference) }) { Text("Ha, ötkazdim") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Bekor qiliş") } },
-    )
+private fun ChatAction(d: RefundDetailDto, onChat: (ChatTarget) -> Unit) = IconAction(
+    Icons.Filled.ChatBubbleOutline, "Mijozga yoziş",
+    { onChat(ChatTarget(d.orderCode, d.customerName ?: "Ismsiz mijoz", d.restaurantName, d.customerOnTelegram, d.openTicketId)) },
+)
+
+/** A numbered step of "what to do now". */
+@Composable
+private fun Todo(n: Int, title: String, hint: String, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+            Text(n.toString(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            GreyNote(hint)
+        }
+        actions()
+    }
 }

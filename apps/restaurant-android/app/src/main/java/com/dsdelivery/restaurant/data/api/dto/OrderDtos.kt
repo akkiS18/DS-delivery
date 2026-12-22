@@ -8,6 +8,9 @@ import com.dsdelivery.restaurant.data.model.PrepInfo
 import com.dsdelivery.restaurant.data.model.ServerClock
 import com.dsdelivery.restaurant.data.model.parseIsoMillis
 import com.dsdelivery.restaurant.data.model.RefundInfo
+import com.dsdelivery.restaurant.data.model.ShortItem
+import com.dsdelivery.restaurant.data.model.Shortage
+import com.dsdelivery.restaurant.data.model.ShortageState
 import com.dsdelivery.restaurant.data.model.OrderAction
 import com.dsdelivery.restaurant.data.model.OrderItem
 import com.dsdelivery.restaurant.data.model.OrderStatus
@@ -20,7 +23,33 @@ import java.time.Instant
 
 // Stage 6C: GET /api/v1/restaurant/orders, GET /orders/{id}, POST /orders/{id}/{accept|reject|preparing|ready}
 
+/** "Bitta taom tugagan": what the customer was asked and what they answered. */
+data class ShortageItemDto(@SerializedName("itemId") val itemId: String? = null, @SerializedName("name") val name: String = "", @SerializedName("quantity") val quantity: Int = 1)
+data class ShortageDto(
+    @SerializedName("state") val state: String? = null,
+    @SerializedName("missing") val missing: List<ShortageItemDto>? = null,
+    @SerializedName("added") val added: List<ShortageItemDto>? = null,
+    @SerializedName("answerBy") val answerBy: String? = null,
+    @SerializedName("oldTotalSom") val oldTotalSom: Int = 0,
+    @SerializedName("newTotalSom") val newTotalSom: Int? = null,
+    @SerializedName("refundSom") val refundSom: Int = 0,
+    @SerializedName("extraSom") val extraSom: Int = 0,
+    @SerializedName("seen") val seen: Boolean = true
+)
+data class ShortageAnswerDto(@SerializedName("orderId") val orderId: String = "", @SerializedName("orderCode") val orderCode: String = "", @SerializedName("shortage") val shortage: ShortageDto? = null)
+data class ShortageAnswersDto(@SerializedName("answers") val answers: List<ShortageAnswerDto>? = null)
+data class AskShortageRequestDto(@SerializedName("itemIds") val itemIds: List<String>, @SerializedName("menu") val menu: String)
+
+fun ShortageDto.toDomain(): Shortage? = ShortageState.fromRaw(state)?.let { s ->
+    Shortage(
+        state = s, missing = missing.orEmpty().map { ShortItem(it.itemId, it.name, it.quantity) }, added = added.orEmpty().map { ShortItem(null, it.name, it.quantity) },
+        answerByMillis = parseIsoMillis(answerBy), oldTotalSom = oldTotalSom, newTotalSom = newTotalSom, refundSom = refundSom, extraSom = extraSom, seen = seen
+    )
+}
+
 data class OrderItemDto(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("packaging") val packaging: Boolean? = null,
     @SerializedName("name") val name: String,
     @SerializedName("unitSom") val unitSom: Int,
     @SerializedName("quantity") val quantity: Int,
@@ -102,7 +131,16 @@ data class OrderCourierDto(
     @SerializedName("phone") val phone: String? = null,
     @SerializedName("assignedAt") val assignedAt: String? = null,
     @SerializedName("pickedUpAt") val pickedUpAt: String? = null,
-    @SerializedName("deliveredAt") val deliveredAt: String? = null
+    @SerializedName("deliveredAt") val deliveredAt: String? = null,
+    @SerializedName("arrival") val arrival: CourierArrivalDto? = null,
+    @SerializedName("handoverCode") val handoverCode: String? = null
+)
+
+/** The courier on his way to the restaurant; minutes 0 = at the door. */
+data class CourierArrivalDto(
+    @SerializedName("minutes") val minutes: Int,
+    @SerializedName("meters") val meters: Int,
+    @SerializedName("progress") val progress: Float? = null
 )
 
 data class LatLngDto(
@@ -152,7 +190,9 @@ data class OrderDto(
     @SerializedName("serverNow") val serverNow: String? = null,
     @SerializedName("prep") val prep: PrepDto? = null,
     @SerializedName("paymentVerifiedAt") val paymentVerifiedAt: String? = null,
-    @SerializedName("readyAt") val readyAt: String? = null
+    @SerializedName("readyAt") val readyAt: String? = null,
+    @SerializedName("shortage") val shortage: ShortageDto? = null,
+    @SerializedName("canAskShortage") val canAskShortage: Boolean? = null
 )
 
 data class OrderCountsDto(
@@ -255,7 +295,9 @@ fun OrderDto.toDomain(): Order {
                     phone = c.phone,
                     assignedAt = c.assignedAt,
                     pickedUpAt = c.pickedUpAt,
-                    deliveredAt = c.deliveredAt
+                    deliveredAt = c.deliveredAt,
+                    arrival = c.arrival?.let { com.dsdelivery.restaurant.data.model.CourierArrival(it.minutes, it.meters, it.progress) },
+                    handoverCode = c.handoverCode
                 )
             }
         },
@@ -281,6 +323,8 @@ fun OrderDto.toDomain(): Order {
             RefundInfo(it.id, it.kind, it.status, it.reasonCode, it.requestedBy, it.paidAmountSom, it.approvedAmountSom, it.bankReference, it.hasReceipt, it.rejectReason)
         },
         attention = attention.orEmpty(),
+        shortage = shortage?.toDomain(),
+        canAskShortage = canAskShortage ?: false,
         clock = serverNow?.let { parseIsoMillis(it) }?.let { ServerClock(it, SystemClock.elapsedRealtime()) },
         createdAtMillis = parseIsoMillis(createdAt),
         verifiedAtMillis = parseIsoMillis(paymentVerifiedAt),
@@ -314,6 +358,8 @@ fun OrdersResponseDto.toDomain(): OrdersPage = OrdersPage(
 
 fun OrderItemDto.toDomain(): OrderItem {
     return OrderItem(
+        id = id,
+        packaging = packaging ?: false,
         name = name,
         unitSom = unitSom,
         quantity = quantity,

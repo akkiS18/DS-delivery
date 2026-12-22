@@ -13,6 +13,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,20 +52,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.dsdelivery.admin.AdminApp
 import com.dsdelivery.admin.BuildConfig
 import com.dsdelivery.admin.data.ApiResult
 import com.dsdelivery.admin.data.BoardCourierDto
-import com.dsdelivery.admin.data.CourierBoardResponse
 import com.dsdelivery.admin.ui.kit.AdminCard
+import com.dsdelivery.admin.ui.kit.DsIcons
+import com.dsdelivery.admin.ui.kit.IconAction
 import com.dsdelivery.admin.ui.kit.EmptyState
 import com.dsdelivery.admin.ui.kit.ListPlaceholder
 import com.dsdelivery.admin.ui.kit.Notice
 import com.dsdelivery.admin.ui.kit.PrimaryButton
-import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.StatusChip
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -77,37 +82,62 @@ private enum class BoardViewMode { MAP, LIST }
 
 /**
  * K8 (owner 2026-12-08): Full-screen Live Map ("Xarita") with instant Xarita <-> Ro'yxat toggle and floating courier bottom sheet.
- * WebView stays mounted across toggles so switching back and forth never reloads map tiles. Polled every 10 s.
+ * WebView stays mounted across toggles so switching back and forth never reloads map tiles. Polled every 5 s; the page draws the way between two positions.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun CourierBoardSection() {
+internal fun CourierBoardSection(visible: Boolean = true) {
     val app = AdminApp.instance
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     var viewMode by rememberSaveable { mutableStateOf(BoardViewMode.MAP) }
-    var board by remember { mutableStateOf<CourierBoardResponse?>(null) }
+    var board by remember { mutableStateOf(app.cache.courierBoard) }
     var offline by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var pageReady by remember { mutableStateOf(false) }
     var webError by remember { mutableStateOf<String?>(null) }
     val latestBoard by rememberUpdatedState(board)
+    val gate = remember { LoadGate() }
+    val bridgeHandler = remember { Handler(Looper.getMainLooper()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    suspend fun load() {
-        when (val r = app.repository.courierBoard()) {
-            is ApiResult.Ok -> { board = r.data; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            else -> offline = true
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.courierBoard()) {
+                is ApiResult.Ok -> { board = r.data; app.cache.courierBoard = r.data; offline = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                else -> offline = true
+            }
         }
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            load()
-            delay(10_000)
+
+    fun manualRefresh() {
+        if (refreshing) return
+        refreshing = true
+        scope.launch {
+            try { load(force = true) } finally { refreshing = false }
         }
     }
+
+    LifecyclePollEffect(intervalMs = 5_000, enabled = visible) { load() }
+
+    LaunchedEffect(visible, web) {
+        if (visible) web?.onResume() else web?.onPause()
+    }
+
+    // A slow or broken link must end in a message with a button, never in an endless grey screen.
+    LaunchedEffect(pageReady, webError, visible, web) {
+        if (visible && web != null && !pageReady && webError == null) {
+            delay(MAP_READY_TIMEOUT_MS)
+            webError = "Xarita uzoq yuklanyapti. Internetni tekşirib, qayta urinib köring."
+        }
+    }
+
+    BackHandler(enabled = visible && selectedId != null) { selectedId = null }
+    BackHandler(enabled = visible && selectedId == null && viewMode == BoardViewMode.LIST) { viewMode = BoardViewMode.MAP }
     LaunchedEffect(board, pageReady, web) {
         val b = board ?: return@LaunchedEffect
         if (pageReady) web?.evaluateJavascript("window.dsCourierMap && window.dsCourierMap.load(${JSONObject.quote(courierMapPayload(b))})", null)
@@ -128,6 +158,7 @@ internal fun CourierBoardSection() {
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
                 WebView(ctx).apply {
+                    fillParent()
                     settings.javaScriptEnabled = true
                     settings.allowFileAccess = false
                     settings.allowContentAccess = false
@@ -138,6 +169,9 @@ internal fun CourierBoardSection() {
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                             !request.url.toString().startsWith(courierMapUrl())
+
+                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                            interceptMapRequest(ctx, request, BuildConfig.API_BASE_URL) ?: super.shouldInterceptRequest(view, request)
 
                         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                             webError = null
@@ -154,10 +188,9 @@ internal fun CourierBoardSection() {
                         }
                     }
                     val view = this
-                    val main = Handler(Looper.getMainLooper())
                     addJavascriptInterface(object {
                         @JavascriptInterface fun ready() {
-                            main.post {
+                            bridgeHandler.post {
                                 if (view.url?.startsWith(courierMapOrigin()) == true) {
                                     webError = null
                                     pageReady = true
@@ -165,7 +198,7 @@ internal fun CourierBoardSection() {
                             }
                         }
                         @JavascriptInterface fun select(id: String) {
-                            main.post {
+                            bridgeHandler.post {
                                 if (view.url?.startsWith(courierMapOrigin()) != true || id.length > 40) return@post
                                 selectedId = id
                                 val index = latestBoard?.couriers?.indexOfFirst { it.id == id } ?: -1
@@ -318,29 +351,31 @@ internal fun CourierBoardSection() {
                         BoardModeToggle(mode = viewMode, onSelect = { viewMode = it })
                     }
 
-                    LazyColumn(
-                        Modifier.weight(1f).fillMaxWidth(),
-                        state = listState,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (offline) item { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
-                        if (b == null) {
-                            if (!offline) item { ListPlaceholder(offline) { scope.launch { load() } } }
-                        } else if (b.couriers.isEmpty()) {
-                            item { EmptyState("Hali kuryer yöq", hint = "«Kuryerlar» bölimida kuryer qöşing.") }
-                        } else {
-                            items(b.couriers, key = { it.id }) { c ->
-                                CourierBoardCard(
-                                    c = c,
-                                    selected = c.id == selectedId,
-                                    onShow = {
-                                        selectedId = c.id
-                                        viewMode = BoardViewMode.MAP
-                                        web?.evaluateJavascript("window.dsCourierMap && window.dsCourierMap.focus(${JSONObject.quote(c.id)})", null)
-                                    },
-                                    onCall = { callPhone(c.phone) },
-                                )
+                    PullRefresh(onRefresh = { manualRefresh() }, refreshing = refreshing, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        LazyColumn(
+                            Modifier.fillMaxSize(),
+                            state = listState,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
+                            if (b == null) {
+                                item(contentType = "placeholder") { ListPlaceholder(offline) { manualRefresh() } }
+                            } else if (b.couriers.isEmpty()) {
+                                item(contentType = "empty") { EmptyState("Hali kuryer yöq", hint = "«Kuryerlar» bölimida kuryer qöşing.") }
+                            } else {
+                                items(b.couriers, key = { it.id }, contentType = { "courier" }) { c ->
+                                    CourierBoardCard(
+                                        c = c,
+                                        selected = c.id == selectedId,
+                                        onShow = {
+                                            selectedId = c.id
+                                            viewMode = BoardViewMode.MAP
+                                            web?.evaluateJavascript("window.dsCourierMap && window.dsCourierMap.focus(${JSONObject.quote(c.id)})", null)
+                                        },
+                                        onCall = { callPhone(c.phone) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -349,8 +384,20 @@ internal fun CourierBoardSection() {
         }
     }
 
+    DisposableEffect(lifecycleOwner, web) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> web?.onResume()
+                Lifecycle.Event.ON_PAUSE -> web?.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     DisposableEffect(Unit) {
         onDispose {
+            bridgeHandler.removeCallbacksAndMessages(null)
             web?.apply { removeJavascriptInterface("DSCourierMapBridge"); stopLoading(); destroy() }
             web = null
         }
@@ -374,12 +421,13 @@ private fun BoardModeToggle(mode: BoardViewMode, onSelect: (BoardViewMode) -> Un
                     contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.clickable { onSelect(m) },
                 ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    Box(Modifier.heightIn(min = 36.dp).padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
             }
         }
@@ -417,18 +465,20 @@ private fun CourierBoardCard(
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        Text(
-            "Hisobida: ${somText(c.money.cardEarningDueSom)} • DS haqi: ${somText(c.money.dsShareDebtSom)}",
-            style = MaterialTheme.typography.bodyMedium.merge(AmountStyle),
-        )
-        Text(
-            "Tölanadi: ${somText(c.money.netPayoutDueSom)} • Bugun topdi: ${somText(c.money.earnedTodaySom)}",
-            style = MaterialTheme.typography.bodySmall.merge(AmountStyle),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (c.position != null) SecondaryButton("Xaritada", onShow, Modifier.weight(1f))
-            SecondaryButton("Qönğiroq", onCall, Modifier.weight(1f))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Hisobida: ${somText(c.money.cardEarningDueSom)} • DS haqi: ${somText(c.money.dsShareDebtSom)}",
+                    style = MaterialTheme.typography.bodyMedium.merge(AmountStyle),
+                )
+                Text(
+                    "Tölanadi: ${somText(c.money.netPayoutDueSom)} • Bugun topdi: ${somText(c.money.earnedTodaySom)}",
+                    style = MaterialTheme.typography.bodySmall.merge(AmountStyle),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (c.position != null) IconAction(DsIcons.Map, "Xaritada körsatiş", onShow)
+            IconAction(DsIcons.Phone, "Kuryerga qönğiroq", onCall)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.dsdelivery.restaurant.ui.screens.orders.detail
 
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.ui.platform.LocalUriHandler
 import com.dsdelivery.restaurant.ui.components.WalkLine
 import com.dsdelivery.restaurant.ui.components.PickupLine
@@ -82,6 +83,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.dsdelivery.restaurant.ui.screens.chat.ChatTopic
+import com.dsdelivery.restaurant.ui.screens.chat.OrderHelpSheet
+import kotlinx.coroutines.flow.StateFlow
 import com.dsdelivery.restaurant.data.model.CancelReason
 import com.dsdelivery.restaurant.data.model.CourierDeliveryStatus
 import com.dsdelivery.restaurant.data.model.Order
@@ -93,6 +98,9 @@ import com.dsdelivery.restaurant.data.model.OrderStatus
 import com.dsdelivery.restaurant.ui.components.ATTENTION_TEXT
 import com.dsdelivery.restaurant.ui.components.ActionConfirmDialog
 import com.dsdelivery.restaurant.ui.components.PaymentPill
+import com.dsdelivery.restaurant.ui.components.ShortageButton
+import com.dsdelivery.restaurant.ui.components.ShortagePanel
+import com.dsdelivery.restaurant.ui.components.ShortageSheet
 import com.dsdelivery.restaurant.ui.components.rememberNowElapsed
 import com.dsdelivery.restaurant.ui.components.courierStatusText
 import com.dsdelivery.restaurant.ui.components.taxiStageText
@@ -127,18 +135,41 @@ import java.util.Locale
 fun OrderDetailScreen(
     viewModel: OrderDetailViewModel,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    supportPhone: StateFlow<String?>? = null,
+    /** "Yordam": writes to DS about this order; null hides the button. */
+    onHelp: ((orderCode: String, topic: ChatTopic) -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsState()
 
     // Another device or the taxi operator may have moved the order on while this screen was in the background.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.loadOrder() }
 
+    var help by rememberSaveable { mutableStateOf(false) }
+    var shortage by rememberSaveable { mutableStateOf(false) }
+    val order = state.order
+    if (shortage && order != null) {
+        ShortageSheet(order, onAsk = { items, menu -> shortage = false; viewModel.askShortage(items, menu) }, onDismiss = { shortage = false })
+    }
+    if (help && order != null && onHelp != null) {
+        OrderHelpSheet(
+            orderNumber = order.orderNumberDisplay,
+            // "Taksi kelmayapti" only where a taxi is expected.
+            topics = ChatTopic.entries.filter { it != ChatTopic.TAXI_LATE || !order.pickup },
+            supportPhone = supportPhone?.collectAsState()?.value,
+            // A dish ran out: the customer is asked straight away; a message to DS only where that is no longer possible.
+            onTopic = { help = false; if (it == ChatTopic.DISH_OUT && order.canAskShortage) shortage = true else onHelp(order.code, it) },
+            onDismiss = { help = false }
+        )
+    }
+
     OrderDetailContent(
         state = state,
         callbacks = viewModel,
         onNavigateBack = onNavigateBack,
-        modifier = modifier
+        modifier = modifier,
+        onHelp = if (onHelp != null) ({ help = true }) else null,
+        onShortage = { shortage = true }
     )
 }
 
@@ -148,7 +179,9 @@ fun OrderDetailContent(
     state: OrderDetailUiState,
     callbacks: OrderDetailCallbacks,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onHelp: (() -> Unit)? = null,
+    onShortage: (() -> Unit)? = null
 ) {
     val scrollState = rememberScrollState()
     val order = state.order
@@ -177,6 +210,12 @@ fun OrderDetailContent(
                             contentDescription = "Ortga",
                             tint = Color.White
                         )
+                    }
+                },
+                actions = {
+                    if (order != null) PrintReceiptAction(order)
+                    if (onHelp != null && order != null) {
+                        TextButton(onClick = onHelp) { Text("Yordam", color = Color.White, fontWeight = FontWeight.Bold) }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -228,6 +267,12 @@ fun OrderDetailContent(
                 ) {
                     SummaryCard(order, nowElapsed)
                     AttentionBanner(order)
+                    order.shortage?.let { s ->
+                        ShortagePanel(
+                            s, order.clock, nowElapsed, onWithdraw = callbacks::withdrawShortage,
+                            onSeen = if (s.open || s.seen || OrderAction.SET_PREP_TIME in order.allowedActions && order.needsPrepChoice) null else callbacks::seeShortage, busy = state.isSubmitting
+                        )
+                    }
 
                     // Operational actions: only what the server lists in allowedActions.
                     val busy = state.isSubmitting
@@ -256,6 +301,7 @@ fun OrderDetailContent(
                             }
                         }
                     }
+                    if (order.canAskShortage && onShortage != null) ShortageButton(onShortage, !busy)
                     if (OrderAction.VERIFY_PAYMENT in allowed) {
                         ActionButton("To‘lovni tasdiqlash", Icons.Default.Check, !busy, Modifier.fillMaxWidth()) { callbacks.showVerifyDialog(true) }
                     }
@@ -397,6 +443,7 @@ fun OrderDetailContent(
                     RefundCard(order)
 
                     if (order.courier != null || order.isCourier) {
+                        CourierComingCard(order)
                         CourierProgressCard(order)
                     }
 
@@ -940,6 +987,68 @@ private fun RefundCard(order: Order) {
             Text("To‘langan: ${som(r.paidAmountSom)}" + (r.approvedAmountSom?.let { " • qaytariladi: ${som(it)}" } ?: ""), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (r.hasReceipt) Text("Chek yuklangan", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else r.bankReference?.let { Text("Chek raqami: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+    }
+}
+
+/** Prints the receipt (again); shown only on the phone that has a printer. */
+@Composable
+private fun PrintReceiptAction(order: Order) {
+    if (!androidx.compose.ui.platform.LocalInspectionMode.current) {
+        val printer = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.dsdelivery.restaurant.RestaurantApp).printer
+        val settings by printer.settings.collectAsState()
+        val cooked = order.status in setOf(OrderStatus.PREPARING, OrderStatus.READY)
+        if (settings.address != null && cooked) IconButton(onClick = { printer.printOrder(order) }) { Icon(androidx.compose.material.icons.Icons.Filled.Print, contentDescription = "Chek chiqarish", tint = Color.White) }
+    }
+}
+
+/** The courier is on his way here: when he comes, how to call him, and the code he types when he takes the food. */
+@Composable
+private fun CourierComingCard(order: Order) {
+    val c = order.courier
+    if (c == null || c.status != CourierDeliveryStatus.ASSIGNED) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(listOfNotNull(c.name, "DS kuryer").joinToString(" • "), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(if (c.arrival?.atDoor == true) "Restoran yonida" else "Restoranga kelyapti", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                c.phone?.takeIf { it.isNotBlank() }?.let { phone ->
+                    androidx.compose.material3.FilledIconButton(
+                        onClick = { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$phone"))) } },
+                        colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(containerColor = BrandPrimary, contentColor = Color.White),
+                        modifier = Modifier.size(48.dp)
+                    ) { Icon(Icons.Default.Phone, contentDescription = "Kuryerga qo‘ng‘iroq") }
+                }
+            }
+            val a = c.arrival
+            if (a == null) {
+                Text("Kuryer qayerdaligi hozir ko‘rinmayapti. Kerak bo‘lsa qo‘ng‘iroq qiling.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(if (a.atDoor) "Yetib keldi" else "${a.minutes} daqiqa", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = BrandPrimary)
+                    if (!a.atDoor) Text(a.distanceText, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                }
+                a.progress?.let { p ->
+                    androidx.compose.material3.LinearProgressIndicator(progress = { p.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(6.dp), color = BrandPrimary, trackColor = MaterialTheme.colorScheme.surfaceVariant)
+                }
+            }
+        }
+    }
+    val code = c.handoverCode ?: return
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Topshirish kodi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
+                code.forEach { digit ->
+                    Box(modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(horizontal = 22.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        Text(digit.toString(), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = BrandPrimary)
+                    }
+                }
+            }
+            Text("Paketni berayotganda shu kodni kuryerga ayting. U kodni o‘z ilovasiga yozadi va “Taomni oldi” deb belgilanadi.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

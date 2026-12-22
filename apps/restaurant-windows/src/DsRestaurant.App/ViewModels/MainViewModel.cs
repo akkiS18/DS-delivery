@@ -1,9 +1,11 @@
+using System.Net.NetworkInformation;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DsRestaurant.App.Native;
 using DsRestaurant.Core.Api.Dtos;
 using DsRestaurant.Core.Auth;
+using DsRestaurant.Core.Operations;
 using DsRestaurant.Core.Orders;
 
 namespace DsRestaurant.App.ViewModels;
@@ -12,6 +14,7 @@ public partial class MainViewModel : ViewModelBase
 {
     private readonly AuthService _authService;
     private readonly OrdersService _ordersService;
+    private readonly OperationsService _operationsService;
 
     [ObservableProperty]
     private bool _isAuthenticated;
@@ -24,6 +27,9 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _selectedSection = "Buyurtmalar";
+
+    [ObservableProperty]
+    private bool _isRestaurantPaused;
 
     [ObservableProperty]
     private string _connectionDotColor = "#22C55E"; // Green
@@ -43,6 +49,7 @@ public partial class MainViewModel : ViewModelBase
     public MainViewModel(
         AuthService authService,
         OrdersService ordersService,
+        OperationsService operationsService,
         LoginViewModel loginVm,
         OrdersViewModel ordersVm,
         MenuViewModel menuVm,
@@ -52,6 +59,7 @@ public partial class MainViewModel : ViewModelBase
     {
         _authService = authService;
         _ordersService = ordersService;
+        _operationsService = operationsService;
         LoginVm = loginVm;
         OrdersVm = ordersVm;
         MenuVm = menuVm;
@@ -62,8 +70,22 @@ public partial class MainViewModel : ViewModelBase
         _authService.AuthStateChanged += OnAuthStateChanged;
         _ordersService.Poller.OnConnectionStateChanged += HandleConnectionStateChanged;
         _ordersService.Poller.OnNewOrdersArrived += HandleNewOrdersArrived;
+        _operationsService.OnOperationsChanged += HandleOperationsChanged;
+
+        // Wi-Fi back, cable plugged in, computer woke up: ask for orders now instead of after the next timeout.
+        NetworkChange.NetworkAddressChanged += (_, _) => _ordersService.Poller.PollNow();
 
         SyncAuthState(_authService.IsAuthenticated);
+    }
+
+    private void HandleOperationsChanged()
+    {
+        Application.Current?.Dispatcher.Invoke(() =>
+        {
+            bool paused = _operationsService.CurrentOperations?.IsPaused == true;
+            IsRestaurantPaused = paused;
+            OrdersVm.IsRestaurantPaused = paused;
+        });
     }
 
     private void HandleConnectionStateChanged(PollerConnectionState state)
@@ -73,6 +95,8 @@ public partial class MainViewModel : ViewModelBase
             switch (state)
             {
                 case PollerConnectionState.Connected:
+                    // The app may have started without internet: the open/paused state is loaded on the first connection.
+                    if (IsAuthenticated && _operationsService.CurrentOperations == null) _ = _operationsService.GetOperationsAsync();
                     ConnectionDotColor = "#22C55E"; // Green
                     ConnectionStatusText = "Ulangan";
                     break;
@@ -114,14 +138,17 @@ public partial class MainViewModel : ViewModelBase
             // Prevent sleep while logged in (Plan section 141)
             WindowNativeMethods.PreventSleep();
 
-            // Start order poller
+            // Start order poller and fetch operations status (for Ochiq/Pauza pill)
             _ordersService.Poller.Start();
             _ = OrdersVm.LoadCurrentTabOrdersAsync();
+            _ = _operationsService.GetOperationsAsync();
         }
         else
         {
             RestaurantName = "";
             RestaurantSlug = "";
+            IsRestaurantPaused = false;
+            OrdersVm.IsRestaurantPaused = false;
             ConnectionDotColor = "#EF4444";
             ConnectionStatusText = "Oflayn";
 
@@ -136,6 +163,11 @@ public partial class MainViewModel : ViewModelBase
         if (SelectedSection == "Moliya" && section != "Moliya")
         {
             _ = FinanceVm.LockCommand.ExecuteAsync(null);
+        }
+
+        if (SelectedSection == "Buyurtmalar" && section != "Buyurtmalar")
+        {
+            OrdersVm.RelockHistory();
         }
 
         SelectedSection = section;

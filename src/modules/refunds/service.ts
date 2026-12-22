@@ -4,11 +4,12 @@ import { db } from '../../lib/db.js';
 import type { PaymentEngineV3 } from '../payment/engine.js';
 import { isSupportAdmin } from '../support/service.js';
 import {
-  CUSTOMER_REASONS, REJECT_REASONS, RESTAURANT_REASONS, canRefundTransition, cancellationPlan, isPlatformHeld, paymentAllowsRefund,
+  CUSTOMER_REASONS, REJECT_REASONS, RESTAURANT_REASONS, WHOLE_REFUND, canRefundTransition, cancellationPlan, isPlatformHeld, paymentAllowsRefund,
   resolveRefundAmount, validateAdminNote, validateBankReference, type RefundActor, type RefundStatus,
 } from './workflow.js';
 import type { StoredReceipt } from './receipts.js';
 import { CASH_ACCEPTED } from '../payment/method.js';
+import { closeShortageForCancel, shortageMoney } from '../order-shortage/state.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -82,6 +83,8 @@ export async function requestCancellation(input: {
   restaurantId?: string;
   /** Customer scope for an Android guest session (actorTelegramId is then only the audit label). */
   customerId?: string;
+  /** A dish ran out and the customer (or an administrator for them) chose to cancel: the restaurant's rules apply, the audit names who chose. */
+  onBehalf?: { id: string; type: 'CUSTOMER' | 'ADMIN' };
 }): Promise<RequestResult> {
   const allowed: readonly string[] = input.actorType === 'CUSTOMER' ? CUSTOMER_REASONS : RESTAURANT_REASONS;
   if (!allowed.includes(input.reasonCode)) throw new Error('SABAB_NOTOGRI');
@@ -98,7 +101,7 @@ export async function requestCancellation(input: {
       if (!order) return { result: 'NOT_FOUND' };
       const status = await lockOrder(tx, order.id);
       if (status === null) return { result: 'NOT_FOUND' };
-      const open = await tx.refundRequest.findFirst({ where: { orderId: order.id, status: { in: ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'] } }, select: { number: true } });
+      const open = await tx.refundRequest.findFirst({ where: { orderId: order.id, ...WHOLE_REFUND, status: { in: ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'] } }, select: { number: true } });
       if (open) return { result: 'ALREADY_REQUESTED', number: open.number };
       const plan = cancellationPlan(status, input.actorType, order.prepChosenMinutes !== null);
       if (plan.kind === 'UNPAID') return { result: 'USE_UNPAID_CANCEL' };
@@ -107,12 +110,18 @@ export async function requestCancellation(input: {
       const pay = await tx.payment.findUnique({ where: { orderId: order.id } }); // re-read after the lock
       if (!pay || !paymentAllowsRefund(pay.status, input.actorType)) return { result: 'NOT_ALLOWED', status };
       const staff = input.actorType === 'RESTAURANT_STAFF';
+      // An open "a dish ran out" question is closed with the order; while the difference is being paid nothing can be cancelled.
+      if (!(await closeShortageForCancel(tx, order.id, { customer: !!input.onBehalf, label: input.actorTelegramId }, now))) return { result: 'NOT_ALLOWED', status };
+      // What is left to give back: earlier partial refunds are out, extra payments are in.
+      const moved0 = await shortageMoney(tx, order.id);
+      const backTiyin = pay.amountTiyin + BigInt(moved0.extraSom - moved0.refundSom) * 100n;
+      const who = input.onBehalf?.type ?? input.actorType;
       const refund = await tx.refundRequest.create({ data: {
         orderId: order.id, paymentId: pay.id, kind: staff ? 'RESTAURANT_CANCEL' : 'CUSTOMER_CANCEL',
         status: staff ? 'APPROVED' : 'REQUESTED', reasonCode: input.reasonCode, reasonNote: note ?? null,
-        paidAmountTiyin: pay.amountTiyin, approvedAmountTiyin: staff ? pay.amountTiyin : null,
+        paidAmountTiyin: backTiyin, approvedAmountTiyin: staff ? backTiyin : null,
         orderStatusBefore: status, paymentStatusAtRequest: pay.status,
-        requestedBy: input.actorTelegramId, requestedByType: input.actorType,
+        requestedBy: input.actorTelegramId, requestedByType: who,
         ...(staff ? { decidedBy: input.actorTelegramId, decidedAt: now } : {}),
       } });
       let taxiActive = false;
@@ -129,18 +138,18 @@ export async function requestCancellation(input: {
       });
       if (moved.count !== 1) throw new Error('HOLAT_ORALIQDA_OZGARDI');
       await tx.orderEvent.create({ data: {
-        orderId: order.id, actorTelegramId: input.actorTelegramId, actorType: staff ? 'RESTAURANT_STAFF' : 'CUSTOMER',
+        orderId: order.id, actorTelegramId: input.actorTelegramId, actorType: who,
         action: staff ? 'CANCEL_PAID' : 'CANCEL_REQUESTED', fromStatus: status as OrderStatus,
         toStatus: staff ? 'CANCELLED' : 'CANCELLATION_REQUESTED', details: { refundNumber: refund.number, reasonCode: input.reasonCode },
       } });
-      await refundEvent(tx, refund.id, input.actorTelegramId, input.actorType, staff ? 'CREATED_APPROVED' : 'REQUESTED', null,
-        refund.status, { reasonCode: input.reasonCode, paidTiyin: pay.amountTiyin.toString(), orderStatusBefore: status, taxiActive });
+      await refundEvent(tx, refund.id, input.actorTelegramId, who, staff ? 'CREATED_APPROVED' : 'REQUESTED', null,
+        refund.status, { reasonCode: input.reasonCode, paidTiyin: backTiyin.toString(), orderStatusBefore: status, taxiActive });
       return { result: staff ? 'APPROVED' : 'REQUESTED', refundId: refund.id, number: refund.number };
     });
   } catch (err) {
     // A concurrent identical request lost to the partial unique index.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-      const open = await db.refundRequest.findFirst({ where: { orderId: input.orderId, status: { in: ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'] } }, select: { number: true } });
+      const open = await db.refundRequest.findFirst({ where: { orderId: input.orderId, ...WHOLE_REFUND, status: { in: ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'] } }, select: { number: true } });
       if (open) return { result: 'ALREADY_REQUESTED', number: open.number };
     }
     if (err instanceof Error && err.message === 'HOLAT_ORALIQDA_OZGARDI') return { result: 'NOT_ALLOWED', status: 'CHANGED' };
@@ -154,7 +163,7 @@ export type CancelCashResult = { result: 'CANCELLED'; taxiActive: boolean } | { 
 /** The restaurant cancels an order it accepted as cash. The customer has paid nothing yet, so there is no refund request: the order and its
  *  cash payment are cancelled together, scheduled taxi requests are cancelled and an already-sent one is only flagged (as for a paid order).
  *  Not possible once the food is READY (same rule as a paid order). */
-export async function cancelCashOrder(input: { restaurantId: string; actorLabel: string; orderId: string; reasonCode: string; note?: string }): Promise<CancelCashResult> {
+export async function cancelCashOrder(input: { restaurantId: string; actorLabel: string; orderId: string; reasonCode: string; note?: string; onBehalf?: { id: string; type: 'CUSTOMER' | 'ADMIN' } }): Promise<CancelCashResult> {
   if (!(RESTAURANT_REASONS as readonly string[]).includes(input.reasonCode)) throw new Error('SABAB_NOTOGRI');
   const note = input.note?.trim().slice(0, 300) || undefined;
   return db.$transaction(async (tx): Promise<CancelCashResult> => {
@@ -165,6 +174,7 @@ export async function cancelCashOrder(input: { restaurantId: string; actorLabel:
     if (!order) return { result: 'NOT_FOUND' };
     const pay = order.payment;
     if (!pay || pay.method !== 'CASH' || pay.status !== CASH_ACCEPTED || !['PAYMENT_CONFIRMED', 'PREPARING'].includes(status)) return { result: 'NOT_ALLOWED', status };
+    if (!(await closeShortageForCancel(tx, order.id, { customer: !!input.onBehalf, label: input.actorLabel }, now))) return { result: 'NOT_ALLOWED', status };
     const moved = await tx.payment.updateMany({ where: { id: pay.id, status: CASH_ACCEPTED, method: 'CASH' }, data: { status: 'CANCELLED' } });
     if (moved.count !== 1) return { result: 'NOT_ALLOWED', status };
     const taxi = await neutralizeTaxi(tx, order.id);
@@ -173,9 +183,9 @@ export async function cancelCashOrder(input: { restaurantId: string; actorLabel:
       data: { status: 'CANCELLED', cancelledAt: now, cancelledBy: input.actorLabel, cancelReason: `RESTAURANT_${input.reasonCode}` },
     });
     if (updated.count !== 1) throw new Error('HOLAT_ORALIQDA_OZGARDI');
-    await tx.paymentEvent.create({ data: { paymentId: pay.id, action: 'CANCELLED', fromStatus: CASH_ACCEPTED, toStatus: 'CANCELLED', actorType: 'RESTAURANT_STAFF', actorId: input.actorLabel, details: { reasonCode: input.reasonCode } } });
+    await tx.paymentEvent.create({ data: { paymentId: pay.id, action: 'CANCELLED', fromStatus: CASH_ACCEPTED, toStatus: 'CANCELLED', actorType: input.onBehalf?.type ?? 'RESTAURANT_STAFF', actorId: input.actorLabel, details: { reasonCode: input.reasonCode } } });
     await tx.orderEvent.create({ data: {
-      orderId: order.id, actorTelegramId: input.actorLabel, actorType: 'RESTAURANT_STAFF', action: 'CANCEL_CASH', fromStatus: status as OrderStatus, toStatus: 'CANCELLED',
+      orderId: order.id, actorTelegramId: input.actorLabel, actorType: input.onBehalf?.type ?? 'RESTAURANT_STAFF', action: 'CANCEL_CASH', fromStatus: status as OrderStatus, toStatus: 'CANCELLED',
       details: { reasonCode: input.reasonCode, ...(note ? { note } : {}), taxiActive: taxi.active, cancelledScheduledTaxi: taxi.cancelledScheduled },
     } });
     return { result: 'CANCELLED', taxiActive: taxi.active };

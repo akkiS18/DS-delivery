@@ -6,6 +6,10 @@ import com.dsdelivery.restaurant.data.alarm.AlarmController
 import com.dsdelivery.restaurant.data.alarm.AlarmSettings
 import com.dsdelivery.restaurant.data.api.ApiConfig
 import com.dsdelivery.restaurant.data.auth.SessionManager
+import com.dsdelivery.restaurant.data.chat.ChatCenter
+import com.dsdelivery.restaurant.data.net.NetworkWatch
+import com.dsdelivery.restaurant.data.auth.SessionState
+import com.dsdelivery.restaurant.data.print.PrintCenter
 import com.dsdelivery.restaurant.data.repository.RestaurantRepository
 import com.dsdelivery.restaurant.data.repository.RestaurantRepositoryImpl
 
@@ -27,6 +31,18 @@ class RestaurantApp : Application() {
     lateinit var alarm: AlarmController
         private set
 
+    /** Notices that the internet came back or changed (see data/net). */
+    lateinit var network: NetworkWatch
+        private set
+
+    /** Conversations with DS and about the food (see data/chat). */
+    lateinit var chats: ChatCenter
+        private set
+
+    /** The Bluetooth receipt printer of this phone (see data/print). */
+    lateinit var printer: PrintCenter
+        private set
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -34,9 +50,17 @@ class RestaurantApp : Application() {
         apiConfig = ApiConfig(this)
         sessionManager = SessionManager(this)
         apiClient = ApiClient(apiConfig, sessionManager)
-        repository = RestaurantRepositoryImpl(apiClient, sessionManager)
+        printer = PrintCenter(this) { (sessionManager.sessionState.value as? SessionState.LoggedIn)?.restaurant?.name ?: "DS Restoran" }
+        repository = RestaurantRepositoryImpl(apiClient, sessionManager, printer::onOrders, printer::onReservations)
         alarm = AlarmController(this, repository, AlarmSettings(this))
+        network = NetworkWatch(this) {
+            apiClient.dropConnections()
+            alarm.onReconnect()
+        }
+        chats = ChatCenter(this, repository, network.reconnected)
         alarm.init()
+        alarm.showOnline(network.online)
+        network.start()
     }
 
     companion object {

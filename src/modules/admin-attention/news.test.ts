@@ -12,7 +12,7 @@ const order = (over: Partial<NewsOrder> = {}): NewsOrder => ({
 });
 
 test('a cash order is news when placed, a card order only when its money came', () => {
-  assert.deepEqual(orderNews([order()], since), [{ key: 'NEW_ORDER:o1', kind: 'NEW_ORDER', title: 'Yangi buyurtma · Asl Market', detail: '#K7M2Q · 55 000 söm · naqd', orderCode: 'K7M2Q', at: ago(5).toISOString() }]);
+  assert.deepEqual(orderNews([order()], since), [{ key: 'NEW_ORDER:o1', kind: 'NEW_ORDER', title: 'Yangi buyurtma · Asl Market', detail: '#K7M2Q · 55 000 söm · naqd', orderCode: 'K7M2Q', at: ago(5).toISOString(), ticketId: null, customerName: null }]);
   assert.deepEqual(orderNews([order({ payment: { method: 'CARD', matchedAt: null } })], since), []);
   const paid = orderNews([order({ status: 'PREPARING', createdAt: ago(50), deliveryMode: 'PICKUP', payment: { method: 'CARD', matchedAt: ago(3) } })], since);
   assert.equal(paid[0]!.detail, '#K7M2Q · 55 000 söm · karta · olib ketadi');

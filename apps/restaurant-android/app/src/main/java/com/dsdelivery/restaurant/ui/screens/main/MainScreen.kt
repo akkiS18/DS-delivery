@@ -32,6 +32,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import com.dsdelivery.restaurant.RestaurantApp
+import com.dsdelivery.restaurant.data.alarm.BackgroundReadiness
+import com.dsdelivery.restaurant.ui.screens.orders.PauseActions
 import com.dsdelivery.restaurant.data.notify.NewOrderNotifier
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
@@ -43,10 +45,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dsdelivery.restaurant.data.chat.ChatCenter
 import com.dsdelivery.restaurant.ui.screens.finance.FinanceScreen
 import com.dsdelivery.restaurant.ui.screens.finance.HistoryCodeGate
 import com.dsdelivery.restaurant.ui.screens.finance.FinanceViewModel
 import com.dsdelivery.restaurant.ui.screens.operations.OperationsScreen
+import com.dsdelivery.restaurant.ui.screens.missed.MissedOrdersScreen
+import com.dsdelivery.restaurant.ui.screens.printer.PrintFailureStrip
+import com.dsdelivery.restaurant.ui.screens.printer.PrinterScreen
 import com.dsdelivery.restaurant.ui.screens.ratings.RatingsScreen
 import com.dsdelivery.restaurant.ui.screens.ratings.RatingsViewModel
 import com.dsdelivery.restaurant.ui.screens.reservations.ReservationsScreen
@@ -73,8 +79,14 @@ private const val FINANCE_TAP_WINDOW_MS = 900L
 
 private const val RESERVATION_POLL_MS = 30_000L
 
+/** The pages that open from Sozlamalar. */
+private enum class SettingsPage { RATINGS, MISSED, PRINTER }
+
 @Composable
 fun MainScreen(
+    chats: ChatCenter,
+    onOpenContact: () -> Unit,
+    onOpenChat: (chatId: String) -> Unit,
     ordersViewModel: OrdersViewModel,
     productManagementViewModel: ProductManagementViewModel,
     financeViewModel: FinanceViewModel,
@@ -88,8 +100,8 @@ fun MainScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.ORDERS) }
-    // Baholar lives inside Sozlamalar now: a sub-screen with a back arrow.
-    var showRatings by rememberSaveable { mutableStateOf(false) }
+    // Baholar and the other pages of Sozlamalar: a sub-screen with a back arrow, null = the settings list itself.
+    var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
     var settingsTaps by remember { mutableStateOf(emptyList<Long>()) }
     val ordersState by ordersViewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -99,6 +111,8 @@ fun MainScreen(
     val alarm = remember { (context.applicationContext as RestaurantApp).alarm }
     val bellOn by alarm.settings.enabled.collectAsState()
     val bellRinging by alarm.watcher.ringing.collectAsState()
+    val bellHeldByCall by alarm.watcher.heldByCall.collectAsState()
+    var readiness by remember { mutableStateOf(BackgroundReadiness.read(context)) }
     val operationsState by operationsViewModel.uiState.collectAsState()
     val reservationsState by reservationsViewModel.uiState.collectAsState()
 
@@ -106,6 +120,7 @@ fun MainScreen(
     // as soon as the app is opened again or a tab is selected; no need to close the app.
     var firstResume by remember { mutableStateOf(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        readiness = BackgroundReadiness.read(context)
         if (firstResume) { firstResume = false; return@LifecycleEventEffect }
         ordersViewModel.loadOrders(silent = true)
         productManagementViewModel.loadData(silent = true)
@@ -126,8 +141,8 @@ fun MainScreen(
     }
 
     // Back from the hidden Moliya page or from Baholar goes to Sozlamalar.
-    BackHandler(enabled = selectedTab == MainTab.FINANCE || (selectedTab == MainTab.OPERATIONS && showRatings)) {
-        if (selectedTab == MainTab.FINANCE) selectedTab = MainTab.OPERATIONS else showRatings = false
+    BackHandler(enabled = selectedTab == MainTab.FINANCE || (selectedTab == MainTab.OPERATIONS && settingsPage != null)) {
+        if (selectedTab == MainTab.FINANCE) selectedTab = MainTab.OPERATIONS else settingsPage = null
     }
 
     // A paid reservation shows up on the tab badge within half a minute while the app is open (the background bell covers the app being closed).
@@ -139,6 +154,12 @@ fun MainScreen(
                 reservationsViewModel.refresh(silent = true)
             }
         }
+    }
+    val chatList by chats.chats.collectAsState()
+    val chatUnread = chatList.sumOf { it.unread }
+    val shortageAnswers by alarm.watcher.answers.collectAsState()
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { chats.refresh(); delay(RESERVATION_POLL_MS) } }
     }
     var shownTab by remember { mutableStateOf(selectedTab) }
     LaunchedEffect(selectedTab) {
@@ -186,11 +207,11 @@ fun MainScreen(
                                 val recent = (settingsTaps + now).filter { now - it <= FINANCE_TAP_WINDOW_MS }
                                 if (recent.size >= 3) {
                                     settingsTaps = emptyList()
-                                    showRatings = false
+                                    settingsPage = null
                                     selectedTab = MainTab.FINANCE
                                 } else {
                                     settingsTaps = recent
-                                    showRatings = false
+                                    settingsPage = null
                                     selectedTab = MainTab.OPERATIONS
                                 }
                             } else {
@@ -245,11 +266,23 @@ fun MainScreen(
                         viewModel = ordersViewModel,
                         onNavigateToOrderDetail = onNavigateToOrderDetail,
                         alarmRinging = bellRinging,
+                        heldByCall = bellHeldByCall,
                         onSilence = alarm.watcher::silence,
                         dutyOff = !bellOn,
                         onDutyOn = { alarm.settings.setEnabled(true) },
+                        backgroundWarning = bellOn && !readiness.allGood,
+                        onOpenBackgroundSettings = { settingsPage = null; selectedTab = MainTab.OPERATIONS },
                         isPaused = operationsState.isPaused,
-                        onSetPaused = operationsViewModel::setPaused,
+                        timedPause = operationsState.timedPause,
+                        pauseBusy = operationsState.pauseBusy,
+                        pauseActions = remember(operationsViewModel) { PauseActions(operationsViewModel::pause, operationsViewModel::extendPause, operationsViewModel::resume) },
+                        shortageAnswers = shortageAnswers,
+                        onAnswerSeen = alarm.watcher::markAnswerSeen,
+                        printerNotice = { PrintFailureStrip((context.applicationContext as RestaurantApp).printer) },
+                        chatUnread = chatUnread,
+                        newestChat = chatList.firstOrNull { it.unread > 0 },
+                        onOpenContact = onOpenContact,
+                        onOpenChat = onOpenChat,
                         historyLockedContent = { HistoryCodeGate(viewModel = financeViewModel, onOpened = ordersViewModel::onHistoryUnlocked) }
                     )
                 }
@@ -271,15 +304,23 @@ fun MainScreen(
                     )
                 }
                 MainTab.OPERATIONS -> {
-                    if (showRatings) {
-                        RatingsScreen(viewModel = ratingsViewModel, onBack = { showRatings = false })
+                    if (settingsPage == SettingsPage.MISSED) {
+                        MissedOrdersScreen(repository = (context.applicationContext as RestaurantApp).repository, onBack = { settingsPage = null })
+                    } else if (settingsPage == SettingsPage.PRINTER) {
+                        PrinterScreen(printer = (context.applicationContext as RestaurantApp).printer, onBack = { settingsPage = null })
+                    } else if (settingsPage == SettingsPage.RATINGS) {
+                        RatingsScreen(viewModel = ratingsViewModel, onBack = { settingsPage = null })
                     } else {
                         OperationsScreen(
                             viewModel = operationsViewModel,
                             reservationsViewModel = reservationsViewModel,
                             onLoggedOut = onLoggedOut,
-                            onOpenRatings = { ratingsViewModel.refresh(); showRatings = true },
-                            onOpenFinance = { showRatings = false; selectedTab = MainTab.FINANCE }
+                            chatUnread = chatUnread,
+                            onOpenContact = onOpenContact,
+                            onOpenRatings = { ratingsViewModel.refresh(); settingsPage = SettingsPage.RATINGS },
+                            onOpenMissed = { settingsPage = SettingsPage.MISSED },
+                            onOpenPrinter = { settingsPage = SettingsPage.PRINTER },
+                            onOpenFinance = { settingsPage = null; selectedTab = MainTab.FINANCE }
                         )
                     }
                 }

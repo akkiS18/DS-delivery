@@ -1,6 +1,8 @@
 import { Markup, type Telegraf, type Context } from 'telegraf';
+import { mainButton, okButton } from './buttons.js';
 import { db } from '../lib/db.js';
 import { pingCustomerForAdminMessage, removeStalePings } from './support-ping.js';
+import { withAdminTopic } from './admin-topics.js';
 import { supportAdminIds, ticketForAdmin, statusLabel, type AdminTicket } from '../modules/support/service.js';
 import { MAX_DELIVERY_ATTEMPTS, SEND_LEASE_MS, retryDelayMs } from '../modules/support/conversation.js';
 
@@ -27,12 +29,12 @@ export function renderAdminTicket(t: AdminTicket, viewerTelegramId: string) {
   ];
   const keys = [];
   if (t.status === 'OPEN') {
-    keys.push([Markup.button.callback('🙋 Men oldim', `sup:claim:${t.id}`)]);
+    keys.push([mainButton('🙋 Men oldim', `sup:claim:${t.id}`)]);
   } else if (t.status === 'IN_PROGRESS') {
     lines.push('', `👤 Ishlayapti: <b>${escapeHtml(t.assignedAdminName ?? '')}</b>`);
     if (t.assignedAdminTelegramId === viewerTelegramId) {
-      keys.push([Markup.button.callback('✅ Hal qilindi', `sup:resolve:${t.id}`),
-        Markup.button.callback('💬 Javob yozish', `sup:reply:${t.id}`)]);
+      keys.push([okButton('✅ Hal qilindi', `sup:resolve:${t.id}`),
+        mainButton('💬 Javob yozish', `sup:reply:${t.id}`)]);
       for (const target of supportAdminIds().filter(a => a !== viewerTelegramId)) {
         keys.push([Markup.button.callback('🔁 Boshqa adminga o‘tkazish', `sup:reassign:${t.id}:${target}`)]);
       }
@@ -79,7 +81,7 @@ export async function deliverSupportNotifications<C extends Context>(bot: Telegr
           const t = await ticketForAdmin(admin, ticket.id);
           if (!t) continue;
           const view = renderAdminTicket(t, admin);
-          const sent = await bot.telegram.sendMessage(admin, view.text,
+          const sent = await withAdminTopic(bot, 'SUPPORT').telegram.sendMessage(admin, view.text,
             { parse_mode: 'HTML', reply_markup: view.reply_markup });
           await db.supportTicketNotification.createMany({
             data: [{ ticketId: ticket.id, adminTelegramId: admin, messageId: sent.message_id }],
@@ -172,9 +174,9 @@ ${escapeHtml(m.text)}`
           : `💬 <b>Murojaat #${t.number}</b> — mijoz yozdi:
 
 ${escapeHtml(m.text)}`;
-        const button = toCustomer ? (t.status !== 'RESOLVED' ? Markup.button.callback('✍️ Javob yozish', `sup:cw:${t.id}`) : null)
-          : to === t.assignedAdminTelegramId ? Markup.button.callback('💬 Javob yozish', `sup:reply:${t.id}`) : null;
-        await bot.telegram.sendMessage(to, body, { parse_mode: 'HTML',
+        const button = toCustomer ? (t.status !== 'RESOLVED' ? mainButton('✍️ Javob yozish', `sup:cw:${t.id}`) : null)
+          : to === t.assignedAdminTelegramId ? mainButton('💬 Javob yozish', `sup:reply:${t.id}`) : null;
+        await (toCustomer ? bot : withAdminTopic(bot, 'SUPPORT')).telegram.sendMessage(to, body, { parse_mode: 'HTML',
           ...(button ? { reply_markup: Markup.inlineKeyboard([[button]]).reply_markup } : {}) });
         delivered++;
       } catch (err) { lastErr = err; }

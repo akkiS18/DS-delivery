@@ -1,6 +1,7 @@
 package com.dsdelivery.restaurant.ui.screens.products.form
 
 import com.dsdelivery.restaurant.data.model.Category
+import com.dsdelivery.restaurant.data.model.SaleHours
 
 data class ProductFormUiState(
     val slug: String,
@@ -11,7 +12,15 @@ data class ProductFormUiState(
     val priceInput: String = "",
     val description: String = "",
     val categoryId: String? = null,
+    val savedPriceSom: Int? = null,
     val isAvailable: Boolean = true,
+    /** As the server has them, to send only what was changed. */
+    val savedAvailable: Boolean = true,
+    val saleHours: SaleHours? = null,
+    val savedSaleHours: SaleHours? = null,
+    /** Hidden for containers and for an older server. */
+    val hoursAllowed: Boolean = false,
+    val showHoursSheet: Boolean = false,
     /** The photo the server holds, as a full address (null = none). */
     val imageUrl: String? = null,
     /** A photo picked while creating a dish: uploaded right after the dish is saved. */
@@ -26,6 +35,9 @@ data class ProductFormUiState(
     val isVersionConflict: Boolean = false,
     val errorMessage: String? = null
 ) {
+    /** A new price of an existing dish: the manager's code may be needed. */
+    val priceChanged: Boolean get() = savedPriceSom != null && priceInput.toIntOrNull() != savedPriceSom
+
     val isFormValid: Boolean
         get() = name.trim().length in 2..100 &&
                 (priceInput.toIntOrNull() ?: -1) in 100..100_000_000

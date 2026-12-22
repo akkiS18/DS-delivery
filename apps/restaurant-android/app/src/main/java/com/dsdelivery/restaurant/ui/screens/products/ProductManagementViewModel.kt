@@ -4,8 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dsdelivery.restaurant.data.model.Category
 import com.dsdelivery.restaurant.data.model.Product
+import com.dsdelivery.restaurant.data.model.DishStatus
 import com.dsdelivery.restaurant.data.model.Resource
+import com.dsdelivery.restaurant.data.model.SaleAction
+import com.dsdelivery.restaurant.data.model.SaleHours
+import com.dsdelivery.restaurant.data.model.SaleHoursText
+import com.dsdelivery.restaurant.data.model.canHaveHours
+import com.dsdelivery.restaurant.data.model.onSale
+import com.dsdelivery.restaurant.data.model.status
+import com.dsdelivery.restaurant.data.model.statusDetail
+import com.dsdelivery.restaurant.data.model.statusTitle
 import com.dsdelivery.restaurant.data.repository.RestaurantRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +61,7 @@ class ProductManagementViewModel(
                         versionConflictProduct = null
                     )
                 }
+                scheduleSaleReload()
             } else {
                 val error = when {
                     productsResult is Resource.Error -> productsResult.message
@@ -74,46 +86,89 @@ class ProductManagementViewModel(
         _uiState.update { it.copy(searchQuery = query) }
     }
 
-    // --- Product Availability Toggle (Stage 5B) ---
+    // --- On sale or not (docs/PLAN_DISH_SCHEDULE.md) ---
+    /** The switch of a dish. Turning it off asks for how long; containers and an older server know only the plain switch. */
     fun toggleAvailability(product: Product) {
-        val newStatus = !product.isAvailable
-        viewModelScope.launch {
-            _uiState.update { it.copy(isActionLoading = true) }
-            val result = repository.updateProductAvailability(
-                id = product.id,
-                isAvailable = newStatus,
-                version = product.version
-            )
+        when {
+            !product.canHaveHours -> saleChange(product) { repository.updateProductAvailability(product.id, !product.isAvailable, product.version) }
+            product.onSale -> _uiState.update { it.copy(switchingOff = product) }
+            // "Hozir yoqish": inside its hours this is the plain "on", outside them the server ends it by itself.
+            else -> saleChange(product, undo = SaleUndo(product.id, when (product.status) {
+                DishStatus.WAITING -> SaleAction.CLEAR
+                DishStatus.SOLD_OUT -> SaleAction.SOLD_OUT_TODAY
+                else -> null
+            })) { repository.setSaleOverride(product.id, SaleAction.ON_NOW) }
+        }
+    }
 
-            when (result) {
+    fun dismissSwitchOff() = _uiState.update { it.copy(switchingOff = null) }
+
+    fun switchOff(todayOnly: Boolean) {
+        val product = _uiState.value.switchingOff ?: return
+        dismissSwitchOff()
+        val undo = SaleUndo(product.id, if (product.sale?.forced == true || !todayOnly) SaleAction.ON_NOW else SaleAction.CLEAR)
+        saleChange(product, undo) {
+            if (todayOnly) repository.setSaleOverride(product.id, SaleAction.SOLD_OUT_TODAY)
+            else repository.updateProductAvailability(product.id, false, product.version)
+        }
+    }
+
+    fun undoSale(undo: SaleUndo) {
+        val product = _uiState.value.products.find { it.id == undo.productId } ?: return
+        saleChange(product) {
+            if (undo.action == null) repository.updateProductAvailability(product.id, false, product.version) else repository.setSaleOverride(product.id, undo.action)
+        }
+    }
+
+    private fun saleChange(product: Product, undo: SaleUndo? = null, call: suspend () -> Resource<Product>) {
+        if (_uiState.value.isActionLoading) return
+        _uiState.update { it.copy(isActionLoading = true, infoMessage = null, infoUndo = null) }
+        viewModelScope.launch {
+            when (val result = call()) {
                 is Resource.Success -> {
-                    val updated = result.data
-                    val currentProducts = _uiState.value.products.toMutableList()
-                    val index = currentProducts.indexOfFirst { it.id == updated.id }
-                    if (index >= 0) {
-                        currentProducts[index] = updated
+                    val p = result.data
+                    _uiState.update { s ->
+                        s.copy(isActionLoading = false, products = s.products.map { if (it.id == p.id) p else it }, infoUndo = undo,
+                            infoMessage = listOfNotNull("${p.name}: ${p.statusTitle.lowercase()}", p.statusDetail).joinToString("\n"))
                     }
-                    _uiState.update {
-                        it.copy(
-                            isActionLoading = false,
-                            products = currentProducts,
-                            infoMessage = "\"${updated.name}\" holati yangilandi: ${if (updated.isAvailable) "Sotuvda mavjud" else "To‘xtatilgan"}"
-                        )
-                    }
+                    scheduleSaleReload()
                 }
-                is Resource.Error -> {
-                    _uiState.update { it.copy(isActionLoading = false) }
-                    if (result.message.contains("VERSION_CONFLICT")) {
-                        _uiState.update {
-                            it.copy(
-                                versionConflictProduct = product,
-                                errorMessage = result.message
-                            )
-                        }
-                    } else {
-                        _uiState.update { it.copy(errorMessage = result.message) }
-                    }
+                is Resource.Error -> _uiState.update {
+                    it.copy(isActionLoading = false, errorMessage = result.message, versionConflictProduct = if (result.message.contains("VERSION_CONFLICT")) product else null)
                 }
+                Resource.Loading -> {}
+            }
+        }
+    }
+
+    private var saleReload: Job? = null
+
+    /** A dish starts or ends by itself at its hour: the list is read again right then, by the server's countdown and not the phone's clock. */
+    private fun scheduleSaleReload() {
+        saleReload?.cancel()
+        val seconds = _uiState.value.products.mapNotNull { it.sale?.changeInSeconds }.minOrNull() ?: return
+        saleReload = viewModelScope.launch { delay((seconds + 1) * 1000L); loadData(silent = true) }
+    }
+
+    fun startHoursSelection() = _uiState.update { it.copy(hoursSelection = emptySet()) }
+    fun selectForHours(ids: Set<String>) = _uiState.update { it.copy(hoursSelection = ids) }
+    fun closeHoursSelection() = _uiState.update { it.copy(hoursSelection = null) }
+
+    fun saveHours(hours: SaleHours?) {
+        val ids = _uiState.value.hoursSelection.orEmpty().toList()
+        if (ids.isEmpty() || _uiState.value.isActionLoading) return
+        _uiState.update { it.copy(isActionLoading = true) }
+        viewModelScope.launch {
+            when (val result = repository.setSaleHours(ids, hours)) {
+                is Resource.Success -> {
+                    val changed = result.data.associateBy { it.id }
+                    _uiState.update { s ->
+                        s.copy(isActionLoading = false, hoursSelection = null, products = s.products.map { changed[it.id] ?: it }, infoUndo = null,
+                            infoMessage = "${ids.size} ta taom: ${SaleHoursText.sentence(hours).lowercase()}")
+                    }
+                    scheduleSaleReload()
+                }
+                is Resource.Error -> _uiState.update { it.copy(isActionLoading = false, infoMessage = result.message, infoUndo = null) }
                 Resource.Loading -> {}
             }
         }
@@ -277,7 +332,7 @@ class ProductManagementViewModel(
     }
 
     fun dismissInfoMessage() {
-        _uiState.update { it.copy(infoMessage = null) }
+        _uiState.update { it.copy(infoMessage = null, infoUndo = null) }
     }
 
     fun dismissErrorMessage() {

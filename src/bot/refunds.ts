@@ -1,6 +1,8 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
+import { dangerButton, okButton } from './buttons.js';
 import { db } from '../lib/db.js';
 import type { PaymentEngineV3 } from '../modules/payment/engine.js';
+import { withAdminTopic } from './admin-topics.js';
 import { isSupportAdmin, supportAdminIds } from '../modules/support/service.js';
 import {
   adminConfirmRefund, cancelUnpaidOrder, customerAnswerRefund, decideRefund, requestCancellation,
@@ -43,7 +45,7 @@ export function registerRefundHandlers<C extends Context>(bot: Telegraf<C>, engi
     if (!order) { await ctx.reply('Buyurtma topilmadi.'); return; }
     if (order.status === 'PAYMENT_PENDING') {
       await ctx.reply(`#${order.code}: to‘lov hali kelmagan. Bekor qilasizmi? Agar pul yuborgan bo‘lsangiz, bekor qilmang va administratorga murojaat qiling.`,
-        Markup.inlineKeyboard([[Markup.button.callback('❌ Ha, bekor qilish', `order:cxu:${order.id}`)]]));
+        Markup.inlineKeyboard([[dangerButton('❌ Ha, bekor qilish', `order:cxu:${order.id}`)]]));
     } else if (['PAYMENT_MATCHED_UNVERIFIED', 'PAYMENT_CONFIRMED', 'PREPARING'].includes(order.status)) {
       await ctx.reply(`#${order.code}: to‘lov qabul qilingan bo‘lishi mumkin. Bekor qilish so‘rovi restoranga yuboriladi; restoran rozi bo‘lsa, pulni DS Delivery qaytaradi va qaytarishni sizdan tasdiqlashni so‘raydi. Restoran so‘rovni rad etishi mumkin. Sababni tanlang:`,
         Markup.inlineKeyboard(CUSTOMER_REASONS.map(c => [Markup.button.callback(REASON_LABEL[c]!, `order:cxr:${c}:${order.id}`)])));
@@ -152,7 +154,7 @@ export function registerRefundHandlers<C extends Context>(bot: Telegraf<C>, engi
     if (!rows.length) { await ctx.reply('Ochiq qaytarish so‘rovlari yo‘q.'); return; }
     for (const r of rows) {
       const keys = r.status === 'REQUESTED'
-        ? [[Markup.button.callback('✅ Qabul qilish', `refund:ok:${r.id}`), Markup.button.callback('🚫 Rad etish', `refund:no:${r.id}`)]]
+        ? [[okButton('✅ Qabul qilish', `refund:ok:${r.id}`), dangerButton('🚫 Rad etish', `refund:no:${r.id}`)]]
         : [[Markup.button.callback('💸 Qaytarildi — chek rasmi', `refund:sent:${r.id}`)]];
       await ctx.reply(`#${r.number} • buyurtma #${r.order.code} • ${som(r.paidAmountTiyin)} • ${r.status}`, Markup.inlineKeyboard(keys));
     }
@@ -196,19 +198,21 @@ export async function deliverRefundNotices<C extends Context>(bot: Telegraf<C>):
     if (restaurantTelegramEnabled() && r.status === 'REQUESTED' && !r.staffNotifiedAt) {
       await send(`staff:${r.id}`, r.order.restaurant.staffTelegramUserId,
         `💸 Bekor qilish / qaytarish so‘rovi ${head}\nSumma: ${som(r.paidAmountTiyin)}\nSabab: ${REASON_LABEL[r.reasonCode] ?? r.reasonCode}\nHolat bo‘yicha oldingi: ${r.orderStatusBefore}\n⚠️ Pul kelganini o‘z bank hisobingizdan mustaqil tekshiring. Qabul qilsangiz buyurtma bekor bo‘ladi; pulni mijozga DS Delivery qaytaradi.`,
-        Markup.inlineKeyboard([[Markup.button.callback('✅ Qabul qilish', `refund:ok:${r.id}`), Markup.button.callback('🚫 Rad etish', `refund:no:${r.id}`)]]),
+        Markup.inlineKeyboard([[okButton('✅ Qabul qilish', `refund:ok:${r.id}`), dangerButton('🚫 Rad etish', `refund:no:${r.id}`)]]),
         () => db.refundRequest.updateMany({ where: { id: r.id, staffNotifiedAt: null }, data: { staffNotifiedAt: new Date() } }));
     }
     if (['REQUESTED', 'APPROVED'].includes(r.status) && !r.adminNotifiedAt && admins.length && due(`admin:${r.id}`)) {
       const key = `admin:${r.id}`;
       try {
-        for (const a of admins) await bot.telegram.sendMessage(a, `ℹ️ ${r.order.restaurant.name}: qaytarish ${head}, ${som(r.paidAmountTiyin)}, ${r.status} (${r.kind}). Qaytarishni siz yuborasiz (DS Admin > Pul > Qaytarish).${byPlatform ? ' Pul platforma kartasida.' : ' Pul restoran kartasiga tushgan: summani restoran hisobidan ushlang.'}`);
+        for (const a of admins) await withAdminTopic(bot, 'MONEY').telegram.sendMessage(a, `ℹ️ ${r.order.restaurant.name}: qaytarish ${head}, ${amount}, ${r.status} (${r.kind === 'PARTIAL' ? 'taom tugagan, farqi; buyurtma davom etadi' : r.kind}). Qaytarishni siz yuborasiz (DS Admin > Pul > Qaytarish).${byPlatform ? ' Pul platforma kartasida.' : ' Pul restoran kartasiga tushgan: summani restoran hisobidan ushlang.'}`);
         await db.refundRequest.updateMany({ where: { id: r.id, adminNotifiedAt: null }, data: { adminNotifiedAt: new Date() } });
         backoff.delete(key);
       } catch (err) { failed(key); console.error('[REFUND ADMIN NOTICE]', err instanceof Error ? err.message : 'Unknown error'); }
     }
     if (['APPROVED', 'REJECTED'].includes(r.status) && !r.customerDecisionNotifiedAt) {
-      await send(`cdec:${r.id}`, r.order.customer.telegramUserId, r.status === 'APPROVED'
+      await send(`cdec:${r.id}`, r.order.customer.telegramUserId, r.kind === 'PARTIAL'
+        ? `✅ ${head}: buyurtmangiz yangilandi va davom etadi. Tugagan taom uchun ${amount} sizga qaytariladi.`
+        : r.status === 'APPROVED'
         ? `✅ ${head}: ${r.requestedByType === 'RESTAURANT_STAFF' ? `restoran buyurtmani bekor qildi.${closeReasonNote(customerCloseReason({ status: 'CANCELLED', rejectReason: null, cancelReason: `RESTAURANT_${r.reasonCode}` }))}` : 'buyurtma bekor qilindi.'} Qaytariladigan summa: ${amount}. Pulni DS Delivery qaytaradi; qaytarilgach sizdan tasdiq so‘raladi. Muddat va’da qilinmagan.`
         : `🚫 ${head}: restoran bekor qilish so‘rovini rad etdi (${REASON_LABEL[r.rejectReason ?? ''] ?? r.rejectReason}). Buyurtma davom etadi. Savol bo‘lsa /support.`,
         undefined, () => db.refundRequest.updateMany({ where: { id: r.id, customerDecisionNotifiedAt: null }, data: { customerDecisionNotifiedAt: new Date() } }), true);
@@ -216,15 +220,15 @@ export async function deliverRefundNotices<C extends Context>(bot: Telegraf<C>):
     if (r.status === 'SENT' && !r.customerSentNotifiedAt) {
       await send(`csent:${r.id}`, r.order.customer.telegramUserId,
         `💸 ${head}: ${sender} ${amount} qaytarganini bildirdi${byAdmin ? '' : ' (chek rasmi ilovada ko‘rinadi)'}. Pul hisobingizga keldimi?`,
-        Markup.inlineKeyboard([[Markup.button.callback('✅ Ha, keldi', `refund:got:${r.id}`), Markup.button.callback('❌ Kelmadi', `refund:miss:${r.id}`)]]),
+        Markup.inlineKeyboard([[okButton('✅ Ha, keldi', `refund:got:${r.id}`), dangerButton('❌ Kelmadi', `refund:miss:${r.id}`)]]),
         () => db.refundRequest.updateMany({ where: { id: r.id, customerSentNotifiedAt: null }, data: { customerSentNotifiedAt: new Date() } }), true);
     }
     if (r.status === 'DISPUTED' && !r.disputeNotifiedAt && (admins.length || r.order.restaurant.staffTelegramUserId) && due(`disp:${r.id}`)) {
       const key = `disp:${r.id}`;
       try {
         for (const a of admins) {
-          await bot.telegram.sendMessage(a, `⚠️ Qaytarish ${head}: mijoz pul KELMADI dedi. Mustaqil tekshirgach, izoh bilan tasdiqlang.`,
-            Markup.inlineKeyboard([[Markup.button.callback('📝 Izoh bilan tasdiqlash', `refund:adm:${r.id}`)]]));
+          await withAdminTopic(bot, 'MONEY').telegram.sendMessage(a, `⚠️ Qaytarish ${head}: mijoz pul KELMADI dedi. Mustaqil tekshirgach, izoh bilan tasdiqlang.`,
+            Markup.inlineKeyboard([[okButton('📝 Izoh bilan tasdiqlash', `refund:adm:${r.id}`)]]));
         }
         if (restaurantTelegramEnabled() && r.order.restaurant.staffTelegramUserId) {
           await bot.telegram.sendMessage(r.order.restaurant.staffTelegramUserId, `⚠️ ${head}: mijoz qaytarilgan pulni olmaganini bildirdi. DS Delivery administratori tekshiradi.`);

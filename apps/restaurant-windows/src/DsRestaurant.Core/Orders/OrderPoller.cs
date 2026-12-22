@@ -20,11 +20,14 @@ public class OrderPoller
     private readonly Func<long> _getElapsedMs;
 
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _roundCts;
+    private readonly object _roundLock = new();
     private Task? _pollTask;
     private int _consecutiveFailures = 0;
 
     public const int DefaultPollIntervalMs = 5000;
-    public const int BackoffPollIntervalMs = 30000;
+    /// <summary>Between tries while the server cannot be reached. Short on purpose: an order may be waiting (it was 30 s until 2026-12-20).</summary>
+    public const int BackoffPollIntervalMs = 10000;
 
     public bool IsRunning => _pollTask != null && !_pollTask.IsCompleted;
     public bool IsRinging => _alarmSink.IsRinging;
@@ -74,6 +77,18 @@ public class OrderPoller
         OnRingingStateChanged?.Invoke(false);
     }
 
+    /// <summary>
+    /// The internet came back or changed: drop the current wait (and a request hanging on a dead connection) and ask the server now.
+    /// </summary>
+    public void PollNow()
+    {
+        lock (_roundLock)
+        {
+            try { _roundCts?.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
     public void Silence()
     {
         long now = _getElapsedMs();
@@ -102,10 +117,13 @@ public class OrderPoller
             var sw = Stopwatch.StartNew();
             long receivedElapsed = _getElapsedMs();
 
+            using var roundCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            lock (_roundLock) _roundCts = roundCts;
+
             try
             {
                 using var timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(roundCts.Token, timeoutCts.Token);
 
                 var result = await _api.GetOrdersAsync("new", limit: 20, cursor: null, ct: linkedCts.Token);
 
@@ -151,7 +169,7 @@ public class OrderPoller
 
                     OnOrdersUpdated?.Invoke();
                 }
-                else
+                else if (!roundCts.IsCancellationRequested)
                 {
                     HandlePollFailure(result.StatusCode);
                 }
@@ -171,11 +189,16 @@ public class OrderPoller
 
             try
             {
-                await Task.Delay(remainingDelay, ct);
+                await Task.Delay(remainingDelay, roundCts.Token);
             }
             catch (OperationCanceledException)
             {
-                break;
+                if (ct.IsCancellationRequested) break;
+                // PollNow(): go straight to the next round.
+            }
+            finally
+            {
+                lock (_roundLock) _roundCts = null;
             }
         }
     }

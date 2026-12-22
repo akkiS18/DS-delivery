@@ -6,16 +6,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -25,12 +21,11 @@ import androidx.compose.ui.unit.dp
 import com.dsdelivery.admin.data.AttentionItem
 import com.dsdelivery.admin.data.Severity
 import com.dsdelivery.admin.ui.kit.AdminCard
-import com.dsdelivery.admin.ui.kit.ConfirmDialog
+import com.dsdelivery.admin.ui.kit.DsIcons
+import com.dsdelivery.admin.ui.kit.IconAction
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.StatusChip
 import com.dsdelivery.admin.ui.kit.toneColors
-import com.dsdelivery.admin.ui.kit.PrimaryButton
-import kotlinx.coroutines.delay
 
 /**
  * One thing that needs the administrator. The age keeps counting on the screen between polls (server age + time since the answer arrived).
@@ -51,12 +46,11 @@ fun AttentionCard(
     onSilence: () -> Unit,
     openLabel: String? = null,
     onOpen: () -> Unit = {},
+    nowMs: Long = SystemClock.elapsedRealtime(),
+    onCollapse: (() -> Unit)? = null,
 ) {
     val tone = toneOf(item.severity)
     val (color, _) = toneColors(tone)
-    val nowMs by produceState(SystemClock.elapsedRealtime()) {
-        while (true) { value = SystemClock.elapsedRealtime(); delay(1000) }
-    }
     val age = item.ageSeconds?.let { it + ((nowMs - fetchedAtMs) / 1000).coerceAtLeast(0) }
     val phone = item.restaurant?.phone?.takeIf { dialable(it).isNotEmpty() }
     var confirmResolve by remember { mutableStateOf(false) }
@@ -80,7 +74,7 @@ fun AttentionCard(
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (phone != null) {
-                PrimaryButton("Qönğiroq", { onCall(phone) }, Modifier, enabled = !busy, icon = Icons.Filled.Call)
+                IconAction(DsIcons.Phone, "Restoranga qönğiroq", { onCall(phone) }, enabled = !busy, container = MaterialTheme.colorScheme.primary, content = MaterialTheme.colorScheme.onPrimary)
             }
             if (openLabel != null) SecondaryButton(openLabel, onOpen, Modifier)
             if (item.resolvable) SecondaryButton("Hal qilindi", { confirmResolve = true }, Modifier, enabled = !busy)
@@ -90,18 +84,12 @@ fun AttentionCard(
                 // A heads-up that is not an emergency (a card nearing its turnover cap) may be quieted for the rest of the day.
                 if (item.severity != Severity.CRITICAL) SecondaryButton("Jim: 12 soat", { onAck(720) }, Modifier, enabled = !busy)
             }
+            if (onCollapse != null) TextButton(onClick = onCollapse) { Text("Yopiş", style = MaterialTheme.typography.labelLarge) }
             if (ringing) TextButton(onClick = onSilence) { Text("Ovozni öçiriş", style = MaterialTheme.typography.labelLarge) }
         }
     }
 
     if (confirmResolve) {
-        ConfirmDialog(
-            title = "Hal qilindimi?",
-            message = "«${item.title}» ${item.orderCode?.let { "(#$it) " } ?: ""}ro’yxatdan olib taşlanadi va boşqa signal bermaydi. " +
-                "Buyurtma holati özgarmaydi. Xuddi şu muammo qayta boşlansa (masalan, yangi buyurtma kutib qolsa), u yana çiqadi.",
-            confirmText = "Ha, hal qilindi",
-            onConfirm = { confirmResolve = false; onResolve() },
-            onDismiss = { confirmResolve = false },
-        )
+        ResolveDialog(listOf(item), onConfirm = { confirmResolve = false; onResolve() }, onDismiss = { confirmResolve = false })
     }
 }

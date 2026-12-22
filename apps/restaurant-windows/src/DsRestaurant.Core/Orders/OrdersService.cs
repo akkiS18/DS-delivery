@@ -68,14 +68,19 @@ public class OrdersService
         return ExecuteActionAsync(() => _api.SetSelfDeliveredAsync(id, expectedStatus, ct));
     }
 
+    public Task<Result> SetPickedUpAsync(string id, string expectedStatus, CancellationToken ct = default)
+    {
+        return ExecuteActionAsync(() => _api.SetPickedUpAsync(id, expectedStatus, ct));
+    }
+
     public Task<Result> VerifyPaymentAsync(string id, bool confirmReceived, string expectedStatus, CancellationToken ct = default)
     {
         return ExecuteActionAsync(() => _api.VerifyPaymentAsync(id, confirmReceived, expectedStatus, ct));
     }
 
-    public Task<Result> CancelOrderAsync(string id, string reason, string expectedStatus, CancellationToken ct = default)
+    public Task<Result> CancelOrderAsync(string id, string reason, string expectedStatus, string? note = null, CancellationToken ct = default)
     {
-        return ExecuteActionAsync(() => _api.CancelOrderAsync(id, reason, expectedStatus, ct));
+        return ExecuteActionAsync(() => _api.CancelOrderAsync(id, reason, expectedStatus, note, ct));
     }
 
     public Task<Result> ApproveRefundAsync(string id, string expectedStatus, CancellationToken ct = default)

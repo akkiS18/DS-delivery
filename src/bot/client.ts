@@ -1,5 +1,8 @@
 import { Telegraf, Markup, session } from 'telegraf';
+import { dangerButton, okButton } from './buttons.js';
 import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
+import { SALE_SELECT, saleClock, saleState, type SaleFields } from '../modules/restaurant-catalog/sale-hours.js';
 import { CheckoutError, placeOrder, orderDetails, validateCheckout } from '../modules/orders/service.js';
 import { closeReasonNote } from '../modules/restaurant/close-reason.js';
 import { paymentMode, payeeNumber } from '../modules/payment/requisites.js';
@@ -56,9 +59,12 @@ type ProductSnapshot = {
   id: string;
   name: string;
   priceSom: number;
-  isAvailable: boolean;
   restaurantId: string;
-};
+} & SaleFields & { restaurant: SaleRestaurant };
+type SaleRestaurant = { workingHours: Prisma.JsonValue | null; timezone: string };
+/** What is on sale now (its hours and "Bugun tugadi" included), not only the plain switch. */
+const SALE_WITH_HOURS = { ...SALE_SELECT, restaurant: { select: { workingHours: true, timezone: true } } } as const;
+const onSaleNow = (p: SaleFields & { restaurant: SaleRestaurant }): boolean => saleState(p, saleClock(p.restaurant)).onSale;
 
 const PAGE_SIZE = 6;
 const numberFormatter = new Intl.NumberFormat('uz-UZ');
@@ -134,20 +140,20 @@ async function menu(ctx: ClientContext, restaurantId: string, categoryId: string
   if (categoryId !== 'all' && !r.categories.some(c => c.id === categoryId)) categoryId = 'all';
   const filter = {
     restaurantId: r.id,
-    isAvailable: true,
+    isAvailable: true, archivedAt: null,
     isPackaging: false, // packaging ("soboy idish") is added by the server, never picked by the customer
     ...(categoryId !== 'all' ? { categoryId } : {}),
   };
-  const total = await db.product.count({ where: filter });
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const validPage = Number.isSafeInteger(page) ? Math.max(0, Math.min(page, pages - 1)) : 0;
-  const products = await db.product.findMany({
+  // The sale hours cannot be checked in SQL: the (small) menu is read, filtered and then cut into pages.
+  const onSale = (await db.product.findMany({
     where: filter,
     orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    skip: validPage * PAGE_SIZE,
-    take: PAGE_SIZE,
-    select: { id: true, name: true, priceSom: true },
-  });
+    select: { id: true, name: true, priceSom: true, ...SALE_WITH_HOURS },
+  })).filter(onSaleNow);
+  const total = onSale.length;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const validPage = Number.isSafeInteger(page) ? Math.max(0, Math.min(page, pages - 1)) : 0;
+  const products = onSale.slice(validPage * PAGE_SIZE, (validPage + 1) * PAGE_SIZE);
   const selected = categoryId === 'all' ? 'Barchasi' : r.categories.find(c => c.id === categoryId)?.name ?? 'Barchasi';
   const status = r.isPaused ? '\n⏸ <i>Restoran hozir buyurtma qabul qilmayapti.</i>' : '';
   const text = `<b>🍽 ${escapeHtml(r.name)}</b>${status}\n` +
@@ -177,9 +183,9 @@ async function productDetails(ctx: ClientContext, productId: string, categoryId:
   const state = currentSession(ctx);
   const p = await db.product.findUnique({
     where: { id: productId },
-    select: { id: true, name: true, description: true, priceSom: true, isAvailable: true, restaurantId: true },
+    select: { id: true, name: true, description: true, priceSom: true, restaurantId: true, ...SALE_WITH_HOURS },
   });
-  if (!p || !p.isAvailable || p.restaurantId !== state.restaurantId) {
+  if (!p || !onSaleNow(p) || p.restaurantId !== state.restaurantId) {
     await ctx.reply('Mahsulot hozir mavjud emas. /start orqali menyuni yangilang.'); return;
   }
   const text = `<b>${escapeHtml(p.name)}</b>\n` +
@@ -195,9 +201,9 @@ async function productDetails(ctx: ClientContext, productId: string, categoryId:
 async function addProduct(ctx: ClientContext, productId: string, categoryId: string, page: number): Promise<void> {
   const state = currentSession(ctx);
   const p: ProductSnapshot | null = await db.product.findUnique({ where: { id: productId }, select: {
-    id: true, name: true, priceSom: true, isAvailable: true, restaurantId: true,
+    id: true, name: true, priceSom: true, restaurantId: true, ...SALE_WITH_HOURS,
   } });
-  if (!p || !p.isAvailable || p.restaurantId !== state.restaurantId) {
+  if (!p || !onSaleNow(p) || p.restaurantId !== state.restaurantId) {
     await ctx.reply('Mahsulot mavjud emas yoki boshqa restoranga tegishli.'); return;
   }
   try { state.cart = changeQuantity(state.cart, p.id, 1); state.checkout = undefined; }
@@ -227,10 +233,10 @@ async function showCart(ctx: ClientContext): Promise<void> {
       Markup.inlineKeyboard([[Markup.button.callback('🍽 Menyu', `m:${state.restaurantId}:all:0`)]]));
     return;
   }
-  const items = await db.product.findMany({
+  const items = (await db.product.findMany({
     where: { id: { in: ids }, restaurantId: state.restaurantId },
-    select: { id: true, name: true, priceSom: true, isAvailable: true },
-  });
+    select: { id: true, name: true, priceSom: true, ...SALE_WITH_HOURS },
+  })).map(p => ({ ...p, isAvailable: onSaleNow(p) }));
   const available = new Map(items.map(item => [item.id, item]));
   const prices = new Map(items.map(item => [item.id, item.priceSom]));
   let total = 0;
@@ -266,7 +272,7 @@ async function showCart(ctx: ClientContext): Promise<void> {
   const text = `<b>🛒 Savat</b>\n\n${lines.join('\n\n')}\n\n` +
     `<b>Jami: ${som(total)}</b>${caveat}\n\n` +
     '<i>Yetkazish haqi taksi tarifi bo‘yicha alohida to‘lanadi.</i>';
-  keys.push([Markup.button.callback('✅ Buyurtma berish', 'checkout:start')]);
+  keys.push([okButton('✅ Buyurtma berish', 'checkout:start')]);
   keys.push([Markup.button.callback('🍽 Menyuga qaytish', `m:${state.restaurantId}:all:0`)]);
   keys.push([Markup.button.callback('🏪 Boshqa restoran', 'restaurants')]);
   await screen(ctx, text, Markup.inlineKeyboard(keys));
@@ -276,11 +282,11 @@ async function updateCart(ctx: ClientContext, productId: string, op: string): Pr
   const state = currentSession(ctx);
   if (!(productId in state.cart)) { await showCart(ctx); return; }
   const p = await db.product.findUnique({ where: { id: productId }, select: {
-    restaurantId: true, isAvailable: true,
+    restaurantId: true, ...SALE_WITH_HOURS,
   } });
   if (op === 'del') state.cart = removeItem(state.cart, productId);
   else if (op === 'noop') { await showCart(ctx); return; }
-  else if (p?.restaurantId !== state.restaurantId || (op === 'plus' && !p?.isAvailable)) {
+  else if (p?.restaurantId !== state.restaurantId || (op === 'plus' && !(p && onSaleNow(p)))) {
     await ctx.reply('Mahsulot mavjud emas.'); return;
   } else {
     try { state.cart = changeQuantity(state.cart, productId, op === 'plus' ? 1 : -1); }
@@ -312,9 +318,9 @@ async function beginCheckout(ctx: ClientContext): Promise<void> {
   if (!rest?.isActive || rest.isPaused) {
     await ctx.reply('Restoran hozir buyurtma olmayapti.'); return;
   }
-  const products = await db.product.findMany({
+  const products = (await db.product.findMany({
     where: { id: { in: Object.keys(state.cart) }, restaurantId: rest.id, isAvailable: true },
-  });
+  })).filter(p => onSaleNow({ ...p, restaurant: rest }));
   if (products.length !== Object.keys(state.cart).length) {
     await ctx.reply('Savatdagi mahsulotlardan biri hozir mavjud emas. Savatni yangilang.'); return;
   }
@@ -382,10 +388,10 @@ async function confirmScreen(ctx: ClientContext): Promise<void> {
   const check = ensureCheckout(ctx, 'confirm');
   if (!check?.phone || !check.addressText || !check.taxiCompanyName || !state.restaurantId) return;
   const rest = await db.restaurant.findUnique({ where: { id: state.restaurantId }, select: { name: true } });
-  const products = await db.product.findMany({
+  const products = (await db.product.findMany({
     where: { id: { in: Object.keys(state.cart) }, restaurantId: state.restaurantId, isAvailable: true },
-    select: { id: true, priceSom: true },
-  });
+    select: { id: true, priceSom: true, ...SALE_WITH_HOURS },
+  })).filter(onSaleNow);
   if (!rest || products.length !== Object.keys(state.cart).length) {
     await ctx.reply('Mahsulot ma’lumotlari o‘zgargan. /cart orqali qayta tekshiring.'); return;
   }
@@ -399,7 +405,7 @@ async function confirmScreen(ctx: ClientContext): Promise<void> {
     parse_mode: 'HTML',
     reply_markup: Markup.inlineKeyboard([
       [Markup.button.callback(check.allowTaxiFallback ? '🔁 Boshqa taksiga ruxsat: HA ✅' : '🔁 Boshqa taksiga ruxsat: YO‘Q', `checkout:fallback:${check.flow}`)],
-      [Markup.button.callback('✅ Tasdiqlash', `checkout:confirm:${check.flow}`)],
+      [okButton('✅ Tasdiqlash', `checkout:confirm:${check.flow}`)],
       [Markup.button.callback('❌ Ortga (savat saqlanadi)', `checkout:cancel:${check.flow}`)],
     ]).reply_markup,
   });
@@ -420,7 +426,7 @@ async function showOrder(ctx: ClientContext, orderId: string): Promise<void> {
     `Buyurtma holati: <b>${escapeHtml(order.status)}</b>`,
     ...(order.status === 'READY' ? ['🍽 Taom tayyor, ammo hali yetkazilgan emas.'] : []),
   ];
-  const refund = await db.refundRequest.findFirst({ where: { orderId: order.id }, orderBy: { requestedAt: 'desc' }, select: { number: true, status: true } });
+  const refund = await db.refundRequest.findFirst({ where: { orderId: order.id, kind: { not: 'PARTIAL' } }, orderBy: { requestedAt: 'desc' }, select: { number: true, status: true } });
   const refundLine = refund ? `Qaytarish #${refund.number}: ${refund.status}.` : '';
   const taxiAttempts = await db.taxiDispatch.findMany({
     where: { orderId: order.id }, orderBy: { attemptNo: 'desc' }, take: 1,
@@ -472,13 +478,13 @@ async function showOrder(ctx: ClientContext, orderId: string): Promise<void> {
   } else lines.push(`To‘lov holati: ${escapeHtml(pay.status)}`);
   const keys = [[Markup.button.callback('🔄 Holatni yangilash', `checkout:status:${order.id}`)]];
   if (['PAYMENT_PENDING', 'PAYMENT_MATCHED_UNVERIFIED', 'PAYMENT_CONFIRMED', 'PREPARING'].includes(order.status)) {
-    keys.push([Markup.button.callback('❌ Bekor qilish', `order:cx:${order.id}`)]);
+    keys.push([dangerButton('❌ Bekor qilish', `order:cx:${order.id}`)]);
   }
   if (pay?.status === 'AWAITING' && pay.card?.isTest && mode() === 'MOCK' && process.env.NODE_ENV !== 'production') {
     keys.push([Markup.button.callback('🧪 MOCK kirim (pul yubormasdan)', `checkout:mock:${order.id}`)]);
   }
   if (order.status === 'WAITING_RESTAURANT' || order.status === 'WAITING_CUSTOMER_CONSENT') {
-    keys.push([Markup.button.callback('❌ Buyurtmani bekor qilish', `order:cancel:${order.id}`)]);
+    keys.push([dangerButton('❌ Buyurtmani bekor qilish', `order:cancel:${order.id}`)]);
   }
   keys.push([Markup.button.callback('🏪 Restoranlar', 'restaurants')]);
   await ctx.reply(lines.join('\n'), { parse_mode: 'HTML', reply_markup: Markup.inlineKeyboard(keys).reply_markup });
@@ -688,7 +694,7 @@ export function createClientBot(token: string, engine: PaymentEngineV3, telegram
     check.step = 'location-note';
     await ctx.reply('Lokatsiya olindi. Qo‘shimcha mo‘ljal yozing yoki davom eting.', keyboardClear());
     await ctx.reply('Mo‘ljal ixtiyoriy:', Markup.inlineKeyboard([
-      [Markup.button.callback('✅ Davom etish', `checkout:locationdone:${check.flow}`)],
+      [okButton('✅ Davom etish', `checkout:locationdone:${check.flow}`)],
     ]));
   });
   bot.on('text', async ctx => {

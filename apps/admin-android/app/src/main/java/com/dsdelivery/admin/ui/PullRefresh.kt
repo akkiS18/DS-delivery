@@ -27,16 +27,22 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Pull down on a list to reload it. Self-contained (only the nested-scroll system, no library beyond the Compose version in the project).
- * The spinner shows for a moment after the pull; [onRefresh] reloads in the background.
+ * Pull down on a list to reload it. Keeps the spinner visible while [refreshing] is true (and for a brief 300ms minimum after release).
  */
 @Composable
-fun PullRefresh(onRefresh: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun PullRefresh(
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    refreshing: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val trigger = with(LocalDensity.current) { 72.dp.toPx() }
     val indicator = with(LocalDensity.current) { 40.dp.toPx() }
     var pull by remember { mutableFloatStateOf(0f) }
-    var active by remember { mutableStateOf(false) }
+    var holdActive by remember { mutableStateOf(false) }
+    val active = refreshing || holdActive
     val currentOnRefresh by rememberUpdatedState(onRefresh)
+    val latestActive by rememberUpdatedState(active)
     val scope = rememberCoroutineScope()
 
     val connection = remember(trigger) {
@@ -51,7 +57,7 @@ fun PullRefresh(onRefresh: () -> Unit, modifier: Modifier = Modifier, content: @
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.Drag && available.y > 0f && !active) {
+                if (source == NestedScrollSource.Drag && available.y > 0f && !latestActive) {
                     pull = (pull + available.y * 0.5f).coerceAtMost(trigger * 1.5f)
                     return Offset(0f, available.y)
                 }
@@ -59,10 +65,10 @@ fun PullRefresh(onRefresh: () -> Unit, modifier: Modifier = Modifier, content: @
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (pull >= trigger && !active) {
-                    active = true
+                if (pull >= trigger && !latestActive) {
+                    holdActive = true
                     currentOnRefresh()
-                    scope.launch { delay(900); active = false }
+                    scope.launch { delay(350); holdActive = false }
                 }
                 pull = 0f
                 return Velocity.Zero
@@ -77,11 +83,15 @@ fun PullRefresh(onRefresh: () -> Unit, modifier: Modifier = Modifier, content: @
             Surface(
                 shape = CircleShape,
                 shadowElevation = 4.dp,
-                modifier = Modifier.align(Alignment.TopCenter).size(40.dp).graphicsLayer { translationY = y - indicator }
+                modifier = Modifier.align(Alignment.TopCenter).size(40.dp).graphicsLayer { translationY = y - indicator },
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    if (active || pull >= trigger) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                    else CircularProgressIndicator(progress = (pull / trigger).coerceIn(0f, 1f), modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    if (active || pull >= trigger) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    } else {
+                        val progress = (pull / trigger).coerceIn(0f, 1f)
+                        CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    }
                 }
             }
         }

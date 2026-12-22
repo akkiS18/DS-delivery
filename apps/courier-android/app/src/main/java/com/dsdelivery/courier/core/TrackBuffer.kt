@@ -26,6 +26,7 @@ class TrackBuffer(dir: File) {
     fun add(fix: GeoFix) {
         val last = points.lastOrNull()
         if (last != null && fix.atMs - last.at < MIN_STEP_MS) return
+        if (last != null && fix.atMs - last.at < STILL_STEP_MS && FixChoice.meters(last.lat, last.lng, fix.lat, fix.lng) < MIN_MOVE_M) return
         val p = TrackPointDto(
             lat = fix.lat,
             lng = fix.lng,
@@ -104,8 +105,12 @@ class TrackBuffer(dir: File) {
         const val MAX_POINTS = 3_000
         /** The server refuses points older than 24 h. */
         const val MAX_AGE_MS = 23L * 3_600_000L
-        /** The tracker can deliver GPS and network fixes close together; one point per 2 s is plenty. */
-        const val MIN_STEP_MS = 2_000L
+        /** The map gets a GPS point every second; the saved route keeps one per 4 s, as before. */
+        const val MIN_STEP_MS = 4_000L
+        /** A standing phone "walks" a few metres: such points would add false metres to the route. */
+        const val MIN_MOVE_M = 8.0
+        /** Still one point a minute while standing, so the route has no hole. */
+        const val STILL_STEP_MS = 60_000L
         /** Server limit per request (TRACK_BATCH_MAX). */
         const val BATCH = 500
     }

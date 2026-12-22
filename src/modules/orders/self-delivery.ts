@@ -1,3 +1,4 @@
+import { WHOLE_REFUND } from '../refunds/workflow.js';
 import { db } from '../../lib/db.js';
 import { accrueCommissionTx } from '../commission/ledger.js';
 import { isPaymentCleared } from '../payment/status.js';
@@ -20,7 +21,7 @@ export async function completeSelfDelivery(input: { restaurantId: string; orderI
     if (!locked.length) return 'NOT_FOUND';
     const order = await tx.order.findUniqueOrThrow({
       where: { id: input.orderId },
-      select: { id: true, status: true, deliveryMode: true, createdViaBot: true, payment: { select: { status: true } }, refundRequests: { select: { status: true } } },
+      select: { id: true, status: true, deliveryMode: true, createdViaBot: true, payment: { select: { status: true } }, refundRequests: { where: WHOLE_REFUND, select: { status: true } } },
     });
     if (!order.createdViaBot || order.deliveryMode !== 'SELF') return 'STALE';
     if (order.status === 'COMPLETED') return 'ALREADY';

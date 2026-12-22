@@ -1,5 +1,6 @@
 package com.dsdelivery.admin.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -27,9 +28,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -59,18 +63,24 @@ import com.dsdelivery.admin.ui.kit.FormField
 import com.dsdelivery.admin.ui.kit.ListPlaceholder
 import com.dsdelivery.admin.ui.kit.Notice
 import com.dsdelivery.admin.ui.kit.PrimaryButton
+import com.dsdelivery.admin.ui.kit.SearchField
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.StatusChip
-import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The parts of Yana > Kuryerlar, as a row of chips (like the Pul tab). */
+private val MULTISPACE_RE = Regex("\\s+")
+
+/** Main sections of the Kuryer tab; setup screens live together under Sozlama so the top bar stays compact. */
 private enum class CourierSection(val label: String) {
-    MAP("Xarita"), COURIERS("Kuryerlar"), DELIVERIES("Buyurtmalar"), MONEY("Pul"), STATS("Statistika"), ZONES("Zonalar"), PRICES("Narxlar"), POINTS("Nuqtalar"),
-    SETTINGS("Sozlama")
+    MAP("Xarita"), COURIERS("Kuryerlar"), DELIVERIES("Buyurtmalar"), MONEY("Pul"), MANAGE("Sozlama")
+}
+
+private enum class ManageTab(val label: String) {
+    ZONES("Zonalar"), PRICES("Narxlar"), POINTS("Nuqtalar"), STATS("Statistika"), SETTINGS("Umumiy")
 }
 
 /** What the map editor is open for. */
@@ -90,25 +100,35 @@ fun CouriersPane(onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
     var section by rememberSaveable { mutableStateOf(CourierSection.MAP) }
+    var manageTab by rememberSaveable { mutableStateOf(ManageTab.ZONES) }
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
     var saving by remember { mutableStateOf(false) }
-    var board by remember { mutableStateOf<ZoneBoardResponse?>(null) }
-    var points by remember { mutableStateOf<List<RestaurantPointDto>?>(null) }
+    var refreshingMap by remember { mutableStateOf(false) }
+    var board by remember { mutableStateOf(app.cache.zoneBoard) }
+    var points by remember { mutableStateOf(app.cache.restaurantPoints) }
     var mapOffline by remember { mutableStateOf(false) }
-    var mapLoading by remember { mutableStateOf(false) }
+    val mapGate = remember { LoadGate() }
 
-    suspend fun loadMap() {
-        if (mapLoading) return
-        mapLoading = true
-        val b = app.repository.zoneBoard()
-        val p = app.repository.restaurantPoints()
-        if (b is ApiResult.Unauthorized || p is ApiResult.Unauthorized) app.watcher.signOutLocally()
-        if (b is ApiResult.Ok) board = b.data
-        if (p is ApiResult.Ok) points = p.data.restaurants
-        mapOffline = b !is ApiResult.Ok || p !is ApiResult.Ok
-        mapLoading = false
+    suspend fun loadMap(force: Boolean = false) {
+        mapGate.run(force) {
+            val (b, p) = coroutineScope {
+                val bDef = async { app.repository.zoneBoard() }
+                val pDef = async { app.repository.restaurantPoints() }
+                bDef.await() to pDef.await()
+            }
+            if (b is ApiResult.Unauthorized || p is ApiResult.Unauthorized) app.watcher.signOutLocally()
+            if (b is ApiResult.Ok) { board = b.data; app.cache.zoneBoard = b.data }
+            if (p is ApiResult.Ok) { points = p.data.restaurants; app.cache.restaurantPoints = p.data.restaurants }
+            mapOffline = b !is ApiResult.Ok || p !is ApiResult.Ok
+        }
     }
-    LaunchedEffect(Unit) { loadMap() }
+    LaunchedEffect(section, manageTab) {
+        val needsMap = section == CourierSection.COURIERS || section == CourierSection.DELIVERIES ||
+            (section == CourierSection.MANAGE && manageTab in setOf(ManageTab.ZONES, ManageTab.PRICES, ManageTab.POINTS))
+        if ((board == null || points == null) && needsMap) {
+            loadMap()
+        }
+    }
 
     fun openEditor(t: EditorTarget) {
         if (board == null || points == null) { onMessage("Xarita ma’lumoti hali yuklanmadi. Birozdan keyin qayta bosing."); return }
@@ -126,7 +146,7 @@ fun CouriersPane(onMessage: (String) -> Unit) {
                 scope.launch {
                     val res = unwrapCourier(app.repository.setRestaurantPoint(t.restaurant.id, lat, lng), onMessage)
                     saving = false
-                    if (res != null) { onMessage("${res.restaurant.name}: nuqta saqlandi."); editor = null; loadMap() }
+                    if (res != null) { onMessage("${res.restaurant.name}: nuqta saqlandi."); editor = null; loadMap(force = true) }
                 }
             }
             else -> {
@@ -139,7 +159,7 @@ fun CouriersPane(onMessage: (String) -> Unit) {
                     val res = unwrapCourier(call, onMessage)
                     saving = false
                     // A refusal (overlap, bad shape) keeps the editor open: the drawing is not lost and can be fixed.
-                    if (res != null) { onMessage("«${res.zone.name}» zonasi saqlandi."); editor = null; loadMap() }
+                    if (res != null) { onMessage("«${res.zone.name}» zonasi saqlandi."); editor = null; loadMap(force = true) }
                 }
             }
         }
@@ -161,6 +181,8 @@ fun CouriersPane(onMessage: (String) -> Unit) {
         return
     }
 
+    BackHandler(enabled = section != CourierSection.MAP) { section = CourierSection.MAP }
+
     Column(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -170,25 +192,48 @@ fun CouriersPane(onMessage: (String) -> Unit) {
                 FilterChip(selected = section == s, onClick = { section = s }, label = { Text(s.label, style = MaterialTheme.typography.labelLarge) })
             }
         }
+        if (section == CourierSection.MANAGE) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ManageTab.values().forEach { m ->
+                    FilterChip(selected = manageTab == m, onClick = { manageTab = m }, label = { Text(m.label, style = MaterialTheme.typography.labelMedium) })
+                }
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            val reload: () -> Unit = { scope.launch { loadMap() } }
-            when (section) {
-                CourierSection.COURIERS -> CouriersSection(p, onMessage)
-                CourierSection.MAP -> CourierBoardSection()
-                CourierSection.DELIVERIES -> CourierDeliveriesSection(p, onMessage)
-                CourierSection.MONEY -> CourierMoneySection(onMessage)
-                CourierSection.STATS -> CourierStatsSection(onMessage)
-                CourierSection.ZONES -> ZonesSection(b, mapOffline, reload, onOpen = { openEditor(it) }, onMessage = onMessage)
-                CourierSection.PRICES -> PricesSection(b, p, mapOffline, reload, onMessage)
-                CourierSection.POINTS -> PointsSection(p, mapOffline, reload, onOpen = { openEditor(it) }, onMessage = onMessage)
-                CourierSection.SETTINGS -> CourierSettingsSection(onMessage)
+            // Keep the live map WebView mounted across sub-section switches so returning to Xarita never reloads tiles.
+            CourierBoardSection(visible = section == CourierSection.MAP)
+            if (section != CourierSection.MAP) {
+                val reload: () -> Unit = {
+                    if (!refreshingMap) {
+                        refreshingMap = true
+                        scope.launch { try { loadMap(force = true) } finally { refreshingMap = false } }
+                    }
+                }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    when (section) {
+                        CourierSection.MAP -> Unit
+                        CourierSection.COURIERS -> CouriersSection(p, onMessage)
+                        CourierSection.DELIVERIES -> CourierDeliveriesSection(p, onMessage)
+                        CourierSection.MONEY -> CourierMoneySection(onMessage)
+                        CourierSection.MANAGE -> when (manageTab) {
+                            ManageTab.ZONES -> ZonesSection(b, mapOffline, refreshingMap, reload, onOpen = { openEditor(it) }, onMessage = onMessage)
+                            ManageTab.PRICES -> PricesSection(b, p, mapOffline, refreshingMap, reload, onMessage)
+                            ManageTab.POINTS -> PointsSection(p, mapOffline, refreshingMap, reload, onOpen = { openEditor(it) }, onMessage = onMessage)
+                            ManageTab.STATS -> CourierStatsSection(onMessage)
+                            ManageTab.SETTINGS -> CourierSettingsSection(onMessage)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 /** The JSON the editor page's load() reads (apps/customer-miniapp/src/zone-editor/editor.ts parseInput). */
-private fun editorPayload(t: EditorTarget, board: ZoneBoardResponse, points: List<RestaurantPointDto>): String = Gson().toJson(
+private fun editorPayload(t: EditorTarget, board: ZoneBoardResponse, points: List<RestaurantPointDto>): String = SHARED_GSON.toJson(
     linkedMapOf(
         "mode" to if (t is EditorTarget.Point) "point" else "zone",
         "zones" to board.zones.map { linkedMapOf("id" to it.id, "name" to it.name, "isActive" to it.isActive, "polygon" to it.polygon) },
@@ -206,10 +251,11 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
     val app = AdminApp.instance
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var couriers by remember { mutableStateOf<List<CourierRowDto>?>(null) }
-    var testEnabled by remember { mutableStateOf(false) }
+    val cachedCouriers = app.cache.couriers
+    var couriers by remember { mutableStateOf(cachedCouriers?.couriers) }
+    var testEnabled by remember { mutableStateOf(cachedCouriers?.testOrdersEnabled ?: false) }
     var offline by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
+    val gate = remember { LoadGate() }
     var saving by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var creatingTest by remember { mutableStateOf(false) }
@@ -217,60 +263,94 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
     var resetFor by remember { mutableStateOf<CourierRowDto?>(null) }
     var toggleFor by remember { mutableStateOf<CourierRowDto?>(null) }
     var secret by remember { mutableStateOf<CourierCredentialResponse?>(null) }
-    var photoTarget by remember { mutableStateOf<Pair<CourierRowDto, String>?>(null) }
+    var photoTargetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var photoTargetKind by rememberSaveable { mutableStateOf<String?>(null) }
     var strikesFor by remember { mutableStateOf<CourierRowDto?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf("") }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        val c = app.repository.couriers()
-        if (c is ApiResult.Unauthorized) app.watcher.signOutLocally()
-        if (c is ApiResult.Ok) { couriers = c.data.couriers; testEnabled = c.data.testOrdersEnabled; offline = false } else offline = true
-        loading = false
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            val c = app.repository.couriers()
+            if (c is ApiResult.Unauthorized) app.watcher.signOutLocally()
+            if (c is ApiResult.Ok) {
+                app.cache.couriers = c.data
+                couriers = c.data.couriers
+                testEnabled = c.data.testOrdersEnabled
+                offline = false
+            } else {
+                offline = true
+            }
+        }
     }
-    LaunchedEffect(Unit) {
-        while (true) {
-            load()
-            delay(30_000) // "Hozir ilovada" follows the courier app's calls
+    LifecyclePollEffect(intervalMs = 30_000) { load() }
+
+    val filtered = remember(couriers, filter) {
+        val list = couriers ?: return@remember emptyList()
+        val q = filter.trim()
+        if (q.isEmpty()) list
+        else list.filter {
+            it.name.contains(q, ignoreCase = true) ||
+                it.phone.contains(q, ignoreCase = true) ||
+                (it.vehiclePlate?.contains(q, ignoreCase = true) == true)
         }
     }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        val target = photoTarget
-        photoTarget = null
-        if (uri == null || target == null || saving) return@rememberLauncherForActivityResult
+        val id = photoTargetId
+        val kind = photoTargetKind
+        photoTargetId = null
+        photoTargetKind = null
+        if (uri == null || id == null || kind == null || saving) return@rememberLauncherForActivityResult
+        val courierName = couriers?.firstOrNull { it.id == id }?.name ?: ""
         saving = true
         scope.launch {
             val jpeg = withContext(Dispatchers.IO) { ImagePrep.prepare(context, uri) }
             if (jpeg == null) {
                 onMessage("Rasmni öqib bölmadi. Boşqa rasm tanlang.")
             } else {
-                val res = unwrapCourier(app.repository.setCourierPhoto(target.first.id, target.second, jpeg), onMessage)
+                val res = unwrapCourier(app.repository.setCourierPhoto(id, kind, jpeg), onMessage)
                 if (res != null) {
-                    val label = if (target.second == "driver") "Haydovçi rasmi" else "Transport rasmi"
-                    onMessage("${target.first.name}: $label saqlandi.")
-                    load()
+                    val label = if (kind == "driver") "Haydovçi rasmi" else "Transport rasmi"
+                    val prefix = if (courierName.isNotEmpty()) "$courierName: " else ""
+                    onMessage("$prefix$label saqlandi.")
+                    load(force = true)
                 }
             }
             saving = false
         }
     }
 
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
-            item {
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
+            item(contentType = "actions") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton("Yangi kuryer", onClick = { adding = true }, enabled = !saving, icon = Icons.Filled.PersonAdd)
+                    PrimaryButton("Yangi kuryer", onClick = { adding = true }, modifier = Modifier, enabled = !saving, icon = Icons.Filled.PersonAdd)
                     if (testEnabled) {
-                        SecondaryButton("Sinov buyurtma", { creatingTest = true }, enabled = !saving)
+                        SecondaryButton("Sinov buyurtma", { creatingTest = true }, modifier = Modifier, enabled = !saving)
                     }
                 }
             }
             val cs = couriers
-            if (cs == null) item { ListPlaceholder(offline) { scope.launch { load() } } }
-            else if (cs.isEmpty()) item { EmptyState("Hali kuryer yöq", hint = "«Yangi kuryer» bilan qöşing: DS Kuryer ilovasiga kiriş uçun parol beriladi.") }
-            else items(cs, key = { it.id }) { c ->
+            if (cs != null && cs.size > 4) {
+                item(contentType = "search") {
+                    SearchField(value = filter, onValueChange = { filter = it }, placeholder = "Qidiruv")
+                }
+            }
+            if (cs == null) item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(force = true) } } }
+            else if (cs.isEmpty()) item(contentType = "empty") { EmptyState("Hali kuryer yöq", hint = "«Yangi kuryer» bilan qöşing: DS Kuryer ilovasiga kiriş uçun parol beriladi.") }
+            else if (filtered.isEmpty()) item(contentType = "empty") { EmptyState("Heç kim topilmadi", hint = "Qidiruv matnini özgartirib köring.") }
+            else items(filtered, key = { it.id }, contentType = { "courier" }) { c ->
                 AdminCard {
                     Text(c.name, style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -284,7 +364,10 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                         dutyOffText(c.dutyOffReason)?.let { StatusChip(it, Tone.WARN) }
                         if (c.mockSeenAt != null) StatusChip("Soxta GPS: ${stampOf(c.mockSeenAt)}", Tone.URGENT)
                     }
-                    Text("${phoneText(c.phone)} • ${transportLabel(c.transport)}", style = MaterialTheme.typography.bodyMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${phoneText(c.phone)} • ${transportLabel(c.transport)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        CallAction(c.phone, "Kuryerga qönğiroq")
+                    }
                     val vehicleSummary = listOfNotNull(
                         c.vehicleColor?.takeIf { it.isNotBlank() },
                         c.vehicleModel?.takeIf { it.isNotBlank() },
@@ -296,12 +379,14 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SecondaryButton("Tahrirlaş", { editing = c }, Modifier, enabled = !saving)
                         SecondaryButton(if (c.driverPhotoUrl != null) "Haydovçi rasmi ✓" else "Haydovçi rasmi", {
-                            photoTarget = c to "driver"
+                            photoTargetId = c.id
+                            photoTargetKind = "driver"
                             photoPicker.launch("image/*")
                         }, Modifier, enabled = !saving)
                         if (c.transport != "FOOT") {
                             SecondaryButton(if (c.vehiclePhotoUrl != null) "Transport rasmi ✓" else "Transport rasmi", {
-                                photoTarget = c to "vehicle"
+                                photoTargetId = c.id
+                                photoTargetKind = "vehicle"
                                 photoPicker.launch("image/*")
                             }, Modifier, enabled = !saving)
                         }
@@ -315,7 +400,7 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
     }
 
     strikesFor?.let { c ->
-        CourierStrikesDialog(courier = c, onMessage = onMessage, onDismiss = { strikesFor = null; scope.launch { load() } })
+        CourierStrikesDialog(courier = c, onMessage = onMessage, onDismiss = { strikesFor = null; scope.launch { load(force = true) } })
     }
 
     if (adding) CourierDialog(
@@ -326,7 +411,7 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                 val res = unwrapCourier(app.repository.createCourier(name, phone, transport, null, model, color, plate), onMessage)
                 saving = false
                 if (res != null) { adding = false; secret = res }
-                load()
+                load(force = true)
             }
         },
     )
@@ -348,7 +433,7 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                     creatingTest = false
                     val target = res.offeredToName?.let { " → $it" } ?: " (kuryer qidirilmoqda)"
                     onMessage("Sinov buyurtma #${res.orderCode} yaratildi$target")
-                    load()
+                    load(force = true)
                 }
             }
         },
@@ -382,7 +467,7 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                     )
                     saving = false
                     if (res != null) { editing = null; onMessage("${res.courier.name}: saqlandi.") }
-                    load()
+                    load(force = true)
                 }
             },
         )
@@ -400,7 +485,7 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                     saving = false
                     resetFor = null
                     if (res != null) secret = res
-                    load()
+                    load(force = true)
                 }
             },
         )
@@ -420,7 +505,7 @@ private fun CouriersSection(restaurants: List<RestaurantPointDto>?, onMessage: (
                     saving = false
                     toggleFor = null
                     if (res != null) onMessage(if (off) "${c.name} öçirildi." else "${c.name} yoqildi.")
-                    load()
+                    load(force = true)
                 }
             },
         )
@@ -442,7 +527,7 @@ private fun CourierDialog(
     var vehicleModel by remember { mutableStateOf(initial?.vehicleModel ?: "") }
     var vehicleColor by remember { mutableStateOf(initial?.vehicleColor ?: "") }
     var vehiclePlate by remember { mutableStateOf(initial?.vehiclePlate ?: "") }
-    val cleanName = name.trim().replace(Regex("\\s+"), " ")
+    val cleanName = name.trim().replace(MULTISPACE_RE, " ")
     val nameError = if (name.isNotBlank() && cleanName.length !in 2..80) "Ism 2–80 belgi bölsin." else null
     val normalized = normalizeUzPhone(phone)
     val phoneError = if (initial == null && phone.count { it.isDigit() } > 3 && normalized == null) "+998 va 9 raqam: +998 90 123 45 67" else null
@@ -491,7 +576,7 @@ private fun CourierDialog(
         },
         confirmButton = {
             TextButton(enabled = !busy && ready, onClick = {
-                val t = transport!!
+                val t = transport ?: return@TextButton
                 val m = if (t == "FOOT") null else vehicleModel.trim().ifBlank { null }
                 val c = if (t == "FOOT") null else vehicleColor.trim().ifBlank { null }
                 val p = if (t == "CAR" || t == "MOTO") vehiclePlate.trim().ifBlank { null }?.uppercase() else null
@@ -536,33 +621,34 @@ private fun CourierSecretDialog(c: CourierCredentialResponse, onDone: () -> Unit
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ZonesSection(board: ZoneBoardResponse?, offline: Boolean, reload: () -> Unit, onOpen: (EditorTarget) -> Unit, onMessage: (String) -> Unit) {
+private fun ZonesSection(board: ZoneBoardResponse?, offline: Boolean, refreshing: Boolean, reload: () -> Unit, onOpen: (EditorTarget) -> Unit, onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ZoneDto?>(null) }
     var toggleFor by remember { mutableStateOf<ZoneDto?>(null) }
+    val names = remember(board?.zones) { board?.zones?.associate { it.id to it.name }.orEmpty() }
+    val routesByZone = remember(board?.prices) { board?.prices?.groupingBy { it.fromZoneId }?.eachCount().orEmpty() }
 
-    PullRefresh(onRefresh = reload, modifier = Modifier.fillMaxSize()) {
+    PullRefresh(onRefresh = reload, refreshing = refreshing, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
-            item { PrimaryButton("Yangi zona", onClick = { naming = true }, enabled = board != null && !saving, icon = Icons.Filled.Add) }
-            if (board == null) item { ListPlaceholder(offline) { reload() } }
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
+            item(contentType = "actions") { PrimaryButton("Yangi zona", onClick = { naming = true }, enabled = board != null && !saving, icon = Icons.Filled.Add) }
+            if (board == null) item(contentType = "placeholder") { ListPlaceholder(offline) { reload() } }
             else {
-                val names = board.zones.associate { it.id to it.name }
-                if (board.overlaps.isNotEmpty()) item {
+                if (board.overlaps.isNotEmpty()) item(contentType = "notice") {
                     Notice(
                         "Ustma-ust zonalar: " + board.overlaps.joinToString("; ") { pair -> pair.joinToString(" va ") { names[it] ?: "?" } } +
                             ". U yerdagi manzillarga narx çiqmaydi: birining çegarasini tuzating.",
                         Tone.URGENT,
                     )
                 }
-                if (board.zones.isEmpty()) item {
+                if (board.zones.isEmpty()) item(contentType = "empty") {
                     EmptyState("Hali zona yöq", hint = "Şahar xaritasida birinçi zonani çizing. Qöşni zonalar umumiy çegarada bir-biriga yopişadi.")
                 }
-                items(board.zones, key = { it.id }) { z ->
-                    val routes = board.prices.count { it.fromZoneId == z.id }
+                items(board.zones, key = { it.id }, contentType = { "zone" }) { z ->
+                    val routes = routesByZone[z.id] ?: 0
                     AdminCard {
                         Text(z.name, style = MaterialTheme.typography.titleMedium)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -627,7 +713,7 @@ private fun ZonesSection(board: ZoneBoardResponse?, offline: Boolean, reload: ()
 @Composable
 private fun NameDialog(title: String, initial: String, confirm: String, busy: Boolean, taken: List<String>, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     var name by remember { mutableStateOf(initial) }
-    val clean = name.trim().replace(Regex("\\s+"), " ")
+    val clean = name.trim().replace(MULTISPACE_RE, " ")
     val error = when {
         clean.length > 60 -> "60 belgidan oşmasin."
         taken.any { it.equals(clean, ignoreCase = true) } -> "Bunday nomli zona bor."
@@ -648,7 +734,7 @@ private fun cellKey(from: String, to: String) = "$from|$to"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PricesSection(board: ZoneBoardResponse?, points: List<RestaurantPointDto>?, offline: Boolean, reload: () -> Unit, onMessage: (String) -> Unit) {
+private fun PricesSection(board: ZoneBoardResponse?, points: List<RestaurantPointDto>?, offline: Boolean, refreshing: Boolean, reload: () -> Unit, onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
@@ -657,29 +743,31 @@ private fun PricesSection(board: ZoneBoardResponse?, points: List<RestaurantPoin
     // The typed table, reset whenever a fresh board arrives.
     val original = remember(board) { board?.prices?.associate { cellKey(it.fromZoneId, it.toZoneId) to it.priceSom }.orEmpty() }
     var typed by remember(board) { mutableStateOf(original.mapValues { it.value.toString() }) }
-    val zones = board?.zones?.filter { it.isActive }.orEmpty()
+    val zones = remember(board) { board?.zones?.filter { it.isActive }.orEmpty() }
+    val placedPoints = remember(points) { points.orEmpty().filter { it.lat != null } }
 
     fun bad(text: String?): Boolean {
         val v = parseSom(text ?: "") ?: return false
         return v < ZONE_PRICE_MIN_SOM || v > ZONE_PRICE_MAX_SOM
     }
+    val anyBad = remember(zones, typed) { zones.any { f -> zones.any { t -> bad(typed[cellKey(f.id, t.id)]) } } }
 
-    PullRefresh(onRefresh = reload, modifier = Modifier.fillMaxSize()) {
+    PullRefresh(onRefresh = reload, refreshing = refreshing, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
-            if (board == null) item { ListPlaceholder(offline) { reload() } }
-            else if (zones.isEmpty()) item { EmptyState("Avval zona çizing", hint = "Narx ikki faol zona orasida yoziladi: restoran zonasidan mijoz zonasiga.") }
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
+            if (board == null) item(contentType = "placeholder") { ListPlaceholder(offline) { reload() } }
+            else if (zones.isEmpty()) item(contentType = "empty") { EmptyState("Avval zona çizing", hint = "Narx ikki faol zona orasida yoziladi: restoran zonasidan mijoz zonasiga.") }
             else {
-                item {
+                item(contentType = "intro") {
                     AdminCard {
-                        Text("Narx restoran zonasidan mijoz zonasigaça, mijoz tölaydigan yetkaziş narxi. Bös katak = narx yöq (kuryer narxi çiqmaydi).", style = MaterialTheme.typography.bodyMedium)
+                        Text("Narx restoran zonasidan mijoz zonasigaça, mijoz tölaydigan yetkaziş narxi. Böş katak = narx yöq (kuryer narxi çiqmaydi).", style = MaterialTheme.typography.bodyMedium)
                         Row(Modifier.fillMaxWidth()) {
                             Text("Ikki tomonga bir xil narx", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(top = 12.dp))
                             androidx.compose.material3.Switch(checked = both, onCheckedChange = { both = it })
                         }
                     }
                 }
-                items(zones, key = { it.id }) { from ->
+                items(zones, key = { it.id }, contentType = { "zone_prices" }) { from ->
                     AdminCard {
                         Text("${from.name} zonasidan", style = MaterialTheme.typography.titleMedium)
                         zones.forEach { to ->
@@ -709,8 +797,7 @@ private fun PricesSection(board: ZoneBoardResponse?, points: List<RestaurantPoin
                         }
                     }
                 }
-                item {
-                    val anyBad = zones.any { f -> zones.any { t -> bad(typed[cellKey(f.id, t.id)]) } }
+                item(contentType = "save") {
                     if (anyBad) Notice("Narx ${somText(ZONE_PRICE_MIN_SOM)} dan ${somText(ZONE_PRICE_MAX_SOM)} gaça bölsin.", Tone.URGENT)
                     PrimaryButton(
                         "Narxlarni saqlaş", enabled = !saving && !anyBad, loading = saving,
@@ -724,7 +811,7 @@ private fun PricesSection(board: ZoneBoardResponse?, points: List<RestaurantPoin
                         },
                     )
                 }
-                item { QuoteCheckCard(points.orEmpty().filter { it.lat != null }, onMessage) }
+                item(contentType = "quote") { QuoteCheckCard(placedPoints, onMessage) }
             }
         }
     }
@@ -732,7 +819,7 @@ private fun PricesSection(board: ZoneBoardResponse?, points: List<RestaurantPoin
     confirmCells?.let { cells ->
         ConfirmDialog(
             title = "${cells.size} ta narx saqlansinmi?",
-            message = "Yangi narx keyingi buyurtmalardan boşlab işlaydi. Bös qilingan kataklar uçun kuryer narxi çiqmaydi.",
+            message = "Yangi narx keyingi buyurtmalardan boşlab işlaydi. Böş qilingan kataklar uçun kuryer narxi çiqmaydi.",
             confirmText = "Ha, saqlayman", busy = saving, onDismiss = { confirmCells = null },
             onConfirm = {
                 saving = true
@@ -796,7 +883,7 @@ private fun QuoteCheckCard(restaurants: List<RestaurantPointDto>, onMessage: (St
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PointsSection(points: List<RestaurantPointDto>?, offline: Boolean, reload: () -> Unit, onOpen: (EditorTarget) -> Unit, onMessage: (String) -> Unit) {
+private fun PointsSection(points: List<RestaurantPointDto>?, offline: Boolean, refreshing: Boolean, reload: () -> Unit, onOpen: (EditorTarget) -> Unit, onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -805,11 +892,16 @@ private fun PointsSection(points: List<RestaurantPointDto>?, offline: Boolean, r
     var gpsFor by remember { mutableStateOf<RestaurantPointDto?>(null) }
     var pendingFix by remember { mutableStateOf<Pair<RestaurantPointDto, Fix>?>(null) }
     var clearFor by remember { mutableStateOf<RestaurantPointDto?>(null) }
+    var cancelLocation by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    DisposableEffect(Unit) { onDispose { cancelLocation?.invoke() } }
 
     fun findHere(r: RestaurantPointDto) {
+        cancelLocation?.invoke()
         finding = r.id
-        LocationFinder.current(context) { fix, problem ->
+        cancelLocation = LocationFinder.current(context) { fix, problem ->
             finding = null
+            cancelLocation = null
             if (fix != null) pendingFix = r to fix
             else onMessage(
                 when (problem) {
@@ -827,13 +919,13 @@ private fun PointsSection(points: List<RestaurantPointDto>?, offline: Boolean, r
         if (r != null && granted.values.any { it }) findHere(r) else onMessage("Joylaşuvga ruxsat berilmadi.")
     }
 
-    PullRefresh(onRefresh = reload, modifier = Modifier.fillMaxSize()) {
+    PullRefresh(onRefresh = reload, refreshing = refreshing, modifier = Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
-            item { Notice("Kuryer narxi restoran nuqtasidan hisoblanadi. Nuqtasi yöq restoranga kuryer narxi çiqmaydi.", Tone.INFO) }
-            if (points == null) item { ListPlaceholder(offline) { reload() } }
-            else if (points.isEmpty()) item { EmptyState("Faol restoran yöq") }
-            else items(points, key = { it.id }) { r ->
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
+            item(contentType = "info") { Notice("Kuryer narxi restoran nuqtasidan hisoblanadi. Nuqtasi yöq restoranga kuryer narxi çiqmaydi.", Tone.INFO) }
+            if (points == null) item(contentType = "placeholder") { ListPlaceholder(offline) { reload() } }
+            else if (points.isEmpty()) item(contentType = "empty") { EmptyState("Faol restoran yöq") }
+            else items(points, key = { it.id }, contentType = { "point" }) { r ->
                 val lat = r.lat
                 val lng = r.lng
                 AdminCard {

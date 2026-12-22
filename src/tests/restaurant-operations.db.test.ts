@@ -6,6 +6,7 @@ import { buildApp } from '../app.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { attemptKey, setRestaurantPassword } from '../modules/restaurant-auth/service.js';
 import { DEFAULT_WORKING_DAYS } from '../modules/restaurant-operations/service.js';
+import { resumeTimedPauses } from '../modules/restaurant-operations/pause.js';
 import { placeOrder } from '../modules/orders/service.js';
 import { db as appDb } from '../lib/db.js';
 
@@ -89,7 +90,7 @@ test('every operations route requires a valid session', async () => {
 test('a new restaurant reads the defaults', async () => {
   const r = await call('GET', '/operations', ta);
   assert.equal(r.statusCode, 200);
-  assert.deepEqual(r.json(), { isPaused: false, defaultPrepMinutes: 25, timezone: 'Asia/Tashkent', workingDays: DEFAULT_WORKING_DAYS, workingHoursSet: false });
+  assert.deepEqual(r.json(), { isPaused: false, pausedUntil: null, pausedUntilTime: null, pausedUntilToday: null, pauseSecondsLeft: null, defaultPrepMinutes: 25, timezone: 'Asia/Tashkent', workingDays: DEFAULT_WORKING_DAYS, workingHoursSet: false, customerPickupEnabled: true });
 });
 
 test('pause/resume is an idempotent set, persisted, and isolated per tenant', async () => {
@@ -102,6 +103,25 @@ test('pause/resume is an idempotent set, persisted, and isolated per tenant', as
   assert.equal((await call('GET', '/operations', tb)).json().isPaused, false);
   assert.equal((await db.restaurant.findUniqueOrThrow({ where: { id: ids.b! } })).isPaused, false);
   assert.equal((await call('PATCH', '/operations/status', ta, { isPaused: false })).json().isPaused, false);
+});
+
+test('a timed pause ends by itself, can be extended, and never touches an endless one', async () => {
+  const status = (payload: object, token = ta) => call('PATCH', '/operations/status', token, payload);
+  const row = () => db.restaurant.findUniqueOrThrow({ where: { id: ids.a! } });
+  for (const bad of [{ isPaused: false, minutes: 30 }, { isPaused: true, minutes: 30, nextDay: true }, { isPaused: true, minutes: 1 }]) assert.equal((await status(bad)).statusCode, 400);
+  let r = (await status({ isPaused: true, minutes: 60 })).json();
+  assert.ok(r.isPaused && r.pauseSecondsLeft > 3500 && r.pauseSecondsLeft <= 3600 && /^\d\d:\d\d$/.test(r.pausedUntilTime));
+  await Promise.all([status({ isPaused: true, extendMinutes: 30 }), status({ isPaused: true, extendMinutes: 30 })]);
+  r = (await call('GET', '/operations', ta)).json();
+  assert.ok(r.pauseSecondsLeft > 7100 && r.pauseSecondsLeft <= 7200, 'both extensions count');
+  await status({ isPaused: true }, tb); // B: endless
+  await resumeTimedPauses(new Date(Date.now() + 7300_000));
+  assert.deepEqual([(await row()).isPaused, (await row()).pausedUntil], [false, null]);
+  assert.equal((await db.restaurant.findUniqueOrThrow({ where: { id: ids.b! } })).isPaused, true);
+  assert.equal((await status({ isPaused: true, extendMinutes: 30 }, tb)).json().pausedUntil, null, 'an endless pause stays endless');
+  assert.ok((await status({ isPaused: true, nextDay: true })).json().pausedUntil);
+  assert.deepEqual((await status({ isPaused: false })).json().pausedUntil, null);
+  await status({ isPaused: false }, tb);
 });
 
 test('bad bodies are 400 and the restaurant id can never come from the body', async () => {
@@ -118,7 +138,7 @@ test('working hours and prep time persist across sessions and do not leak to ano
   assert.equal(put.statusCode, 200, put.body);
   assert.equal((await call('PATCH', '/operations/prep-time', ta, { defaultPrepMinutes: 40 })).statusCode, 200);
   const fresh = await loginToken(slugA, PW_A);
-  assert.deepEqual((await call('GET', '/operations', fresh)).json(), { isPaused: false, defaultPrepMinutes: 40, timezone: 'Asia/Tashkent', workingDays: days, workingHoursSet: true });
+  assert.deepEqual((await call('GET', '/operations', fresh)).json(), { isPaused: false, pausedUntil: null, pausedUntilTime: null, pausedUntilToday: null, pauseSecondsLeft: null, defaultPrepMinutes: 40, timezone: 'Asia/Tashkent', workingDays: days, workingHoursSet: true, customerPickupEnabled: true });
   assert.deepEqual((await call('GET', '/operations', tb)).json().workingDays, DEFAULT_WORKING_DAYS);
   assert.equal((await call('GET', '/operations', tb)).json().workingHoursSet, false, 'a restaurant that never saved hours is told its schedule is not saved');
   const bad = await call('PUT', '/operations/working-hours', ta, { days: days.map(d => (d.dayOfWeek === 2 ? { ...d, openTime: '22:00', closeTime: '09:00' } : d)) });

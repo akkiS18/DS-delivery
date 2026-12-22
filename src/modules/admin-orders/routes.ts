@@ -8,12 +8,16 @@ import { ADMIN_ACTION_REASONS, ADMIN_ORDER_ACTIONS } from './actions.js';
 import { adminOrderAction } from './service.js';
 
 const codeParams = z.object({ code: z.string().regex(/^[A-Za-z0-9]{3,16}$/) }).strict();
+const idField = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const actBody = z.object({
   action: z.enum(ADMIN_ORDER_ACTIONS),
   expectedStatus: z.string().regex(/^[A-Z_]{3,40}$/),
   reason: z.enum(ADMIN_ACTION_REASONS),
   note: z.string().trim().max(300).optional(),
   rejectReason: z.enum(REJECT_REASONS).optional(),
+  courierId: idField.optional(),
+  taxiCompanyId: idField.optional(),
+  deliveryFeeSom: z.number().int().min(0).max(500_000).optional(),
 }).strict();
 
 /** DS Admin "Boshqarish": the administrator presses a restaurant's or taxi company's order button for them (owner decision 2026-12-16). */

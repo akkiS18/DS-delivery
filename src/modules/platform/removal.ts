@@ -78,7 +78,7 @@ export async function removeRestaurant(input: { adminId: string; restaurantId: s
     const now = new Date();
     await tx.restaurant.update({
       where: { id: r.id },
-      data: { isActive: false, isPaused: true, staffTelegramUserId: null, staffLinkedAt: null, slug: `arxiv-${shortId(r.id)}-${r.slug}`.slice(0, 40) },
+      data: { isActive: false, isPaused: true, pausedUntil: null, staffTelegramUserId: null, staffLinkedAt: null, slug: `arxiv-${shortId(r.id)}-${r.slug}`.slice(0, 40) },
     });
     await tx.card.updateMany({ where: { restaurantId: r.id }, data: { active: false } });
     await tx.restaurantSession.updateMany({ where: { restaurantId: r.id, revokedAt: null }, data: { revokedAt: now } });

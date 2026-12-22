@@ -60,4 +60,15 @@ public class OperationsService
         }
         return res;
     }
+
+    public async Task<Result<OperationsResponseDto>> SetCustomerPickupAsync(bool enabled, CancellationToken ct = default)
+    {
+        var res = await _api.UpdateCustomerPickupAsync(enabled, ct);
+        if (res.IsSuccess && res.Value != null)
+        {
+            CurrentOperations = res.Value;
+            OnOperationsChanged?.Invoke();
+        }
+        return res;
+    }
 }

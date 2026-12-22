@@ -1,3 +1,4 @@
+import { withAdminTopic, type TopicBot } from './admin-topics.js';
 import { supportAdminIds } from '../modules/support/service.js';
 import { formatSom } from '../modules/payment/uzcard.js';
 import type { GmailAlert } from '../modules/payment/gmail.js';
@@ -20,14 +21,14 @@ export function renderGmailAlert(a: GmailAlert): string {
 }
 
 /** Sends a Gmail alert to every support admin. Best effort: a Telegram failure is logged and never thrown. */
-export function gmailAlertSender(bot: { telegram: { sendMessage(chatId: string, text: string): Promise<unknown> } } | undefined, log: (line: string) => void = console.error): (a: GmailAlert) => Promise<void> {
+export function gmailAlertSender(bot: TopicBot | undefined, log: (line: string) => void = console.error): (a: GmailAlert) => Promise<void> {
   return async a => {
     const text = renderGmailAlert(a);
     let admins: string[] = [];
     try { admins = supportAdminIds(); } catch { admins = []; }
     if (!bot || !admins.length) { log(`[GMAIL ALERT, no admin channel] ${a.type}`); return; }
     for (const id of admins) {
-      try { await bot.telegram.sendMessage(id, text); }
+      try { await withAdminTopic(bot, 'MONEY').telegram.sendMessage(id, text); }
       catch (err) { log(`[GMAIL ALERT] send failed: ${err instanceof Error ? err.message.slice(0, 120) : 'error'}`); }
     }
   };

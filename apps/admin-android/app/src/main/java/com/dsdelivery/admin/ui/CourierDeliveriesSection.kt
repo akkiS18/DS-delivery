@@ -28,8 +28,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.admin.AdminApp
 import com.dsdelivery.admin.data.ApiResult
@@ -45,7 +47,8 @@ import com.dsdelivery.admin.ui.kit.Notice
 import com.dsdelivery.admin.ui.kit.PrimaryButton
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.StatusChip
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** Yana > Kuryerlar > Buyurtmalar: active & recent courier deliveries + manual assign/reassign + staging test-order generator. */
@@ -57,12 +60,14 @@ internal fun CourierDeliveriesSection(
 ) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
-    var deliveries by remember { mutableStateOf<List<CourierDeliveryRowDto>?>(null) }
-    var couriers by remember { mutableStateOf<List<CourierRowDto>>(emptyList()) }
-    var restaurants by remember { mutableStateOf(initialRestaurants ?: emptyList()) }
-    var testEnabled by remember { mutableStateOf(false) }
+    val cachedDeliveries = app.cache.courierDeliveries
+    var deliveries by remember { mutableStateOf(cachedDeliveries?.deliveries) }
+    var couriers by remember { mutableStateOf(app.cache.couriers?.couriers ?: emptyList()) }
+    var restaurants by remember { mutableStateOf(initialRestaurants ?: app.cache.restaurantPoints ?: emptyList()) }
+    var testEnabled by remember { mutableStateOf(cachedDeliveries?.testOrdersEnabled ?: app.cache.couriers?.testOrdersEnabled ?: false) }
     var offline by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    val gate = remember { LoadGate() }
     var saving by remember { mutableStateOf(false) }
     var creatingTest by remember { mutableStateOf(false) }
     var assignFor by remember { mutableStateOf<CourierDeliveryRowDto?>(null) }
@@ -72,42 +77,53 @@ internal fun CourierDeliveriesSection(
         if (initialRestaurants != null) restaurants = initialRestaurants
     }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        val d = app.repository.courierDeliveries()
-        val c = app.repository.couriers()
-        if (d is ApiResult.Unauthorized || c is ApiResult.Unauthorized) app.watcher.signOutLocally()
-        if (d is ApiResult.Ok) {
-            deliveries = d.data.deliveries
-            testEnabled = d.data.testOrdersEnabled
-            offline = false
-        } else {
-            offline = true
-        }
-        if (c is ApiResult.Ok) {
-            couriers = c.data.couriers
-            if (d !is ApiResult.Ok) testEnabled = c.data.testOrdersEnabled
-        }
-        if (restaurants.isEmpty()) {
-            val p = app.repository.restaurantPoints()
-            if (p is ApiResult.Ok) restaurants = p.data.restaurants
-        }
-        loading = false
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            load()
-            delay(10_000)
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            val (d, c, p) = coroutineScope {
+                val dDef = async { app.repository.courierDeliveries() }
+                val cDef = async { app.repository.couriers() }
+                val pDef = if (restaurants.isEmpty()) async { app.repository.restaurantPoints() } else null
+                Triple(dDef.await(), cDef.await(), pDef?.await())
+            }
+            if (d is ApiResult.Unauthorized || c is ApiResult.Unauthorized) app.watcher.signOutLocally()
+            if (d is ApiResult.Ok) {
+                app.cache.courierDeliveries = d.data
+                deliveries = d.data.deliveries
+                testEnabled = d.data.testOrdersEnabled
+                offline = false
+            } else {
+                offline = true
+            }
+            if (c is ApiResult.Ok) {
+                app.cache.couriers = c.data
+                couriers = c.data.couriers
+                if (d !is ApiResult.Ok) testEnabled = c.data.testOrdersEnabled
+            }
+            if (p is ApiResult.Ok) {
+                app.cache.restaurantPoints = p.data.restaurants
+                restaurants = p.data.restaurants
+            }
         }
     }
 
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
+    LifecyclePollEffect(intervalMs = 10_000) { load() }
+
+    val activeCouriers = remember(couriers) { couriers.filter { it.isActive } }
+
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
             if (testEnabled) {
-                item {
+                item(contentType = "actions") {
                     PrimaryButton(
                         "Sinov buyurtma yaratiş",
                         onClick = { creatingTest = true },
@@ -118,20 +134,26 @@ internal fun CourierDeliveriesSection(
             }
             val list = deliveries
             if (list == null) {
-                item { ListPlaceholder(offline) { scope.launch { load() } } }
+                item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(force = true) } } }
             } else if (list.isEmpty()) {
-                item {
+                item(contentType = "empty") {
                     EmptyState(
                         "Hozirça kuryer buyurtmalari yöq",
                         hint = if (testEnabled) "«Sinov buyurtma yaratiş» bilan test buyurtma yuboring." else "Yangi buyurtmalar şu yerda körinadi.",
                     )
                 }
             } else {
-                items(list, key = { it.id }) { d ->
+                items(list, key = { it.id }, contentType = { "delivery" }) { d ->
                     val canAssign = d.status == "SEARCHING" || d.status == "OFFERED" || d.status == "ASSIGNED"
                     AdminCard {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("#${d.orderCode} • ${d.restaurant.name}", style = MaterialTheme.typography.titleMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "#${d.orderCode} • ${d.restaurant.name}",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             StatusChip(deliveryStatusLabel(d.status), deliveryStatusTone(d.status))
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -189,7 +211,7 @@ internal fun CourierDeliveriesSection(
                         creatingTest = false
                         val target = res.offeredToName?.let { " → $it" } ?: " (kuryer qidirilmoqda)"
                         onMessage("Sinov buyurtma #${res.orderCode} yaratildi$target")
-                        load()
+                        load(force = true)
                     }
                 }
             },
@@ -217,7 +239,7 @@ internal fun CourierDeliveriesSection(
                             },
                         )
                     }
-                    load()
+                    load(force = true)
                 }
             },
         )
@@ -226,7 +248,7 @@ internal fun CourierDeliveriesSection(
     assignFor?.let { d ->
         AssignCourierDialog(
             delivery = d,
-            couriers = couriers.filter { it.isActive },
+            couriers = activeCouriers,
             busy = saving,
             onDismiss = { assignFor = null },
             onAssign = { courierId ->
@@ -237,7 +259,7 @@ internal fun CourierDeliveriesSection(
                     if (res != null) {
                         assignFor = null
                         onMessage("#${res.orderCode}: ${res.courierName} ga biriktirildi.")
-                        load()
+                        load(force = true)
                     }
                 }
             },
@@ -316,7 +338,7 @@ internal fun CreateTestOrderDialog(
                 if (restaurants.isNotEmpty()) {
                     Text("Restoran", style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        restaurants.take(12).forEach { r ->
+                        restaurants.forEach { r ->
                             FilterChip(
                                 selected = selectedRestaurantId == r.id,
                                 onClick = { selectedRestaurantId = r.id },

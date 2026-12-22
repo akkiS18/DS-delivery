@@ -24,6 +24,9 @@ interface TgWebApp {
   HapticFeedback?: { impactOccurred(style: string): void; notificationOccurred(type: string): void };
   openTelegramLink?(url: string): void;
   openLink?(url: string, options?: { try_browser?: string }): void;
+  isVersionAtLeast?(version: string): boolean;
+  addToHomeScreen?(): void;
+  checkHomeScreenStatus?(cb: (status: string) => void): void;
   onEvent?(name: string, cb: () => void): void;
   offEvent?(name: string, cb: () => void): void;
   showConfirm?(message: string, cb: (ok: boolean) => void): void;
@@ -150,6 +153,18 @@ export function openOutside(url: string): void {
   try { if (tg?.openLink) { tg.openLink(url, { try_browser: 'chrome' }); return; } } catch { /* old clients */ }
   window.open(url, '_blank', 'noopener');
 }
+
+/** What Telegram knows about the Mini App's icon on the phone's home screen. 'unknown' = it can be added, but the phone does not say whether it already was. */
+export type HomeScreenStatus = 'unsupported' | 'unknown' | 'added' | 'missed';
+/** The SDK throws (and logs) when a client older than 8.0 is asked, so the version is checked first. */
+const homeScreenApi = (): TgWebApp | undefined => { const tg = webApp(); return insideTelegram() && tg?.isVersionAtLeast?.('8.0') ? tg : undefined; };
+export function homeScreenStatus(cb: (status: HomeScreenStatus) => void): void {
+  try {
+    homeScreenApi()?.checkHomeScreenStatus?.(s => cb(s === 'added' || s === 'missed' || s === 'unknown' ? s : 'unsupported'));
+  } catch { /* old clients: nothing is offered */ }
+}
+export function addToHomeScreen(): void { try { homeScreenApi()?.addToHomeScreen?.(); } catch { /* old clients */ } }
+export function onHomeScreenAdded(cb: () => void): void { try { homeScreenApi()?.onEvent?.('homeScreenAdded', cb); } catch { /* old clients */ } }
 
 /** The screen's own back step (to its parent route), at the bottom of the back stack. */
 export function setBackButton(visible: boolean, onBack: () => void): () => void {

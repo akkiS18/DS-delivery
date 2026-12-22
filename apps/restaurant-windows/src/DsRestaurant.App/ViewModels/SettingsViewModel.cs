@@ -65,6 +65,15 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isPaused = false;
 
+    [ObservableProperty]
+    private bool _showCustomerPickupOption;
+
+    [ObservableProperty]
+    private bool _customerPickupEnabled;
+
+    [ObservableProperty]
+    private bool _showWorkingHoursUnsetNotice;
+
     public ObservableCollection<WorkingDayViewModel> WorkingDays { get; } = new();
 
     // Payee Cards
@@ -110,7 +119,6 @@ public partial class SettingsViewModel : ViewModelBase
     public async Task InitializeAsync()
     {
         await LoadOperationsAsync();
-        await LoadCardsAsync();
     }
 
     private void SyncOperationsState()
@@ -119,6 +127,12 @@ public partial class SettingsViewModel : ViewModelBase
         if (ops != null)
         {
             IsPaused = ops.IsPaused ?? false;
+            ShowWorkingHoursUnsetNotice = ops.WorkingHoursSet == false;
+            ShowCustomerPickupOption = ops.CustomerPickupEnabled.HasValue;
+            if (ops.CustomerPickupEnabled.HasValue)
+            {
+                CustomerPickupEnabled = ops.CustomerPickupEnabled.Value;
+            }
 
             if (ops.WorkingDays != null && ops.WorkingDays.Count > 0)
             {
@@ -178,6 +192,7 @@ public partial class SettingsViewModel : ViewModelBase
             var res = await _operationsService.UpdateWorkingHoursAsync(list);
             if (res.IsSuccess)
             {
+                ShowWorkingHoursUnsetNotice = false;
                 Message = "Ish vaqtlari saqlandi.";
             }
             else
@@ -187,6 +202,32 @@ public partial class SettingsViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            Message = ex.Message;
+        }
+    }
+
+    [RelayCommand]
+    public async Task ToggleCustomerPickupAsync()
+    {
+        try
+        {
+            bool target = CustomerPickupEnabled;
+            var res = await _operationsService.SetCustomerPickupAsync(target);
+            if (res.IsSuccess)
+            {
+                Message = target
+                    ? "Mijozlar «O‘zim olib ketaman» usulini tanlashi yoqildi."
+                    : "«O‘zim olib ketaman» usuli o‘chirildi.";
+            }
+            else
+            {
+                CustomerPickupEnabled = !target;
+                Message = res.ErrorMessage;
+            }
+        }
+        catch (Exception ex)
+        {
+            CustomerPickupEnabled = !CustomerPickupEnabled;
             Message = ex.Message;
         }
     }

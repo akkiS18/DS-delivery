@@ -3,7 +3,7 @@ import { db } from '../../lib/db.js';
 import type { LandmarkPoint } from '../landmarks/geo.js';
 import { activeLandmarks, landmarkNote } from '../landmarks/service.js';
 import { distanceText, drivingMeters } from '../orders/driving.js';
-import { completeDelivery, respondToTaxi, taxiDispatchDetails } from '../taxi/service.js';
+import { completeDelivery, markTaxiArrived, respondToTaxi, taxiDispatchDetails } from '../taxi/service.js';
 import type { OperatorAction } from '../taxi/workflow.js';
 import { actOnTaxiDemo, demoRequestView, getTaxiDemoRequest, listTaxiDemoRequests } from './demo.js';
 
@@ -12,7 +12,7 @@ export const ACTIVE_STATUSES: TaxiDispatchStatus[] = ['REQUESTED', 'ACCEPTED', '
 const HISTORY_STATUSES: TaxiDispatchStatus[] = ['DELIVERED', 'DECLINED', 'CANCELLED'];
 /** The app rings until the operator answers these: a new request, a late one that must be clarified, one the system could not deliver. */
 const ATTENTION: TaxiDispatchStatus[] = ['REQUESTED', 'CANCELLATION_PENDING', 'NEEDS_HELP'];
-export type AppAction = 'ACCEPT' | 'SENT' | 'NO_TAXI' | 'DELIVERED';
+export type AppAction = 'ACCEPT' | 'SENT' | 'NO_TAXI' | 'DELIVERED' | 'ARRIVED';
 
 const ACTIONS: Partial<Record<TaxiDispatchStatus, AppAction[]>> = {
   REQUESTED: ['ACCEPT', 'NO_TAXI'],
@@ -81,6 +81,9 @@ export async function toRequestView(d: Row, landmarks?: readonly LandmarkPoint[]
       ? { method: 'CASH' as const, payRestaurantSom: o.totalSom }
       : { method: 'CARD' as const, payRestaurantSom: 0, ...(dsPaysTaxi ? { dsPaysTaxi: true } : {}) },
     actions: ACTIONS[d.status] ?? [],
+    // Not in `actions`: the installed apps would show an unknown action as a raw "ARRIVED" button. The new app draws its own button from these two.
+    canArrive: d.status === 'ASSIGNED' && ready && d.arrivedAt === null,
+    arrivedAt: iso(d.arrivedAt),
     deliverBlockedReason: d.status === 'ASSIGNED' && !ready ? ERRORS.BUYURTMA_HALI_TAYYOR_EMAS! : null,
   };
 }
@@ -118,6 +121,7 @@ export async function act(companyId: string, dispatchId: string, action: AppActi
   // An admin "sinov" request has its own tiny state machine: it never reaches respondToTaxi / completeDelivery (no order, no commission, no history).
   const demo = await getTaxiDemoRequest(companyId, dispatchId);
   if (demo) {
+    if (action === 'ARRIVED') return { changed: false, finalStatus: demo.status, fallbackCompany: null, request: demoRequestView(demo) as TaxiRequestView | null };
     const r = await actOnTaxiDemo(demo, action);
     return { changed: r.changed, finalStatus: r.finalStatus, fallbackCompany: null, request: r.request as TaxiRequestView | null };
   }
@@ -128,6 +132,10 @@ export async function act(companyId: string, dispatchId: string, action: AppActi
     if (action === 'DELIVERED') {
       const r = await completeDelivery(actor);
       return { changed: r.changed, finalStatus: 'DELIVERED' as const, fallbackCompany: null, request: await getRequest(companyId, dispatchId) };
+    }
+    if (action === 'ARRIVED') {
+      const r = await markTaxiArrived(actor);
+      return { changed: r.changed, finalStatus: 'ASSIGNED' as const, fallbackCompany: null, request: await getRequest(companyId, dispatchId) };
     }
     const r = await respondToTaxi({ ...actor, action: action as OperatorAction });
     return { changed: r.changed, finalStatus: r.finalStatus, fallbackCompany: r.fallbackCompany, request: await getRequest(companyId, dispatchId) };

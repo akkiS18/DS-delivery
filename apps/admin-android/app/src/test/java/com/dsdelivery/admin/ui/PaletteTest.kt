@@ -20,6 +20,8 @@ class PaletteTest {
             check("$n onSurfaceVariant/surface", p.onSurfaceVariant, p.surface)
             check("$n onSurfaceVariant/background", p.onSurfaceVariant, p.background)
             check("$n onSurfaceVariant/surfaceVariant", p.onSurfaceVariant, p.surfaceVariant)
+            check("$n text on our bubble", p.onSurface, p.bubbleMine)
+            check("$n text on the customer's bubble", p.onSurface, p.bubbleTheirs)
         }
     }
 

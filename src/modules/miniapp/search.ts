@@ -1,6 +1,8 @@
+import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { loadFeeConfig } from '../pricing/config.js';
 import { publicPricing } from '../pricing/fee.js';
+import { customerSale, SALE_SELECT, saleClock, saleState, type SaleClock, type SaleFields } from '../restaurant-catalog/sale-hours.js';
 import { MAX_QUERY_WORDS, rankIds, scoreVocabulary, Vocabulary, words } from './search-text.js';
 import { restaurantCards } from './views.js';
 
@@ -20,9 +22,10 @@ export const RESTAURANT_LIMIT = 6;
 interface Text { name: number[]; extra: number[] }
 interface DishDoc {
   id: string; label: string; priceSom: number; restaurantId: string; categoryId: string | null; categoryName: string | null;
-  isAvailable: boolean; imageUrl: string | null; text: Text;
+  /** The sale fields, not the answer: whether the dish is on sale is computed per query, so a change at 11:00 shows at 11:00 and not at the next rebuild. */
+  sale: SaleFields; imageUrl: string | null; text: Text;
 }
-interface RestaurantDoc { id: string; label: string; text: Text }
+interface RestaurantDoc { id: string; label: string; text: Text; hours: { workingHours: Prisma.JsonValue | null; timezone: string } }
 interface Index {
   builtAt: number; restaurants: RestaurantDoc[]; dishes: DishDoc[];
   vocab: Vocabulary;
@@ -35,11 +38,11 @@ let building: Promise<Index> | null = null;
 
 async function build(): Promise<Index> {
   const [restaurants, products] = await Promise.all([
-    db.restaurant.findMany({ where: { isActive: true }, select: { id: true, name: true } }),
+    db.restaurant.findMany({ where: { isActive: true }, select: { id: true, name: true, workingHours: true, timezone: true } }),
     db.product.findMany({
       where: { archivedAt: null, isPackaging: false, restaurant: { isActive: true } },
       select: {
-        id: true, name: true, priceSom: true, isAvailable: true, categoryId: true, imageUrl: true, restaurantId: true,
+        id: true, name: true, priceSom: true, ...SALE_SELECT, categoryId: true, imageUrl: true, restaurantId: true,
         category: { select: { name: true } }, image: { select: { version: true } }, restaurant: { select: { name: true } },
       },
     }),
@@ -50,10 +53,10 @@ async function build(): Promise<Index> {
     builtAt: Date.now(),
     vocab,
     scoreCache: new Map(),
-    restaurants: restaurants.map(r => ({ id: r.id, label: r.name, text: text(r.name, []) })),
+    restaurants: restaurants.map(r => ({ id: r.id, label: r.name, text: text(r.name, []), hours: { workingHours: r.workingHours, timezone: r.timezone } })),
     dishes: products.map(p => ({
       id: p.id, label: p.name, priceSom: p.priceSom, restaurantId: p.restaurantId, categoryId: p.categoryId, categoryName: p.category?.name ?? null,
-      isAvailable: p.isAvailable,
+      sale: { isAvailable: p.isAvailable, archivedAt: p.archivedAt, saleHours: p.saleHours, saleOverride: p.saleOverride, saleOverrideUntil: p.saleOverrideUntil },
       imageUrl: p.image ? `/api/v1/miniapp/products/${p.id}/image?v=${p.image.version}` : p.imageUrl,
       text: text(p.name, p.category ? [p.restaurant.name, p.category.name] : [p.restaurant.name]),
     })),
@@ -90,10 +93,17 @@ export async function searchCatalog(rawQuery: string, now = new Date()) {
   // Keep only the best DISH_LIMIT while scanning, so a one-letter query over a huge catalogue stays cheap.
   const dishHits: Array<{ doc: DishDoc; score: number }> = [];
   let floor = -Infinity;
+  const clocks = new Map<string, SaleClock>();
+  const hoursOf = new Map(idx.restaurants.map(r => [r.id, r.hours]));
+  const stateOf = (doc: DishDoc) => {
+    let clock = clocks.get(doc.restaurantId);
+    if (!clock) { clock = saleClock(hoursOf.get(doc.restaurantId) ?? { workingHours: null, timezone: '' }, now); clocks.set(doc.restaurantId, clock); }
+    return saleState(doc.sale, clock);
+  };
   for (const doc of idx.dishes) {
     const score = rankIds(scores, doc.text.name, doc.text.extra);
     if (score === null) continue;
-    const adjusted = doc.isAvailable ? score : score - 30; // a dish that cannot be ordered now comes after the ones that can
+    const adjusted = stateOf(doc).onSale ? score : score - 30; // a dish that cannot be ordered now comes after the ones that can
     if (dishHits.length >= DISH_LIMIT && adjusted <= floor) continue;
     dishHits.push({ doc, score: adjusted });
     if (dishHits.length > DISH_LIMIT * 2) { dishHits.sort((a, b) => b.score - a.score); dishHits.length = DISH_LIMIT; floor = dishHits[DISH_LIMIT - 1]!.score; }
@@ -110,8 +120,10 @@ export async function searchCatalog(rawQuery: string, now = new Date()) {
     dishes: dishes.flatMap(({ doc }) => {
       const r = cards.get(doc.restaurantId);
       if (!r) return []; // the restaurant was switched off after the index was built
+      const sale = stateOf(doc);
+      const { saleNote, saleNext } = customerSale(sale, now);
       return [{
-        id: doc.id, name: doc.label, priceSom: doc.priceSom, imageUrl: doc.imageUrl, isAvailable: doc.isAvailable,
+        id: doc.id, name: doc.label, priceSom: doc.priceSom, imageUrl: doc.imageUrl, isAvailable: sale.onSale, saleNote, saleNext,
         categoryId: doc.categoryId, categoryName: doc.categoryName,
         restaurantId: r.id, restaurantName: r.name, isOpen: r.isOpen, closedReason: r.closedReason,
       }];

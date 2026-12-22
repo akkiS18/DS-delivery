@@ -1,4 +1,5 @@
 using System.Windows;
+using DsRestaurant.App.Native;
 using DsRestaurant.Core.Api.Dtos;
 using DsRestaurant.Core.Finance;
 
@@ -9,6 +10,10 @@ public partial class VerifyPaymentDialog : Window
     public VerifyPaymentDialog(OrderDto order)
     {
         InitializeComponent();
+
+        double maxH = Math.Max(300, SystemParameters.WorkArea.Height - 48);
+        MaxHeight = maxH;
+        Height = Math.Min(410, maxH);
 
         int amount = order.PaymentEvidence?.ExpectedAmountSom ?? order.TotalSom;
         AmountText.Text = FinanceFormat.Som(amount);
@@ -29,6 +34,12 @@ public partial class VerifyPaymentDialog : Window
         {
             SignalText.Text = "Signal bor (bank tasdig‘i emas)";
         }
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        TitleBar.Apply(this);
     }
 
     private void Confirm_Click(object sender, RoutedEventArgs e)

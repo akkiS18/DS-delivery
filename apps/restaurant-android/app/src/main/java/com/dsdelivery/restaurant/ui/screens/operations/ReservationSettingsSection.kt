@@ -44,7 +44,8 @@ fun ReservationSettingsSection(
     error: String?,
     onSave: (enabled: Boolean, depositSom: Int) -> Unit,
     onDismissError: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    guard: (() -> Unit) -> Unit = { it() }
 ) {
     var editing by remember { mutableStateOf(false) }
     SettingsSection(
@@ -61,13 +62,13 @@ fun ReservationSettingsSection(
             Switch(
                 checked = settings?.enabled == true,
                 enabled = settings != null && !busy,
-                onCheckedChange = { on -> settings?.let { onSave(on, it.depositSom) } },
+                onCheckedChange = { on -> settings?.let { guard { onSave(on, it.depositSom) } } },
                 colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BrandPrimary)
             )
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = settings != null && !busy) { editing = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = settings != null && !busy) { guard { editing = true } },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

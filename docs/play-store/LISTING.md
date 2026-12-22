@@ -7,23 +7,23 @@ Kategoriya: **Food & Drink**. Teglar: ovqat yetkazish, restoran. Aloqa: sultonxo
 Asosiy til (default): **O'zbekcha (uz)**. Qo'shimcha: Русский (ru-RU), English (en-US).
 
 ## Nom (≤ 30 belgi)
-- uz: `DS Delivery: ovqat yetkazish` (28)
-- ru: `DS Delivery: доставка еды` (25)
-- en: `DS Delivery: Food Delivery` (26)
+- uz: `DS Dostavka: Paxtachi, Ziadin` (29)
+- ru: `DS Dostavka: Пахтачи, Зиадин` (28)
+- en: `DS Dostavka: Paxtachi, Ziadin` (29)
 
 ## Qisqa tavsif (≤ 80 belgi)
-- uz: `Restoranlardan ovqat buyurtma qiling va buyurtmangizni kuzatib boring.` (70)
-- ru: `Заказывайте еду из ресторанов и следите за статусом заказа.` (59)
-- en: `Order food from local restaurants and follow your order status.` (63)
+- uz: `Paxtachi va Ziyovuddin (Ziadin) bo'ylab ovqat va mahsulot yetkazib berish.` (74)
+- ru: `Доставка еды и продуктов в Пахтачи и Зиёвуддин (Зиадин). Онлайн-заказ.` (70)
+- en: `Food and grocery delivery in Paxtachi and Ziyovuddin (Ziadin). Order online.` (76)
 
 ## To'liq tavsif (≤ 4000 belgi)
 
 ### uz
-DS Delivery orqali sevimli restoranlaringiz taomlarini buyurtma qilasiz. Ro'yxatdan o'tish shart emas: ilovani ochib, menyuni ko'rishingiz mumkin.
+DS Dostavka — Paxtachi tumani va Ziyovuddin (Ziadin) bo'ylab restoranlar, kafelar va do'konlardan ovqat hamda oziq-ovqat mahsulotlarini onlayn buyurtma qilish va yetkazib berish (dostavka) xizmati. Ro'yxatdan o'tish shart emas: ilovani ochib, menyuni ko'rishingiz mumkin.
 
 Imkoniyatlar:
-• Restoranlar va ularning menyusi: kategoriyalar, rasmlar, narxlar.
-• Taom yoki restoran nomi bo'yicha qidiruv.
+• Restoranlar, kafelar va do'konlar menyusi: kategoriyalar, rasmlar, narxlar.
+• Taom, mahsulot yoki muassasa nomi bo'yicha qidiruv.
 • Savat va buyurtma berish: manzil va telefon raqamingiz buyurtma uchun so'raladi.
 • Buyurtma holatini kuzatish: restoran qabul qildi, tayyorlanmoqda, yo'lda.
 • To'lov: restoranning kartasiga o'tkazma yoki (restoran ruxsat bergan bo'lsa) naqd pul. To'lov ilova ichida bank kartasi ma'lumotini kiritishni talab qilmaydi.
@@ -38,14 +38,14 @@ Maxfiylik:
 • Reklama va kuzatuv (tahlil) vositalari yo'q.
 • Hisobingizni istalgan vaqtda ilovada o'chirishingiz mumkin: Profil → Hisobni o'chirish.
 
-Mavjud restoranlar va yetkazish hududi restoranlar va yetkazish xizmatlariga bog'liq. Ba'zi taomlar vaqtincha mavjud bo'lmasligi mumkin.
+Mavjud restoranlar, do'konlar va yetkazish hududi (Paxtachi, Ziyovuddin / Ziadin) hamkor muassasalar va yetkazib berish xizmatlariga bog'liq. Ba'zi taomlar yoki mahsulotlar vaqtincha mavjud bo'lmasligi mumkin.
 
 ### ru
-DS Delivery позволяет заказывать блюда из ваших любимых ресторанов. Регистрация не обязательна: откройте приложение и смотрите меню.
+DS Dostavka — сервис доставки еды и продуктов в Пахтачи (Paxtachi) и Зиёвуддине (Зиадин / Ziadin). Заказывайте блюда и товары онлайн из местных ресторанов, кафе и магазинов. Регистрация не обязательна: откройте приложение и смотрите меню.
 
 Возможности:
-• Рестораны и их меню: категории, фото, цены.
-• Поиск по названию блюда или ресторана.
+• Рестораны, кафе и магазины с меню: категории, фото, цены.
+• Поиск по названию блюда, товара или заведения.
 • Корзина и оформление заказа: для заказа нужны адрес и номер телефона.
 • Статус заказа: ресторан принял, готовит, в пути.
 • Оплата: перевод на карту ресторана или (если ресторан разрешил) наличными. Вводить данные банковской карты в приложении не нужно.
@@ -60,14 +60,14 @@ DS Delivery позволяет заказывать блюда из ваших �
 • Рекламы и средств аналитики/слежки нет.
 • Удалить аккаунт можно в любой момент в приложении: Профиль → Удалить аккаунт.
 
-Список ресторанов и зона доставки зависят от ресторанов и служб доставки. Некоторые блюда могут быть временно недоступны.
+Список ресторанов, магазинов и зона доставки зависят от заведений и служб доставки. Некоторые блюда и товары могут быть временно недоступны.
 
 ### en
-DS Delivery lets you order dishes from your favourite restaurants. No sign-up is needed: open the app and browse the menus.
+DS Dostavka lets you order food and groceries online in Paxtachi and Ziyovuddin (Ziadin) from local restaurants, cafes, and shops. No sign-up is needed: open the app and browse the menus.
 
 Features:
-• Restaurants and their menus: categories, photos, prices.
-• Search by dish or restaurant name.
+• Restaurants, cafes, and shops with menus: categories, photos, and prices.
+• Search by dish, product, or venue name.
 • Cart and checkout: your address and phone number are needed to place an order.
 • Order status: accepted by the restaurant, being prepared, on the way.
 • Payment: a transfer to the restaurant's card or, where the restaurant allows it, cash. The app never asks for your bank card details.
@@ -82,7 +82,7 @@ Privacy:
 • No ads and no analytics or tracking tools.
 • You can delete your account at any time in the app: Profile → Delete account.
 
-Available restaurants and the delivery area depend on the restaurants and delivery services. Some dishes may be temporarily unavailable.
+Available restaurants, shops, and the delivery area depend on the venues and delivery services. Some dishes or products may be temporarily unavailable.
 
 ## Grafika (docs/play-store/ papkasida)
 - `icon-512.png` — 512×512 do'kon ikonkasi (ilova ikonkasi bilan bir xil logotip).

@@ -17,7 +17,10 @@ data class CreateProductRequestDto(
     @SerializedName("categoryId")
     val categoryId: String? = null,
     @SerializedName("isAvailable")
-    val isAvailable: Boolean = true
+    val isAvailable: Boolean = true,
+    // left out of the JSON when null, so an older server still accepts the request
+    @SerializedName("saleHours")
+    val saleHours: SaleHoursDto? = null
 )
 
 // Stage 5B strict product update payload: requires version for optimistic concurrency; no imageUrl.

@@ -77,6 +77,8 @@ after(async () => {
   await db.order.deleteMany({ where: { id: { in: orders } } });
   await db.card.deleteMany({ where: { id: { in: [ids.platformCard, ids.ownCard] } } });
   await db.customer.deleteMany({ where: { id: ids.customer } });
+  await db.catalogEvent.deleteMany({ where: { restaurantId: { in: rids } } });
+  await db.product.deleteMany({ where: { restaurantId: { in: rids } } });
   await db.restaurant.deleteMany({ where: { id: { in: rids } } }); // sessions, credentials and PINs cascade
   for (const [k, v] of [['SUPPORT_ADMIN_1_TELEGRAM_ID', saved.a1], ['SUPPORT_ADMIN_2_TELEGRAM_ID', saved.a2]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
   await app.close();
@@ -263,4 +265,56 @@ test('the history: delivered orders and recorded payouts, newest first, filtered
   assert.equal((await financeLedger(ids.pool, { filter: 'all', limit: 50, from: today, to: today })).totals.orders, 3);
   assert.equal((await financeLedger(ids.pool, { filter: 'all', limit: 50, to: '2020-01-01' })).totals.orders, 0);
   assert.equal((await financeLedger(ids.own, { filter: 'all', limit: 50 })).items.every(i => i.kind === 'INCOME' && i.source === 'own'), true);
+});
+
+test('the code protects dish prices and removal, working hours and reservations once the manager saves it', async () => {
+  const slug = `fp-hist-${tag}`;
+  const product = await db.product.create({ data: { restaurantId: ids.hist, name: `Osh ${tag}`, priceSom: 30_000 } });
+  await db.restaurant.update({ where: { id: ids.hist }, data: { isPaused: true } }); // a live price changes only while paused
+  const issued = await issueFinancePin({ adminId: ADMIN, restaurantId: ids.hist });
+  assert.equal(issued.result, 'ISSUED');
+  const pin = (issued as { pin: string }).pin;
+  const ip = `10.77.${randomInt(1, 250)}.${randomInt(1, 250)}`; ips.push(ip);
+  const login = await app.inject({ method: 'POST', url: '/api/v1/restaurant/auth/login', remoteAddress: ip, payload: { slug, password: PW } });
+  assert.equal(login.statusCode, 200, login.body);
+  const headers = { authorization: `Bearer ${login.json().accessToken}` };
+  const call = (method: 'GET' | 'PUT' | 'POST' | 'DELETE' | 'PATCH', path: string, payload?: object) => app.inject({ method, url: `/api/v1/restaurant${path}`, headers, ...(payload ? { payload } : {}) });
+  const edit = async (priceSom: number, name = product.name) => {
+    const { version } = await db.product.findUniqueOrThrow({ where: { id: product.id } });
+    return call('PUT', `/products/${product.id}`, { name, description: null, priceSom, categoryId: null, version });
+  };
+  const days = [1, 2, 3, 4, 5, 6, 7].map(dayOfWeek => ({ dayOfWeek, isOpen: true, openTime: '09:00', closeTime: '22:00' }));
+
+  // Never chosen: the app is told to ask, the server does not insist (an installed older app keeps working).
+  assert.deepEqual((await call('GET', '/finance/state')).json().locks, { menu: true, hours: true, logout: true });
+  assert.equal((await edit(31_000)).statusCode, 200);
+
+  // The choice itself needs the code.
+  const all = { menu: true, hours: true, logout: true };
+  assert.equal((await call('PUT', '/finance/locks', all)).statusCode, 423);
+  assert.equal((await call('POST', '/finance/unlock', { pin })).statusCode, 200);
+  assert.equal((await call('PUT', '/finance/locks', { ...all, extra: 1 })).statusCode, 400);
+  assert.deepEqual((await call('PUT', '/finance/locks', all)).json().locks, all);
+  assert.equal((await call('POST', '/finance/lock')).statusCode, 204);
+
+  // Locked: price, removal, hours, reservations. Name, the switch and the pause stay open.
+  assert.equal((await edit(32_000)).statusCode, 423);
+  assert.equal((await call('DELETE', `/products/${product.id}`)).statusCode, 423);
+  assert.equal((await call('PUT', '/operations/working-hours', { days })).statusCode, 423);
+  assert.equal((await call('PUT', '/reservations/settings', { enabled: false, depositSom: 100_000 })).statusCode, 423);
+  assert.equal((await db.product.findUniqueOrThrow({ where: { id: product.id } })).priceSom, 31_000);
+  assert.equal((await edit(31_000, `Palov ${tag}`)).statusCode, 200);
+  assert.equal((await call('PATCH', `/products/${product.id}/availability`, { isAvailable: false })).statusCode, 200);
+  assert.equal((await call('PATCH', '/operations/status', { isPaused: true })).statusCode, 200);
+
+  // Open again: works.
+  await call('POST', '/finance/unlock', { pin });
+  assert.equal((await edit(32_000)).statusCode, 200);
+  assert.equal((await call('PUT', '/operations/working-hours', { days })).statusCode, 200);
+
+  // Another restaurant's lock never applies here, and one part can be opened to everybody.
+  assert.deepEqual((await call('PUT', '/finance/locks', { ...all, menu: false })).json().locks, { ...all, menu: false });
+  await call('POST', '/finance/lock');
+  assert.equal((await edit(33_000)).statusCode, 200);
+  assert.equal((await call('PUT', '/operations/working-hours', { days })).statusCode, 423);
 });

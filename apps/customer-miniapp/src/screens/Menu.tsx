@@ -2,17 +2,22 @@ import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { CalendarClock, ChevronLeft, ChevronRight, Clock3, Plus, Star, UtensilsCrossed } from 'lucide-react';
 import { PriceTag } from '../components/FeeProgress';
 import { RestaurantPhoto } from '../components/RestaurantPhoto';
-import { Button, Empty, ErrorBox, Icon, Qty, Sheet, Skeletons } from '../components/ui';
+import { MenuCategoriesSkeleton, MenuDishesSkeleton } from '../components/Skeletons';
+import { SmoothImage } from '../components/SmoothImage';
+import { AverageStars, RatingLine } from '../components/Stars';
+import { Button, Empty, ErrorBox, Icon, Qty, Sheet } from '../components/ui';
 import { api } from '../lib/api';
 import { cartBase, catalogAction, qtyOf } from '../lib/cart';
 import { CATEGORY_ART, PROMO_COLORS, cardColors, categoryArtKey, type ArtKey } from '../lib/categoryArt';
 import { FLAT_PRICING, referenceUnitPrice, unitPrice } from '../lib/fee';
 import { openUntilText, opensText, som } from '../lib/format';
 import { mediaUrl } from '../lib/platform';
-import { ratingText } from '../lib/rating';
+import { dayText } from '../lib/history';
+import { ratingParts, ratingText } from '../lib/rating';
 import type { Route } from '../lib/router';
 import { confirmDialog, haptic } from '../lib/telegram';
-import type { Product } from '../lib/types';
+import { fromText, menuStartsAt, onSaleFirst, saleBadge } from '../lib/saleHours';
+import type { MenuResponse, Product } from '../lib/types';
 import { useApp, useLoad } from '../state';
 import { t } from '../i18n';
 
@@ -32,7 +37,21 @@ export const isDealGroup = (name: string): boolean => /^\s*(aksiya|акция|а
 
 export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route, o?: { replace?: boolean }) => void }) {
   const { cart, dispatch, toast } = useApp();
-  const { data, error, loading, reload } = useLoad(signal => api.menu(id, signal), [id]);
+  const { data: loaded, error, loading, reload } = useLoad(signal => api.menu(id, signal), [id]);
+  // A dish that starts at 11:00 lights up at 11:00 on an open screen: the server says when the menu changes next. A refresh that fails keeps what is shown and tries again.
+  const [fresh, setFresh] = useState<MenuResponse | null>(null);
+  const data = fresh && loaded && fresh.restaurant.id === loaded.restaurant.id ? fresh : loaded;
+  const [retry, setRetry] = useState(0);
+  useEffect(() => { setFresh(null); }, [loaded]);
+  useEffect(() => {
+    const seconds = retry > 0 ? 30 : data?.nextChangeInSeconds;
+    if (!seconds) return;
+    const ac = new AbortController();
+    const timer = window.setTimeout(() => {
+      api.menu(id, ac.signal).then(m => { setFresh(m); setRetry(0); }, () => { if (!ac.signal.aborted) setRetry(n => n + 1); });
+    }, Math.min(seconds + 1, 7 * 86_400 / 2) * 1000);
+    return () => { window.clearTimeout(timer); ac.abort(); };
+  }, [data, id, retry]);
   const [detail, setDetail] = useState<string | null>(null); // id of the dish whose big card is open
 
   // The fee model is part of the menu: keep the cart pricing in step with what the server uses now.
@@ -58,7 +77,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
   const showGrid = groups.length > 1;
   const active = showGrid ? groups.find(g => g.id === cat) ?? null : null;
   const visible = useMemo(() => {
-    const products = data?.products ?? [];
+    const products = onSaleFirst(data?.products ?? []);
     if (!showGrid) return products;
     if (!active) return [];
     if (active.id === PROMO_CATEGORY) return products.filter(p => promoIds.has(p.id));
@@ -66,9 +85,10 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
     return active.id === OTHER_CATEGORY ? products.filter(p => !p.categoryId || !known.has(p.categoryId)) : products.filter(p => p.categoryId === active.id);
   }, [data, showGrid, active, promoIds]);
 
-  if (loading && !data) return <div className="page"><Skeletons n={5} /></div>;
+  if (loading && !data) return cat ? <MenuDishesSkeleton /> : <MenuCategoriesSkeleton />;
   if (error || !data) return <div className="page"><ErrorBox error={error} onRetry={reload} /></div>;
   const r = data.restaurant;
+  const startsAt = r.isOpen ? menuStartsAt(data.products) : null;
 
   const add = async (p: Product) => {
     if (!r.isOpen || !p.isAvailable) return;
@@ -76,7 +96,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
       const ok = await confirmDialog(t('Savatda boshqa restorandan mahsulotlar bor. Savatni tozalab, bu restorandan boshlaymizmi?'));
       if (!ok) return;
     }
-    dispatch({ type: 'add', restaurantId: r.id, restaurantName: r.name, product: { id: p.id, name: p.name, priceSom: p.priceSom, packaging: p.packaging ?? null, description: p.description, oldPriceSom: p.oldPriceSom ?? null } });
+    dispatch({ type: 'add', restaurantId: r.id, restaurantName: r.name, product: { id: p.id, name: p.name, priceSom: p.priceSom, packaging: p.packaging ?? null, description: p.description, oldPriceSom: p.oldPriceSom ?? null, imageUrl: p.imageUrl ?? null } });
   };
   const inThisCart = cart.restaurantId === r.id;
   const pricing = data.pricing ?? cart.pricing ?? FLAT_PRICING;
@@ -98,7 +118,6 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
             <h1>{r.name}</h1>
             <div className="row" style={{ gap: 8 }}>
               <span className={`badge ${r.isOpen ? 'open' : 'closed'}`}>{stateLabel}</span>
-              {ratingText(r.rating) && <span className="rrate on-photo"><Icon as={Star} size={15} className="star on" />{ratingText(r.rating)}</span>}
             </div>
           </div>
         </header>
@@ -126,9 +145,30 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
           <span className="closedcard-ico" aria-hidden><Icon as={Clock3} size={26} /></span>
           <div className="closedcard-text">
             <strong>{r.closedReason === 'HOURS' ? t('Restoran hozir yopiq') : t('Vaqtincha yopiq')}</strong>
-            <span>{r.closedReason === 'HOURS' ? `${opensText(r.opensNext)}.` : t('Restoran vaqtincha buyurtma qabul qilmayapti.')} {t('Menyuni ko‘rishingiz mumkin.')}</span>
+            <span>{r.closedReason === 'HOURS' ? `${opensText(r.opensNext)}.` : `${t('Restoran vaqtincha buyurtma qabul qilmayapti.')}${r.opensNext ? ` ${opensText(r.opensNext)}.` : ''}`} {t('Menyuni ko‘rishingiz mumkin.')}</span>
           </div>
         </section>
+      )}
+      {startsAt && (
+        <section className="closedcard" role="status">
+          <span className="closedcard-ico" aria-hidden><Icon as={Clock3} size={26} /></span>
+          <div className="closedcard-text">
+            <strong>{t('Hozircha taom yo‘q')}</strong>
+            <span>{t('{from} boshlanadi.', { from: fromText(startsAt) })} {t('Menyuni ko‘rishingiz mumkin.')}</span>
+          </div>
+        </section>
+      )}
+      {!active && r.rating !== undefined && (
+        // The reviews: numbers and the newest text; a tap opens all of them (and the form).
+        <button type="button" className="card revcard" onClick={() => go?.({ name: 'reviews', id })}>
+          <span className="revcard-top">
+            {r.rating
+              ? <><strong className="revcard-avg">{r.rating.avg.toFixed(1)}</strong><span className="revcard-mid"><AverageStars avg={r.rating.avg} /><span className="sub small">{ratingParts(r.rating)}</span></span></>
+              : <span className="revcard-mid"><RatingLine rating={null} /><span className="sub small">{t('Birinchi bo‘lib fikringizni yozing.')}</span></span>}
+            <span className="revcard-go">{t('Sharhlar')}<Icon as={ChevronRight} size={18} /></span>
+          </span>
+          {r.latestReview && <span className="revcard-last"><span className="revcard-note">“{r.latestReview.note}”</span><span className="sub small">{t('Mijoz')} • {dayText(r.latestReview.at, Date.now())}</span></span>}
+        </button>
       )}
       {r.reservation && !active && (
         <button type="button" className="helpbar" onClick={() => go?.({ name: 'reserve', id })}><Icon as={CalendarClock} size={18} /><span>{t('Joy bron qilish • oldindan to‘lov {sum}', { sum: som(r.reservation.depositSom) })}</span><Icon as={ChevronRight} size={18} /></button>
@@ -164,6 +204,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
       {(!showGrid || active) && visible.length === 0 && <Empty icon={<Icon as={UtensilsCrossed} size={44} />} title={t('Bu toifada mahsulot yo‘q')} />}
       {visible.map(p => {
         const q = inThisCart ? qtyOf(cart, p.id) : 0;
+        const badge = saleBadge(p);
         const orderable = r.isOpen && p.isAvailable;
         // The price the dish has at the current basket (the first-rate price while the basket is empty); the earlier price is crossed out once it got cheaper.
         const first = referenceUnitPrice(p.priceSom, pricing);
@@ -171,15 +212,16 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
         return (
           <div key={p.id} className={`card product menu-dish ${p.isAvailable ? '' : 'muted'}`} onClick={() => setDetail(p.id)}>
             {p.imageUrl
-              ? <img className="img" src={mediaUrl(p.imageUrl, 320) ?? ''} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
+              ? <SmoothImage className="img" src={mediaUrl(p.imageUrl, 320) ?? ''} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
               : <div className="img" aria-hidden><Icon as={UtensilsCrossed} size={30} /></div>}
             <div className="grow stack" style={{ gap: 4 }}>
               <div className="bold"><button type="button" className="dishlink" onClick={e => { e.stopPropagation(); setDetail(p.id); }} aria-haspopup="dialog">{p.name}</button>{promoIds.has(p.id) && <span className="badge promo-badge">1+1</span>}</div>
               {p.description && <div className="desc">{p.description}</div>}
               {p.packaging && <div className="sub small">{packagingNote(p.packaging)}</div>}
+              {p.isAvailable && p.saleEndsAt && <div className="sale-ends"><Icon as={Clock3} size={13} />{t('{time} gacha', { time: p.saleEndsAt })}</div>}
               <div className="row between" style={{ marginTop: 'auto' }} onClick={e => e.stopPropagation()}>
                 <PriceTag unitSom={unit} referenceSom={Math.max(first, unit, p.oldPriceSom && p.oldPriceSom > p.priceSom ? referenceUnitPrice(p.oldPriceSom, pricing) : 0)} />
-                {!p.isAvailable ? <span className="badge closed">{t('Mavjud emas')}</span>
+                {badge ? <span className={`badge closed ${badge.later ? 'later' : ''}`}>{badge.later && <Icon as={Clock3} size={13} />}{badge.text}</span>
                   : q > 0 ? <Qty value={q} onInc={() => dispatch({ type: 'inc', productId: p.id })} onDec={() => dispatch({ type: 'dec', productId: p.id })} />
                   : <button type="button" className="addfab" disabled={!orderable} aria-label={`${p.name} — ${t('Qo‘shish')}`} onClick={() => { haptic.tap(); void add(p); if (!r.isOpen) toast(t('Restoran hozir yopiq')); }}><Icon as={Plus} size={22} /></button>}
               </div>
@@ -191,6 +233,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
       {detail && (() => {
         const p = (data.products ?? []).find(x => x.id === detail);
         if (!p) return null;
+        const badge = saleBadge(p);
         const q = inThisCart ? qtyOf(cart, p.id) : 0;
         const orderable = r.isOpen && p.isAvailable;
         const first = referenceUnitPrice(p.priceSom, pricing);
@@ -198,14 +241,14 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
         return (
           <Sheet title={p.name} onClose={() => setDetail(null)}>
             <div className="stack">
-              {p.imageUrl && <img className="dish-photo" src={mediaUrl(p.imageUrl, 720) ?? ''} alt="" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
+              {p.imageUrl && <SmoothImage className="dish-photo" src={mediaUrl(p.imageUrl, 720) ?? ''} alt="" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
               <div className="row between">
                 <PriceTag unitSom={unit} referenceSom={Math.max(first, unit, p.oldPriceSom && p.oldPriceSom > p.priceSom ? referenceUnitPrice(p.oldPriceSom, pricing) : 0)} />
                 {promoIds.has(p.id) && <span className="badge promo-badge">1+1</span>}
               </div>
               {p.description && <p className="dish-desc">{p.description}</p>}
               {p.packaging && <div className="dish-extra"><span>{packagingNote(p.packaging)}</span></div>}
-              {!p.isAvailable && <span className="badge closed">{t('Mavjud emas')}</span>}
+              {badge ? <span className={`badge closed ${badge.later ? 'later' : ''}`}>{badge.later && <Icon as={Clock3} size={13} />}{badge.text}</span> : p.saleEndsAt && <div className="sale-ends"><Icon as={Clock3} size={13} />{t('{time} gacha', { time: p.saleEndsAt })}</div>}
               {p.isAvailable && !r.isOpen && <div className="banner warn" role="status">{t('Restoran hozir yopiq')}</div>}
               {q > 0
                 ? <div className="dish-actions"><Qty value={q} onInc={() => dispatch({ type: 'inc', productId: p.id })} onDec={() => dispatch({ type: 'dec', productId: p.id })} /><Button onClick={() => setDetail(null)}>{t('Tayyor')}</Button></div>

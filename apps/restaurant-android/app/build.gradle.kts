@@ -122,7 +122,17 @@ dependencies {
     // Image loading
     implementation("io.coil-kt:coil-compose:2.6.0")
 
+    // Firebase Cloud Messaging (high-priority wake push; active once app/google-services.json is present)
+    implementation(platform("com.google.firebase:firebase-bom:33.1.2"))
+    implementation("com.google.firebase:firebase-messaging-ktx")
+
     // Debugging & Compose Preview
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+    // The debug build has its own id (.debug) that is not registered in Firebase: it builds without push instead of failing.
+    tasks.matching { it.name == "processDebugGoogleServices" }.configureEach { enabled = false }
 }

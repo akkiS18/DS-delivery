@@ -106,8 +106,8 @@ class Repository(private val session: SessionStore) {
     suspend fun track(points: List<TrackPointDto>): ApiResult<TrackResponse> = call { api.track(TrackRequest(points)) }
     suspend fun acceptOffer(id: String, lat: Double?, lng: Double?): ApiResult<Unit> = call { api.acceptOffer(id, OptionalLocationRequest(lat, lng)) }
     suspend fun declineOffer(id: String): ApiResult<Unit> = call { api.declineOffer(id) }
-    suspend fun pickedUp(id: String, lat: Double?, lng: Double?, mock: Boolean = false): ApiResult<Unit> =
-        call { api.pickedUp(id, OptionalLocationRequest(lat, lng, mock.orNull())) }
+    suspend fun pickedUp(id: String, lat: Double?, lng: Double?, mock: Boolean = false, code: String? = null): ApiResult<Unit> =
+        call { api.pickedUp(id, OptionalLocationRequest(lat, lng, mock.orNull(), code)) }
     suspend fun arrived(id: String, lat: Double, lng: Double, mock: Boolean = false): ApiResult<Unit> =
         call { api.arrived(id, LocationRequest(lat, lng, mock = mock.orNull())) }
     suspend fun delivered(id: String, lat: Double, lng: Double, mock: Boolean = false): ApiResult<Unit> =

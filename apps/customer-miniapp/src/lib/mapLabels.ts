@@ -13,6 +13,8 @@ export interface LabelInput {
   y: number;
   text: string;
   priority: number;
+  /** Measured width of the drawn name; without it the width is estimated from the number of letters. */
+  width?: number;
 }
 
 export interface PlacedLabel {
@@ -99,6 +101,8 @@ export function computeLabelLayout(
   items: readonly LabelInput[],
   zoom: number,
   viewport: { width: number; height: number },
+  /** Things names must not cover (pins, the minutes bubble). */
+  obstacles: readonly Rect[] = [],
 ): LabelLayout {
   if (zoom < 14) return { mode: 'hidden', placed: [] };
   if (zoom < 15.2) return { mode: 'dot', placed: [] };
@@ -118,12 +122,13 @@ export function computeLabelLayout(
     right: it.x + ICON_RESERVE,
     bottom: it.y + ICON_RESERVE,
   }));
+  for (const o of obstacles) occupied.push({ left: o.left, top: o.top, right: o.right, bottom: o.bottom });
 
   const sorted = [...visible].sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
   const placed: PlacedLabel[] = [];
 
   for (const it of sorted) {
-    const w = estimateLabelWidth(it.text);
+    const w = it.width ?? estimateLabelWidth(it.text);
     const h = LABEL_H;
     const cands = candidatesFor(it.x, it.y, w, h);
 

@@ -4,7 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dsdelivery.restaurant.data.api.ApiConfig
 import com.dsdelivery.restaurant.data.model.CardNumber
+import android.os.SystemClock
+import com.dsdelivery.restaurant.data.api.dto.UpdateStatusRequestDto
+import com.dsdelivery.restaurant.data.api.dto.toRequest
+import com.dsdelivery.restaurant.data.model.PauseChoice
 import com.dsdelivery.restaurant.data.model.PayeeCard
+import com.dsdelivery.restaurant.data.model.RestaurantOperationsConfig
 import com.dsdelivery.restaurant.data.model.PayeeCardStatus
 import com.dsdelivery.restaurant.data.model.Resource
 import com.dsdelivery.restaurant.data.model.WorkingDay
@@ -13,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class OperationsViewModel(
@@ -88,22 +95,27 @@ class OperationsViewModel(
         }
     }
 
+    private var operationsLoaded = false
+    private var pauseEnd: Job? = null
+
     fun loadOperations() {
         val restaurant = repository.getSessionRestaurant()
         _uiState.update {
             it.copy(
                 restaurantName = restaurant?.name ?: "",
                 restaurantSlug = restaurant?.slug ?: "",
-                isPaused = restaurant?.isPaused ?: false
+                // The sign-in answer is only a first guess: once the server has been asked, its last answer stays until the next one.
+                isPaused = if (operationsLoaded) it.isPaused else restaurant?.isPaused ?: false
             )
         }
 
         viewModelScope.launch {
             when (val result = repository.getOperationsConfig()) {
                 is Resource.Success -> {
+                    operationsLoaded = true
+                    showPause(result.data)
                     _uiState.update {
                         it.copy(
-                            isPaused = result.data.isPaused,
                             defaultPrepMinutes = result.data.defaultPrepMinutes,
                             workingDays = result.data.workingDays,
                             workingHoursSet = result.data.workingHoursSet,
@@ -128,33 +140,44 @@ class OperationsViewModel(
         }
     }
 
-    fun confirmTogglePause() {
-        val target = _uiState.value.pendingPauseState
-        _uiState.update { it.copy(showPauseConfirmDialog = false) }
-        applyPause(target)
+    fun pause(choice: PauseChoice) {
+        dismissPauseDialog()
+        changePause(choice.toRequest(), "Qabul to‘xtatildi")
     }
 
-    /** The pause switch on the Orders screen (it asks for its own confirmation). */
-    fun setPaused(target: Boolean) = applyPause(target)
+    fun extendPause() = changePause(UpdateStatusRequestDto(isPaused = true, extendMinutes = 30), "Tanaffus 30 daqiqaga uzaytirildi")
 
-    private fun applyPause(target: Boolean) {
+    fun resume() {
+        dismissPauseDialog()
+        changePause(UpdateStatusRequestDto(isPaused = false), "Qabul yoqildi")
+    }
+
+    /** Shows the pause and, when it has an end, asks the server again right after that moment (the server itself opens the restaurant). */
+    private fun showPause(config: RestaurantOperationsConfig) {
+        _uiState.update {
+            // The bar shows how much of the whole pause is left: a reload in the middle must not make it full again.
+            val before = it.timedPause
+            val same = before != null && config.timedPause != null && kotlin.math.abs(before.endsAt - config.timedPause.endsAt) < 5_000
+            it.copy(isPaused = config.isPaused, timedPause = if (same) before else config.timedPause)
+        }
+        pauseEnd?.cancel()
+        val timed = config.timedPause ?: return
+        pauseEnd = viewModelScope.launch {
+            delay(timed.leftMs(SystemClock.elapsedRealtime()) + 2_000)
+            loadOperations()
+        }
+    }
+
+    private fun changePause(request: UpdateStatusRequestDto, done: String) {
+        if (_uiState.value.pauseBusy) return
+        _uiState.update { it.copy(pauseBusy = true) }
         viewModelScope.launch {
-            when (val result = repository.updateRestaurantStatus(target)) {
+            when (val result = repository.updateRestaurantStatus(request)) {
                 is Resource.Success -> {
-                    _uiState.update {
-                        it.copy(
-                            isPaused = target,
-                            infoMessage = if (target) "Qabul to‘xtatildi" else "Qabul yoqildi"
-                        )
-                    }
+                    showPause(result.data)
+                    _uiState.update { it.copy(pauseBusy = false, infoMessage = done) }
                 }
-                is Resource.Error -> {
-                    _uiState.update {
-                        it.copy(
-                            backendNotice = result.message
-                        )
-                    }
-                }
+                is Resource.Error -> _uiState.update { it.copy(pauseBusy = false, backendNotice = result.message) }
                 Resource.Loading -> {}
             }
         }

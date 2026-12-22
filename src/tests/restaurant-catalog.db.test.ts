@@ -6,6 +6,7 @@ import { buildApp } from '../app.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { attemptKey, hashToken, setRestaurantPassword } from '../modules/restaurant-auth/service.js';
 import { db as appDb } from '../lib/db.js';
+import { localTime } from '../modules/restaurant-operations/hours.js';
 
 process.env.RESTAURANT_LOGIN_MAX_FAILURES = '50';
 process.env.RESTAURANT_LOGIN_IP_MAX_FAILURES = '1000';
@@ -66,6 +67,7 @@ after(async () => {
 const ROUTES: Array<['GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', string, unknown?]> = [
   ['GET', '/products'], ['POST', '/products', { name: 'Nope', priceSom: 1000 }], ['PUT', '/products/x1', {}],
   ['PATCH', '/products/x1/availability', { isAvailable: true }], ['DELETE', '/products/x1'],
+  ['PUT', '/products/x1/sale-hours', {}], ['POST', '/products/sale-hours', {}], ['PUT', '/products/x1/sale-override', {}],
   ['GET', '/categories'], ['POST', '/categories', { name: 'Nope' }], ['PUT', '/categories/x1', {}], ['DELETE', '/categories/x1'],
 ];
 
@@ -199,6 +201,70 @@ test('availability is an idempotent set: repeats change nothing and write no aud
   assert.equal((await set(true, 0)).statusCode, 409);
   assert.equal((await set(true, 1)).json().isAvailable, true);
   assert.equal((await call('PATCH', `/products/${p.id}/availability`, ta, { isAvailable: 'yes' })).statusCode, 400);
+});
+
+const DAYS = [1, 2, 3, 4, 5, 6, 7];
+/** Hours that never include this moment (whatever time the test runs) and hours that always do. */
+const NEVER_NOW = () => {
+  const { dayOfWeek } = localTime(new Date(), 'Asia/Tashkent');
+  return { ranges: [{ days: [((dayOfWeek + 2) % 7) + 1], from: '11:00', to: '12:00' }] };
+};
+const ALWAYS = { ranges: [{ days: DAYS, from: '00:00', to: '24:00' }] };
+
+test('sale hours: set, conflict, remove; the raw switch does not move and the state is computed', async () => {
+  const p = await mkProduct(ta);
+  assert.equal(p.saleHours, null);
+  assert.deepEqual([p.saleState.onSale, p.isPackaging], [true, false]);
+  const put = (saleHours: unknown, version: number) => call('PUT', `/products/${p.id}/sale-hours`, ta, { saleHours, version });
+  const set = (await put(NEVER_NOW(), 0)).json();
+  assert.deepEqual([set.isAvailable, set.saleState.onSale, set.saleState.reason, set.version], [true, false, 'HOURS', 1]);
+  assert.equal(set.saleState.next.time, '11:00');
+  assert.ok(set.saleState.changeInSeconds > 0);
+  assert.equal((await put(ALWAYS, 0)).statusCode, 409, 'stale version');
+  assert.equal((await put({ ranges: [{ days: [1], from: '11:00', to: '11:00' }] }, 1)).statusCode, 400);
+  // an ordinary edit from an older app leaves the hours alone
+  const edited = (await call('PUT', `/products/${p.id}`, ta, { name: p.name, description: 'yangi', priceSom: p.priceSom, categoryId: null, version: 1 })).json();
+  assert.equal(edited.saleState.reason, 'HOURS');
+  const cleared = (await put(null, 2)).json();
+  assert.deepEqual([cleared.saleHours, cleared.saleState.onSale], [null, true]);
+  const raw = await db.$queryRaw<Array<{ n: boolean }>>`SELECT "saleHours" IS NULL AS n FROM "Product" WHERE "id" = ${p.id}`;
+  assert.equal(raw[0]!.n, true, 'a database NULL, not a JSON null');
+  assert.equal(await db.catalogEvent.count({ where: { entityId: p.id, action: 'PRODUCT_SALE_HOURS' } }), 2);
+});
+
+test('sale hours for many dishes: all or nothing; foreign, archived and packaging products refuse the whole request', async () => {
+  const [a, b, gone, pack] = [await mkProduct(ta), await mkProduct(ta), await mkProduct(ta), await mkProduct(ta)];
+  const foreign = await mkProduct(tb);
+  await call('DELETE', `/products/${gone.id}`, ta);
+  await db.product.update({ where: { id: pack.id }, data: { isPackaging: true } });
+  const bulk = (productIds: string[]) => call('POST', '/products/sale-hours', ta, { productIds, saleHours: NEVER_NOW() });
+  for (const [bad, status] of [[foreign.id, 404], [gone.id, 409], [pack.id, 422]] as const) assert.equal((await bulk([a.id, b.id, bad])).statusCode, status);
+  assert.equal((await bulk([a.id, a.id])).statusCode, 400);
+  assert.equal(await db.catalogEvent.count({ where: { entityId: { in: [a.id, b.id] }, action: 'PRODUCT_SALE_HOURS' } }), 0, 'nothing was half applied');
+  // the same selection saved from two phones at once, in opposite order: no deadlock, one history row per dish (the second save changes nothing)
+  const both = await Promise.all([bulk([a.id, b.id]), bulk([b.id, a.id])]);
+  assert.ok(both.every(r => r.statusCode === 200 && r.json().products.length === 2));
+  assert.equal(await db.catalogEvent.count({ where: { entityId: { in: [a.id, b.id] }, action: 'PRODUCT_SALE_HOURS' } }), 2);
+  await assert.rejects(db.product.update({ where: { id: pack.id }, data: { saleHours: ALWAYS } }), 'DB CHECK: no hours on packaging');
+  await assert.rejects(db.product.update({ where: { id: a.id }, data: { saleOverride: 'ON' } }), 'DB CHECK: an override always has an end');
+});
+
+test('"Bugun tugadi", "Hozir yoqish" and the plain switch', async () => {
+  const p = await mkProduct(ta, { saleHours: NEVER_NOW() });
+  const act = async (action: string) => (await call('PUT', `/products/${p.id}/sale-override`, ta, { action })).json();
+  const on = await act('ON_NOW');
+  assert.deepEqual([on.saleState.onSale, on.saleState.forced], [true, true]);
+  assert.equal((await act('ON_NOW')).version, on.version, 'pressed twice: nothing new');
+  const sold = await act('SOLD_OUT_TODAY');
+  assert.deepEqual([sold.isAvailable, sold.saleState.onSale, sold.saleState.reason], [true, false, 'SOLD_OUT']);
+  assert.ok((await db.product.findUniqueOrThrow({ where: { id: p.id } })).saleOverrideUntil! > new Date());
+  // the plain switch ends the temporary decision even when isAvailable itself does not change
+  const back = (await call('PATCH', `/products/${p.id}/availability`, ta, { isAvailable: true })).json();
+  assert.equal(back.saleState.reason, 'HOURS');
+  await call('PATCH', `/products/${p.id}/availability`, ta, { isAvailable: false });
+  assert.equal((await act('ON_NOW')).saleState.onSale, true, 'also from switched off');
+  assert.equal((await call('PUT', `/products/${p.id}/sale-override`, tb, { action: 'ON_NOW' })).statusCode, 404);
+  assert.equal((await call('PUT', `/products/${p.id}/sale-override`, ta, { action: 'FOREVER' })).statusCode, 400);
 });
 
 test('archiving preserves historical orders; archived products are unavailable, hidden by default and cannot be edited', async () => {

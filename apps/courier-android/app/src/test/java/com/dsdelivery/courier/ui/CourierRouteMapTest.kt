@@ -86,6 +86,15 @@ class CourierRouteMapTest {
         assertEquals(1, json.getAsJsonArray("activeDeliveries").size())
     }
 
+    @Test fun aStandingCourierSendsNoRandomDirection() {
+        fun courier(speed: Float?) = JsonParser.parseString(
+            buildCourierRoutePayload(GeoFix(40.031, 65.668, 6f, 1000L, bearing = 90f, speedMps = speed), "MOTO", null, emptyList(), null, 0),
+        ).asJsonObject.getAsJsonObject("courier")
+        assertFalse(courier(0.2f).has("bearing"))
+        assertEquals(90.0, courier(6f).get("bearing").asDouble, 1e-6)
+        assertEquals(90.0, courier(null).get("bearing").asDouble, 1e-6)
+    }
+
     @Test fun newMapStringsAreNonBlankInAllFourLanguages() {
         AppLang.entries.forEach { lang ->
             val s = stringsFor(lang)

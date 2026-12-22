@@ -51,7 +51,7 @@ export function toRow(r: RowSource): RefundRow {
   const last = stamps.reduce((a, b) => (b.getTime() > a.getTime() ? b : a));
   return {
     id: r.id, number: r.number, orderCode: r.order.code, restaurantName: r.order.restaurant.name, status: r.status, kind: r.kind,
-    reason: reasonLabel(r.reasonCode), paidSom: som(r.paidAmountTiyin), approvedSom: r.approvedAmountTiyin === null ? null : som(r.approvedAmountTiyin),
+    reason: r.kind === 'PARTIAL' ? 'Taom tugagan, buyurtma farqi' : reasonLabel(r.reasonCode), paidSom: som(r.paidAmountTiyin), approvedSom: r.approvedAmountTiyin === null ? null : som(r.approvedAmountTiyin),
     requestedAt: r.requestedAt.toISOString(), lastAt: last.toISOString(), canConfirm: r.status === 'SENT' || r.status === 'DISPUTED',
     byPlatform: isPlatformHeld(r.payment), canSend: r.status === 'APPROVED' || r.status === 'DISPUTED',
     restaurantPhone: r.order.restaurant.pickupPhone, customerName: r.order.customer.displayName, customerPhone: r.order.customer.phone,

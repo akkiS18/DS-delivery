@@ -43,6 +43,7 @@ export function demoRequestView(d: TaxiDemoRequest, now = new Date()) {
     food: { ready: true, status: 'READY' as const, prepMinutes: null, estimatedReadyAt: null as string | null, readyAt: iso(now), totalSom: d.totalSom },
     payment: d.cash ? { method: 'CASH' as const, payRestaurantSom: d.totalSom } : { method: 'CARD' as const, payRestaurantSom: 0 },
     actions: ended ? [] : (ACTIONS[d.status] ?? []),
+    canArrive: false, arrivedAt: null as string | null, // a fake request has no customer to tell
     deliverBlockedReason: null as string | null,
   };
 }

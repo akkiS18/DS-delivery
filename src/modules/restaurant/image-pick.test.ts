@@ -17,22 +17,38 @@ test('small square frames (?w=160 / 320) want the logo; no width or a wide frame
 });
 
 test('which picture each frame gets', () => {
-  // no logo: always the main picture, exactly as before
+  // no logo and no cover: always the main picture, exactly as before
   for (const w of [null, 160, 640]) for (const slot of [null, 'cover']) assert.equal(pickPicture(w, slot, false), 'image');
-  // with a logo
+  // 2-slot mode (with a logo, no dedicated cover)
   assert.equal(pickPicture(160, null, true), 'logo'); // search / closed rows, order screen
   assert.equal(pickPicture(640, null, true), 'logoWide'); // home card
   assert.equal(pickPicture(640, 'cover', true), 'image'); // menu header background
   assert.equal(pickPicture(160, 'cover', true), 'image');
   assert.equal(pickPicture(null, null, true), 'image'); // staff apps asking for the stored photo
   assert.equal(pickPicture(640, 'other', true), 'logoWide'); // an unknown slot is ignored
+  // dedicated cover without a logo: ?slot=cover gets cover, everything else keeps the main picture
+  assert.equal(pickPicture(640, 'cover', false, true), 'cover');
+  assert.equal(pickPicture(160, 'cover', false, true), 'cover');
+  assert.equal(pickPicture(640, null, false, true), 'image');
+  assert.equal(pickPicture(160, null, false, true), 'image');
+  assert.equal(pickPicture(null, null, false, true), 'image');
+  // 3-slot mode (logo + dedicated cover, e.g. Sifat Food): home card keeps main picture, 1:1 gets logo, header gets cover
+  assert.equal(pickPicture(640, null, true, true), 'image');
+  assert.equal(pickPicture(640, 'other', true, true), 'image');
+  assert.equal(pickPicture(160, null, true, true), 'logo');
+  assert.equal(pickPicture(640, 'cover', true, true), 'cover');
+  assert.equal(pickPicture(160, 'cover', true, true), 'cover');
+  assert.equal(pickPicture(null, null, true, true), 'image');
 });
 
-test('the picture URL carries the logo version, so a new logo is fetched again despite the hard cache', () => {
-  assert.equal(restaurantImageUrl('r1', undefined, 3), null);
+test('the picture URL carries the logo and cover versions, so updates are fetched again despite the hard cache', () => {
+  assert.equal(restaurantImageUrl('r1', undefined, 3, 1), null);
   assert.equal(restaurantImageUrl('r1', 2), '/api/v1/miniapp/restaurants/r1/image?v=2');
   assert.equal(restaurantImageUrl('r1', 2, 1), `/api/v1/miniapp/restaurants/r1/image?v=2.1.L${LOGO_LAYOUT}`);
   assert.notEqual(restaurantImageUrl('r1', 2, 1), '/api/v1/miniapp/restaurants/r1/image?v=2.1'); // the URL phones cached with the icon picture
+  assert.equal(restaurantImageUrl('r1', 2, undefined, 4), '/api/v1/miniapp/restaurants/r1/image?v=2.c4');
+  assert.equal(restaurantImageUrl('r1', 2, 1, 4), `/api/v1/miniapp/restaurants/r1/image?v=2.1.L${LOGO_LAYOUT}.c4`);
+  assert.notEqual(restaurantImageUrl('r1', 2, 1, 4), restaurantImageUrl('r1', 2, 1, 5));
 });
 
 test('edgeColour takes the median of the outer columns only', () => {

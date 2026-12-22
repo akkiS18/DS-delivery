@@ -35,6 +35,19 @@ public partial class App : Application
             return;
         }
 
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log.Error(args.Exception, "Unhandled UI exception");
+            args.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            Log.Error(args.ExceptionObject as Exception, "Unhandled domain exception");
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            Log.Error(args.Exception, "Unobserved task exception");
+            args.SetObserved();
+        };
+
         // 2. Serilog Setup (Plan section 25: %LOCALAPPDATA%\DsRestaurant\logs, rolling 5 MB x 3)
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var logDir = Path.Combine(localAppData, "DsRestaurant", "logs");
@@ -101,9 +114,19 @@ public partial class App : Application
         bool restored = await authService.InitializeAsync();
         Log.Information("Session restored from DPAPI: {Restored}", restored);
 
-        // 5. Show Main Window
+        // 5. Show Main Window (respect --minimized only when already authenticated)
         var mainWindow = _host.Services.GetRequiredService<MainWindow>();
-        mainWindow.Show();
+        SessionEnding += (_, _) => mainWindow.PrepareForShutdown();
+
+        bool startMinimized = e.Args.Contains("--minimized", StringComparer.OrdinalIgnoreCase);
+        if (restored && startMinimized)
+        {
+            Log.Information("Starting minimized to tray (--minimized)");
+        }
+        else
+        {
+            mainWindow.Show();
+        }
     }
 
     protected override async void OnExit(ExitEventArgs e)

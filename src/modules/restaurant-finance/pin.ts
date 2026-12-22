@@ -84,16 +84,20 @@ export async function lockFinance(sessionId: string, restaurantId: string): Prom
   await db.restaurantSession.updateMany({ where: { id: sessionId, restaurantId }, data: { financeUnlockedUntil: null } });
 }
 
-export interface FinanceState { hasPin: boolean; unlocked: boolean; unlockedUntil: string | null }
+/** Dish prices and removal / working hours and reservation settings / signing out (docs/PLAN_RESTAURANT_APP.md, stage 4). */
+export interface ManagerLocks { menu: boolean; hours: boolean; logout: boolean }
+const LOCK_COLUMNS = { menu: 'lockMenu', hours: 'lockHours' } as const;
+export interface FinanceState { hasPin: boolean; unlocked: boolean; unlockedUntil: string | null; /** What the app must ask the code for. */ locks: ManagerLocks }
 
 export async function financeState(sessionId: string, restaurantId: string, now = new Date()): Promise<FinanceState> {
   const [pin, session] = await Promise.all([
-    db.restaurantFinancePin.findUnique({ where: { restaurantId }, select: { id: true } }),
+    db.restaurantFinancePin.findUnique({ where: { restaurantId }, select: { lockMenu: true, lockHours: true, lockLogout: true } }),
     db.restaurantSession.findFirst({ where: { id: sessionId, restaurantId, revokedAt: null }, select: { financeUnlockedUntil: true } }),
   ]);
   const until = session?.financeUnlockedUntil ?? null;
   const open = !!pin && !!until && until > now;
-  return { hasPin: !!pin, unlocked: open, unlockedUntil: open ? until!.toISOString() : null };
+  return { hasPin: !!pin, unlocked: open, unlockedUntil: open ? until!.toISOString() : null,
+    locks: { menu: !!pin && (pin.lockMenu ?? true), hours: !!pin && (pin.lockHours ?? true), logout: !!pin && (pin.lockLogout ?? true) } };
 }
 
 /**
@@ -106,4 +110,20 @@ export async function requireFinanceUnlocked(sessionId: string, restaurantId: st
   if (!state.hasPin) { if (opts.strict) throw new FinanceLockedError('FINANCE_NO_PIN'); return; }
   if (!state.unlocked) throw new FinanceLockedError('FINANCE_LOCKED');
   await db.restaurantSession.updateMany({ where: { id: sessionId, restaurantId, revokedAt: null }, data: { financeUnlockedUntil: new Date(now.getTime() + UNLOCK_WINDOW_MS) } });
+}
+
+/** The manager chooses what the code protects. The code itself must be entered. */
+export async function setManagerLocks(sessionId: string, restaurantId: string, locks: ManagerLocks): Promise<FinanceState> {
+  await requireFinanceUnlocked(sessionId, restaurantId, { strict: true });
+  await db.restaurantFinancePin.updateMany({ where: { restaurantId }, data: { lockMenu: locks.menu, lockHours: locks.hours, lockLogout: locks.logout } });
+  return financeState(sessionId, restaurantId);
+}
+
+/**
+ * Guard for what the manager put behind the code. Only an explicitly saved lock is enforced here: until then the new app asks for the code by itself and
+ * an installed older app, which cannot ask, keeps working. Signing out is not refused by the server (a refused logout would leave a live login behind).
+ */
+export async function requireManager(sessionId: string, restaurantId: string, area: Exclude<keyof ManagerLocks, 'logout'>): Promise<void> {
+  const pin = await db.restaurantFinancePin.findUnique({ where: { restaurantId }, select: { lockMenu: true, lockHours: true } });
+  if (pin?.[LOCK_COLUMNS[area]]) await requireFinanceUnlocked(sessionId, restaurantId, { strict: true });
 }

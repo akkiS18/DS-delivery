@@ -9,9 +9,9 @@
         xmlns:controls="clr-namespace:DsRestaurant.App.Controls"
         mc:Ignorable="d"
         Title="DS Restaurant"
-        Width="1200" Height="750"
-        MinWidth="1024" MinHeight="680"
-        WindowStartupLocation="CenterScreen"
+        Width="1160" Height="720"
+        MinWidth="760" MinHeight="520"
+        WindowStartupLocation="Manual"
         Background="#0F172A"
         UseLayoutRounding="True"
         Icon="pack://application:,,,/Resources/app.ico">
@@ -40,7 +40,7 @@
         <!-- Authenticated State: Shell Layout -->
         <Grid Visibility="{Binding IsAuthenticated, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="236" />
+                <ColumnDefinition x:Name="NavColumn" Width="204" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
@@ -54,95 +54,104 @@
                     </Grid.RowDefinitions>
 
                     <!-- Brand: the real DS Delivery logo -->
-                    <Border Grid.Row="0" Padding="18,16,18,16" BorderBrush="#334155" BorderThickness="0,0,0,1">
-                        <StackPanel Orientation="Horizontal">
-                            <Image Source="pack://application:,,,/Resources/logo.png" Width="48" Height="48"
+                    <Border Grid.Row="0" Padding="14,12" BorderBrush="#334155" BorderThickness="0,0,0,1">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                            <Image Source="pack://application:,,,/Resources/logo.png" Width="38" Height="38"
                                    RenderOptions.BitmapScalingMode="HighQuality" />
-                            <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="DS Restaurant" FontSize="17" FontWeight="Bold" Foreground="#F8FAFC" />
-                                <TextBlock Text="Restoran paneli" FontSize="12" Foreground="#94A3B8" />
+                            <StackPanel x:Name="BrandTextPanel" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="DS Restaurant" FontSize="15" FontWeight="Bold" Foreground="#F8FAFC" />
+                                <TextBlock Text="Restoran paneli" FontSize="11" Foreground="#94A3B8" />
                             </StackPanel>
                         </StackPanel>
                     </Border>
 
                     <!-- Navigation Buttons -->
-                    <StackPanel Grid.Row="1" Margin="12,16,12,0">
-                        <!-- Buyurtmalar -->
-                        <Button Style="{StaticResource NavButtonStyle}" AutomationProperties.Name="Buyurtmalar"
-                                Command="{Binding NavigateCommand}" CommandParameter="Buyurtmalar"
-                                controls:Ui.IsActive="{Binding SelectedSection, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=Buyurtmalar}">
-                            <Grid>
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                                    <controls:Icon Data="{StaticResource Ic.Orders}" Margin="0,0,12,0" />
-                                    <TextBlock Text="Buyurtmalar" FontSize="15" VerticalAlignment="Center" />
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Margin="8,12,8,8">
+                            <!-- Buyurtmalar -->
+                            <Button Style="{StaticResource NavButtonStyle}" AutomationProperties.Name="Buyurtmalar"
+                                    ToolTip="Buyurtmalar"
+                                    Command="{Binding NavigateCommand}" CommandParameter="Buyurtmalar"
+                                    controls:Ui.IsActive="{Binding SelectedSection, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=Buyurtmalar}">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                        <controls:Icon Data="{StaticResource Ic.Orders}" />
+                                        <TextBlock x:Name="NavOrdersLabel" Text="Buyurtmalar" FontSize="14" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <Border Background="#EF4444" CornerRadius="9" MinWidth="20" Height="20" Padding="5,0"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Visibility="{Binding OrdersVm.NewCount, Converter={x:Static vm:CountToVisibilityConverter.Instance}}">
+                                        <TextBlock Text="{Binding OrdersVm.NewCount}" Foreground="#FFFFFF" FontSize="11" FontWeight="Bold"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                </Grid>
+                            </Button>
+
+                            <!-- Bronlar -->
+                            <Button Style="{StaticResource NavButtonStyle}" AutomationProperties.Name="Bronlar"
+                                    ToolTip="Bronlar"
+                                    Command="{Binding NavigateCommand}" CommandParameter="Bronlar" Margin="0,4,0,0"
+                                    controls:Ui.IsActive="{Binding SelectedSection, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=Bronlar}">
+                                <StackPanel Orientation="Horizontal">
+                                    <controls:Icon Data="{StaticResource Ic.Calendar}" />
+                                    <TextBlock x:Name="NavReservationsLabel" Text="Bronlar" FontSize="14" Margin="12,0,0,0" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <Border Background="#EF4444" CornerRadius="10" MinWidth="22" Height="22" Padding="6,0"
-                                        HorizontalAlignment="Right" VerticalAlignment="Center"
-                                        Visibility="{Binding OrdersVm.NewCount, Converter={x:Static vm:CountToVisibilityConverter.Instance}}">
-                                    <TextBlock Text="{Binding OrdersVm.NewCount}" Foreground="#FFFFFF" FontSize="12" FontWeight="Bold"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                            </Grid>
-                        </Button>
+                            </Button>
 
-                        <!-- Bronlar -->
-                        <Button Style="{StaticResource NavButtonStyle}" AutomationProperties.Name="Bronlar"
-                                Command="{Binding NavigateCommand}" CommandParameter="Bronlar" Margin="0,4,0,0"
-                                controls:Ui.IsActive="{Binding SelectedSection, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=Bronlar}">
-                            <StackPanel Orientation="Horizontal">
-                                <controls:Icon Data="{StaticResource Ic.Calendar}" Margin="0,0,12,0" />
-                                <TextBlock Text="Bronlar" FontSize="15" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
+                            <!-- Menyu -->
+                            <Button Style="{StaticResource NavButtonStyle}" AutomationProperties.Name="Menyu"
+                                    ToolTip="Menyu"
+                                    Command="{Binding NavigateCommand}" CommandParameter="Menyu" Margin="0,4,0,0"
+                                    controls:Ui.IsActive="{Binding SelectedSection, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=Menyu}">
+                                <StackPanel Orientation="Horizontal">
+                                    <controls:Icon Data="{StaticResource Ic.Menu}" />
+                                    <TextBlock x:Name="NavMenuLabel" Text="Menyu" FontSize="14" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
 
-                        <!-- Menyu -->
-                        <Button Style="{StaticResource NavButtonStyle}" AutomationProperties.Name="Menyu"
-                                Command="{Binding NavigateCommand}" CommandParameter="Menyu" Margin="0,4,0,0"
-                                controls:Ui.IsActive="{Binding SelectedSection, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=Menyu}">
-                            <StackPanel Orientation="Horizontal">
-                                <controls:Icon Data="{StaticResource Ic.Menu}" Margin="0,0,12,0" />
-                                <TextBlock Text="Menyu" FontSize="15" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
+                            <!-- Moliya -->
+                            <Button Style="{StaticResource NavButtonStyle}" AutomationProperties.Name="Moliya"
+                                    ToolTip="Moliya"
+                                    Command="{Binding NavigateCommand}" CommandParameter="Moliya" Margin="0,4,0,0"
+                                    controls:Ui.IsActive="{Binding SelectedSection, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=Moliya}">
+                                <StackPanel Orientation="Horizontal">
+                                    <controls:Icon Data="{StaticResource Ic.Wallet}" />
+                                    <TextBlock x:Name="NavFinanceLabel" Text="Moliya" FontSize="14" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
 
-                        <!-- Moliya -->
-                        <Button Style="{StaticResource NavButtonStyle}" AutomationProperties.Name="Moliya"
-                                Command="{Binding NavigateCommand}" CommandParameter="Moliya" Margin="0,4,0,0"
-                                controls:Ui.IsActive="{Binding SelectedSection, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=Moliya}">
-                            <StackPanel Orientation="Horizontal">
-                                <controls:Icon Data="{StaticResource Ic.Wallet}" Margin="0,0,12,0" />
-                                <TextBlock Text="Moliya" FontSize="15" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-
-                        <!-- Sozlamalar -->
-                        <Button Style="{StaticResource NavButtonStyle}" AutomationProperties.Name="Sozlamalar"
-                                Command="{Binding NavigateCommand}" CommandParameter="Sozlamalar" Margin="0,4,0,0"
-                                controls:Ui.IsActive="{Binding SelectedSection, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=Sozlamalar}">
-                            <StackPanel Orientation="Horizontal">
-                                <controls:Icon Data="{StaticResource Ic.Settings}" Margin="0,0,12,0" />
-                                <TextBlock Text="Sozlamalar" FontSize="15" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
+                            <!-- Sozlamalar -->
+                            <Button Style="{StaticResource NavButtonStyle}" AutomationProperties.Name="Sozlamalar"
+                                    ToolTip="Sozlamalar"
+                                    Command="{Binding NavigateCommand}" CommandParameter="Sozlamalar" Margin="0,4,0,0"
+                                    controls:Ui.IsActive="{Binding SelectedSection, Converter={x:Static vm:EqualsConverter.Instance}, ConverterParameter=Sozlamalar}">
+                                <StackPanel Orientation="Horizontal">
+                                    <controls:Icon Data="{StaticResource Ic.Settings}" />
+                                    <TextBlock x:Name="NavSettingsLabel" Text="Sozlamalar" FontSize="14" Margin="12,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
 
                     <!-- Restaurant Profile & Logout -->
-                    <Border Grid.Row="2" Padding="16,14" BorderBrush="#334155" BorderThickness="0,1,0,0" Background="#172033">
+                    <Border Grid.Row="2" Padding="12,12" BorderBrush="#334155" BorderThickness="0,1,0,0" Background="#172033">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding RestaurantName}" FontSize="14" FontWeight="Bold"
+                            <StackPanel x:Name="ProfileTextPanel" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,6,0">
+                                <TextBlock Text="{Binding RestaurantName}" FontSize="13" FontWeight="Bold"
                                            Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding RestaurantSlug}" FontSize="12" Foreground="#94A3B8" />
+                                <TextBlock Text="{Binding RestaurantSlug}" FontSize="11" Foreground="#94A3B8"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
 
                             <Button Grid.Column="1" Command="{Binding LogoutCommand}" Style="{StaticResource IconButtonStyle}"
                                     ToolTip="Hisobdan chiqish" AutomationProperties.Name="Hisobdan chiqish"
-                                    Background="Transparent" BorderBrush="Transparent" Foreground="#94A3B8">
+                                    Background="Transparent" BorderBrush="Transparent" Foreground="#94A3B8"
+                                    HorizontalAlignment="Center">
                                 <controls:Icon Data="{StaticResource Ic.LogOut}" />
                             </Button>
                         </Grid>
@@ -153,22 +162,47 @@
             <!-- RIGHT MAIN WORK AREA -->
             <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="64" />
+                    <RowDefinition Height="54" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
                 <!-- Top Bar -->
-                <Border Grid.Row="0" Background="#1E293B" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="24,0">
+                <Border Grid.Row="0" Background="#1E293B" BorderBrush="#334155" BorderThickness="0,0,0,1" Padding="16,0">
                     <Grid>
-                        <!-- Active Section Title -->
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding SelectedSection}" FontSize="20" FontWeight="Bold" Foreground="#F8FAFC" />
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Active Section Title & Restaurant Open/Paused Pill -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding SelectedSection}" FontSize="18" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center" />
+
+                            <!-- Ochiq Pill -->
+                            <Border CornerRadius="12" Padding="10,4" Margin="12,0,0,0" VerticalAlignment="Center"
+                                    Background="#14532D" BorderBrush="#22C55E" BorderThickness="1"
+                                    Visibility="{Binding IsRestaurantPaused, Converter={x:Static vm:InverseBooleanToVisibilityConverter.Instance}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="7" Height="7" Fill="#4ADE80" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Ochiq" FontSize="12" FontWeight="SemiBold" Foreground="#DCFCE7" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Pauza Pill -->
+                            <Border CornerRadius="12" Padding="10,4" Margin="12,0,0,0" VerticalAlignment="Center"
+                                    Background="#450A0A" BorderBrush="#EF4444" BorderThickness="1"
+                                    Visibility="{Binding IsRestaurantPaused, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="7" Height="7" Fill="#F87171" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Pauza" FontSize="12" FontWeight="Bold" Foreground="#FECACA" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
-                        <!-- Right Status: Silence bell, Connection Dot & Actions -->
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <!-- Right Status: Silence bell & Connection Dot -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <!-- Ringing Alert Strip -->
-                            <Button Command="{Binding OrdersVm.SilenceCommand}" Height="38" Padding="14,0" Margin="0,0,16,0"
+                            <Button Command="{Binding OrdersVm.SilenceCommand}" Height="34" Padding="12,0" Margin="0,0,12,0"
                                     Background="#DC2626" BorderThickness="0" Cursor="Hand" Foreground="#FFFFFF"
                                     Visibility="{Binding OrdersVm.IsRinging, Converter={x:Static vm:BooleanToVisibilityConverter.Instance}}">
                                 <Button.Resources>
@@ -177,14 +211,14 @@
                                     </Style>
                                 </Button.Resources>
                                 <StackPanel Orientation="Horizontal">
-                                    <controls:Icon Data="{StaticResource Ic.BellOff}" Width="18" Height="18" Margin="0,0,8,0" />
-                                    <TextBlock Text="Ovozni o‘chirish" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+                                    <controls:Icon Data="{StaticResource Ic.BellOff}" Width="16" Height="16" Margin="0,0,8,0" />
+                                    <TextBlock Text="Ovozni o‘chirish" FontSize="12" FontWeight="Bold" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
 
                             <!-- Connection Status -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse Width="10" Height="10" Fill="{Binding ConnectionDotColor}" Margin="0,0,8,0" />
+                                <Ellipse Width="9" Height="9" Fill="{Binding ConnectionDotColor}" Margin="0,0,7,0" />
                                 <TextBlock Text="{Binding ConnectionStatusText}" Foreground="#CBD5E1" FontSize="13" />
                             </StackPanel>
                         </StackPanel>

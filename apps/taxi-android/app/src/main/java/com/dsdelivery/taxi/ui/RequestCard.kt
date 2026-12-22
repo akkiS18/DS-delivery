@@ -90,6 +90,13 @@ fun RequestCard(
 
             r.deliverBlockedReason?.let { Text(it, color = WarnColor, style = MaterialTheme.typography.bodyMedium) }
 
+            // News for the customer only: the request stays open until "Yetkazildi".
+            if (r.canArrive) {
+                OutlinedButton(onClick = { onAction(Action.ARRIVED) }, enabled = !busy, modifier = Modifier.fillMaxWidth().height(60.dp)) { Text("📍 Mijoz oldiga yetib keldi") }
+            } else if (r.arrivedAt != null && r.status == "ASSIGNED") {
+                Text("📍 Yetib keldi, mijozga xabar berildi", color = OkColor, style = MaterialTheme.typography.bodyMedium)
+            }
+
             if (r.actions.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     r.actions.forEach { action ->

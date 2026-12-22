@@ -189,6 +189,9 @@ fun DeliveryPeekCard(
                 maxLines = if (expanded) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            d.delivery.roadM?.let {
+                Text(s.roadDistance(routeDistance(it, s)), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1E293B))
+            }
         }
 
         if (expanded) {
@@ -305,7 +308,7 @@ fun DeliveryPeekCard(
             val enabled = !busy && (primaryAction != DeliveryAction.DELIVERED || d.deliverBlockedReason == null)
             Button(
                 onClick = {
-                    if (primaryAction == DeliveryAction.DELIVERED) confirm = primaryAction
+                    if (primaryAction == DeliveryAction.DELIVERED || (primaryAction == DeliveryAction.PICKED_UP && d.handoverCodeNeeded)) confirm = primaryAction
                     else onAction(primaryAction)
                 },
                 enabled = enabled,
@@ -352,7 +355,13 @@ fun DeliveryPeekCard(
     }
 
     confirm?.let { action ->
-        DeliveryConfirmDialog(
+        if (action == DeliveryAction.PICKED_UP) HandoverCodeDialog(
+            orderCode = d.orderCode,
+            s = s,
+            onCode = { confirm = null; onAction(PICKED_UP_WITH_CODE + it) },
+            onNoCode = { confirm = null; onAction(DeliveryAction.PICKED_UP) },
+            onDismiss = { confirm = null },
+        ) else DeliveryConfirmDialog(
             action = action,
             isCash = d.payment.method == "CASH",
             s = s,
@@ -427,6 +436,7 @@ fun DeliveryCard(
                 title = s.dropoffLabel,
                 name = null,
                 address = d.delivery.address,
+                note = d.delivery.roadM?.let { s.roadDistance(routeDistance(it, s)) },
                 phone = d.delivery.customerPhone,
                 map = d.delivery.map,
                 lat = d.delivery.lat,
@@ -489,7 +499,7 @@ fun DeliveryCard(
                     when (action) {
                         DeliveryAction.PICKED_UP -> {
                             Button(
-                                onClick = { onAction(action) },
+                                onClick = { if (d.handoverCodeNeeded) confirm = action else onAction(action) },
                                 enabled = !busy,
                                 shape = RoundedCornerShape(14.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary),
@@ -545,7 +555,13 @@ fun DeliveryCard(
     }
 
     confirm?.let { action ->
-        DeliveryConfirmDialog(
+        if (action == DeliveryAction.PICKED_UP) HandoverCodeDialog(
+            orderCode = d.orderCode,
+            s = s,
+            onCode = { confirm = null; onAction(PICKED_UP_WITH_CODE + it) },
+            onNoCode = { confirm = null; onAction(DeliveryAction.PICKED_UP) },
+            onDismiss = { confirm = null },
+        ) else DeliveryConfirmDialog(
             action = action,
             isCash = d.payment.method == "CASH",
             s = s,
@@ -553,6 +569,35 @@ fun DeliveryCard(
             onDismiss = { confirm = null },
         )
     }
+}
+
+/** "Taomni oldim" with the restaurant's three digits travels as one action string: PICKED_UP:472. */
+internal const val PICKED_UP_WITH_CODE = "PICKED_UP:"
+
+/** The restaurant says three digits; without them (its phone is off) the food is still taken, and DS sees that in the order's history. */
+@Composable
+private fun HandoverCodeDialog(orderCode: String, s: CourierStrings, onCode: (String) -> Unit, onNoCode: () -> Unit, onDismiss: () -> Unit) {
+    var code by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(s.handoverTitle(orderCode)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(s.handoverBody)
+                androidx.compose.material3.OutlinedTextField(
+                    value = code,
+                    onValueChange = { v -> code = v.filter { it in '0'..'9' }.take(3) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.headlineMedium.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center, letterSpacing = 8.sp),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(onClick = onNoCode) { Text(s.handoverNoCode) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onCode(code) }, enabled = code.length == 3) { Text(s.actPickedUp) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(s.cancelBack) } },
+    )
 }
 
 @Composable
@@ -600,11 +645,13 @@ private fun PlaceBlock(
     lng: Double?,
     s: CourierStrings,
     context: Context,
+    note: String? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         if (name != null) Text(name, style = MaterialTheme.typography.titleMedium)
         Text(address ?: s.addressMissing, style = MaterialTheme.typography.bodyLarge)
+        note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
             if (!phone.isNullOrBlank()) {
                 OutlinedButton(onClick = { dial(context, phone) }, shape = RoundedCornerShape(10.dp)) {

@@ -17,6 +17,14 @@ export const formatPhone = (phone: string): string => {
   return m ? `+998 ${m[1]} ${m[2]} ${m[3]} ${m[4]}` : phone;
 };
 
+/** What is typed (or pasted, or filled in by the phone) after the fixed "+998": at most nine digits, without a repeated country code. */
+export function localDigits(input: string): string {
+  const d = input.replace(/\D/g, '');
+  return (d.startsWith('998') && (d.length > 9 || input.trim().startsWith('+')) ? d.slice(3) : d).slice(0, 9);
+}
+/** 901234567 -> "90 123 45 67", also while it is being typed. */
+export const groupPhone = (digits: string): string => [digits.slice(0, 2), digits.slice(2, 5), digits.slice(5, 7), digits.slice(7, 9)].filter(Boolean).join(' ');
+
 /** The name is optional: the server numbers it ("Manzil 1", "Manzil 2"). When one is given it is still checked. */
 export interface AddressForm { label?: string; addressText: string; lat: number | null; lng: number | null }
 export type FieldErrors<K extends string> = Partial<Record<K, string>>;
@@ -35,11 +43,3 @@ export function validateAddress(f: AddressForm): FieldErrors<'label' | 'addressT
 }
 
 export const hasErrors = (e: object): boolean => Object.keys(e).length > 0;
-
-/** Checkout needs a usable address and phone before the button is enabled. */
-export function checkoutReady(input: { addressText: string | null; phone: string | null }): { ok: boolean; missing: Array<'address' | 'phone'> } {
-  const missing: Array<'address' | 'phone'> = [];
-  if (!input.addressText || input.addressText.trim().length < 3) missing.push('address');
-  if (!input.phone || !/^\+998\d{9}$/.test(input.phone)) missing.push('phone');
-  return { ok: missing.length === 0, missing };
-}

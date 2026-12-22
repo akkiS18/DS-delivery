@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.PhoneInTalk
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
@@ -58,7 +59,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.dsdelivery.restaurant.data.model.formatClock
+import com.dsdelivery.restaurant.data.model.PauseChoice
+import com.dsdelivery.restaurant.data.model.ShortageAnswer
+import com.dsdelivery.restaurant.ui.components.ShortageAnswerStrip
+import com.dsdelivery.restaurant.ui.components.ShortageSheet
+import com.dsdelivery.restaurant.data.model.TimedPause
+import com.dsdelivery.restaurant.ui.components.PauseSheet
+import com.dsdelivery.restaurant.ui.components.TimedPauseCard
 import com.dsdelivery.restaurant.ui.theme.WarningBg
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.ui.text.style.TextOverflow
+import com.dsdelivery.restaurant.data.api.dto.ChatRowDto
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -98,6 +112,9 @@ import com.dsdelivery.restaurant.ui.theme.ErrorRed
 import com.dsdelivery.restaurant.ui.theme.SuccessGreen
 import com.dsdelivery.restaurant.ui.theme.WarningOrange
 
+/** What the reception button in the title bar can do; null hides it. */
+class PauseActions(val pause: (PauseChoice) -> Unit, val extend: () -> Unit, val resume: () -> Unit)
+
 @Composable
 fun OrdersScreen(
     viewModel: OrdersViewModel,
@@ -106,14 +123,31 @@ fun OrdersScreen(
     /** The kitchen bell is sounding: a strip with a mute button is shown. */
     alarmRinging: Boolean = false,
     onSilence: () -> Unit = {},
+    /** Somebody is talking on this phone: orders wait silently until the call ends. */
+    heldByCall: Boolean = false,
     /** This phone is off duty (its bell is off): a strip says so and offers to switch it back on. */
     dutyOff: Boolean = false,
     onDutyOn: () -> Unit = {},
+    /** Battery / notification / volume / full-screen permission is restricted on this phone. */
+    backgroundWarning: Boolean = false,
+    onOpenBackgroundSettings: () -> Unit = {},
     /** Reception switch in the title bar (Ochiq / Tanaffus); null hides it. */
     isPaused: Boolean = false,
-    onSetPaused: ((Boolean) -> Unit)? = null,
+    timedPause: TimedPause? = null,
+    pauseBusy: Boolean = false,
+    pauseActions: PauseActions? = null,
+    /** Conversations with DS and customers: the badge in the title bar and a strip for the newest unread one. */
+    chatUnread: Int = 0,
+    newestChat: ChatRowDto? = null,
+    onOpenContact: (() -> Unit)? = null,
+    onOpenChat: (chatId: String) -> Unit = {},
     /** Shown on the Tarix page while it is closed (the 4-digit finance code pad); null = a plain "Tarix yopiq" notice. */
-    historyLockedContent: (@Composable () -> Unit)? = null
+    historyLockedContent: (@Composable () -> Unit)? = null,
+    /** What customers answered about a dish that ran out. */
+    shortageAnswers: List<ShortageAnswer> = emptyList(),
+    onAnswerSeen: (orderId: String) -> Unit = {},
+    /** Receipts that did not come out of the printer. */
+    printerNotice: @Composable () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
 
@@ -136,11 +170,25 @@ fun OrdersScreen(
         onSelfDelivered = viewModel::markSelfDelivered,
         alarmRinging = alarmRinging,
         onSilence = onSilence,
+        heldByCall = heldByCall,
         dutyOff = dutyOff,
         onDutyOn = onDutyOn,
+        backgroundWarning = backgroundWarning,
+        onOpenBackgroundSettings = onOpenBackgroundSettings,
         isPaused = isPaused,
-        onSetPaused = onSetPaused,
+        timedPause = timedPause,
+        pauseBusy = pauseBusy,
+        pauseActions = pauseActions,
+        chatUnread = chatUnread,
+        newestChat = newestChat,
+        onOpenContact = onOpenContact,
+        onOpenChat = onOpenChat,
         historyLockedContent = historyLockedContent,
+        shortageAnswers = shortageAnswers,
+        onAnswerSeen = onAnswerSeen,
+        printerNotice = printerNotice,
+        onAskShortage = viewModel::askShortage,
+        onWithdrawShortage = viewModel::withdrawShortage,
         modifier = modifier
     )
 }
@@ -164,11 +212,25 @@ fun OrdersContent(
     onSelfDelivered: ((orderId: String) -> Unit)? = null,
     alarmRinging: Boolean = false,
     onSilence: () -> Unit = {},
+    heldByCall: Boolean = false,
     dutyOff: Boolean = false,
     onDutyOn: () -> Unit = {},
+    backgroundWarning: Boolean = false,
+    onOpenBackgroundSettings: () -> Unit = {},
     isPaused: Boolean = false,
-    onSetPaused: ((Boolean) -> Unit)? = null,
-    historyLockedContent: (@Composable () -> Unit)? = null
+    timedPause: TimedPause? = null,
+    pauseBusy: Boolean = false,
+    pauseActions: PauseActions? = null,
+    chatUnread: Int = 0,
+    newestChat: ChatRowDto? = null,
+    onOpenContact: (() -> Unit)? = null,
+    onOpenChat: (chatId: String) -> Unit = {},
+    historyLockedContent: (@Composable () -> Unit)? = null,
+    shortageAnswers: List<ShortageAnswer> = emptyList(),
+    onAnswerSeen: (orderId: String) -> Unit = {},
+    printerNotice: @Composable () -> Unit = {},
+    onAskShortage: ((orderId: String, itemIds: List<String>, menu: String) -> Unit)? = null,
+    onWithdrawShortage: ((orderId: String) -> Unit)? = null
 ) {
     // The kitchen watches this screen: it must not dim or lock while it is open.
     val view = LocalView.current
@@ -178,15 +240,25 @@ fun OrdersContent(
     }
     var confirmPause by remember { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    if (confirmPause && onSetPaused != null) {
+    if (confirmPause && pauseActions != null && !isPaused) {
+        PauseSheet(onPause = { confirmPause = false; pauseActions.pause(it) }, onDismiss = { confirmPause = false })
+    } else if (confirmPause && pauseActions != null) {
         ActionConfirmDialog(
-            title = if (!isPaused) "Qabulni to‘xtatasizmi?" else "Qabulni yoqasizmi?",
-            message = if (!isPaused) "Yangi buyurtmalar kelmaydi." else "Mijozlar yana buyurtma bera oladi.",
-            confirmText = if (!isPaused) "To‘xtatish" else "Yoqish",
-            confirmButtonColor = if (!isPaused) WarningOrange else BrandPrimary,
-            onConfirm = { confirmPause = false; onSetPaused(!isPaused) },
+            title = "Qabulni yoqasizmi?",
+            message = "Mijozlar yana buyurtma bera oladi.",
+            confirmText = "Yoqish",
+            confirmButtonColor = BrandPrimary,
+            onConfirm = { confirmPause = false; pauseActions.resume() },
             onDismiss = { confirmPause = false }
         )
+    }
+    // "Bitta taom tugagan": which dish, and what happens to it in the menu.
+    var shortageFor by remember { mutableStateOf<String?>(null) }
+    shortageFor?.let { id ->
+        val target = state.orders.firstOrNull { it.id == id }
+        if (target != null && onAskShortage != null) {
+            ShortageSheet(target, onAsk = { items, menu -> shortageFor = null; onAskShortage(id, items, menu) }, onDismiss = { shortageFor = null })
+        }
     }
     // "Tayyor" cannot be taken back (the customer is told, the taxi is called), so the list asks once.
     var confirmReadyFor by remember { mutableStateOf<String?>(null) }
@@ -281,10 +353,17 @@ fun OrdersContent(
                     )
                 },
                 actions = {
+                    if (onOpenContact != null) {
+                        IconButton(onClick = onOpenContact) {
+                            BadgedBox(badge = { if (chatUnread > 0) Badge { Text(chatUnread.toString()) } }) {
+                                Icon(imageVector = Icons.AutoMirrored.Filled.Chat, contentDescription = "Aloqa va xabarlar", tint = Color.White)
+                            }
+                        }
+                    }
                     IconButton(onClick = { if (searchOpen) onSearchQueryChange(""); searchOpen = !searchOpen }) {
                         Icon(imageVector = if (searchOpen) Icons.Default.Clear else Icons.Default.Search, contentDescription = if (searchOpen) "Qidiruvni yopish" else "Qidirish", tint = Color.White)
                     }
-                    if (onSetPaused != null) {
+                    if (pauseActions != null) {
                         Surface(
                             onClick = { confirmPause = true },
                             shape = RoundedCornerShape(20.dp),
@@ -295,7 +374,7 @@ fun OrdersContent(
                                 Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(if (isPaused) WarningOrange else ReadyStripe))
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isPaused) "Tanaffus" else "Ochiq",
+                                    text = if (!isPaused) "Ochiq" else if (timedPause != null) "${timedPause.timeText} gacha" else "Tanaffus",
                                     color = if (isPaused) WarningText else BrandPrimary,
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.labelLarge
@@ -328,6 +407,46 @@ fun OrdersContent(
                     Row(modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Yangi buyurtma kutmoqda!", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         TextButton(onClick = onSilence) { Text("Ovozni o‘chirish", color = Color.White, fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+            if (heldByCall) {
+                Surface(
+                    color = BrandDark,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(imageVector = Icons.Default.PhoneInTalk, contentDescription = null, tint = BrandMint, modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Telefonda gaplashyapsiz: ovoz jim", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Yangi buyurtma kutmoqda. Suhbat tugashi bilan qo‘ng‘iroq chaladi.",
+                                color = Color.White, style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+            printerNotice()
+            shortageAnswers.forEach { a -> ShortageAnswerStrip(a, onOpen = { onOrderClick(a.orderId) }, onSeen = { onAnswerSeen(a.orderId) }) }
+            if (newestChat != null) {
+                Surface(
+                    onClick = { onOpenChat(newestChat.id) },
+                    color = Color.White,
+                    border = BorderStroke(1.dp, BrandPrimary),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(imageVector = Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = BrandPrimary, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(newestChat.title, fontWeight = FontWeight.Bold)
+                            Text(newestChat.lastText.orEmpty(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text("Ochish", color = BrandPrimary, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -364,8 +483,22 @@ fun OrdersContent(
                     }
                 }
             }
+            if (backgroundWarning) {
+                Surface(
+                    color = WarningBg,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    Row(modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Fonda ishlash cheklangan: ekran o‘chsa buyurtma kechikishi mumkin", color = WarningText, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onOpenBackgroundSettings) { Text("Sozlash") }
+                    }
+                }
+            }
             // Reception switched off for the whole restaurant: say it here too, not only in the small title pill.
-            if (isPaused && onSetPaused != null) {
+            if (isPaused && pauseActions != null && timedPause != null) {
+                TimedPauseCard(timedPause, pauseBusy, onExtend = pauseActions.extend, onResume = pauseActions.resume, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            } else if (isPaused && pauseActions != null) {
                 Surface(
                     color = WarningBg,
                     shape = RoundedCornerShape(12.dp),
@@ -515,6 +648,7 @@ fun OrdersContent(
             // Main content: E‘tibor kerak is a single list; the five tabs are pages side by side. The page next to the visible one shows the
             // list it had last time (kept by the view model) and is refreshed when the swipe settles on it.
             val readyClick: ((String) -> Unit)? = if (onMarkReady != null) ({ id -> confirmReadyFor = id }) else null
+            val shortageClick: ((String) -> Unit)? = if (onAskShortage != null) ({ id -> shortageFor = id }) else null
             val deliveredClick: ((String) -> Unit)? = if (onSelfDelivered != null) ({ id -> confirmDeliveredFor = id }) else null
             val page: @Composable (OrderFilter) -> Unit = { filter ->
                 val cached = state.ordersByFilter[filter]
@@ -541,7 +675,9 @@ fun OrdersContent(
                         onOrderClick = onOrderClick,
                         onAcknowledge = onAcknowledge,
                         onReady = readyClick,
-                        onDelivered = deliveredClick
+                        onDelivered = deliveredClick,
+                        onShortage = shortageClick,
+                        onWithdraw = onWithdrawShortage
                     )
                     else -> OrdersPage(
                         filter = filter,
@@ -559,7 +695,9 @@ fun OrdersContent(
                         onOrderClick = onOrderClick,
                         onAcknowledge = onAcknowledge,
                         onReady = readyClick,
-                        onDelivered = deliveredClick
+                        onDelivered = deliveredClick,
+                        onShortage = shortageClick,
+                        onWithdraw = onWithdrawShortage
                     )
                 }
             }
@@ -598,7 +736,9 @@ private fun OrdersPage(
     onOrderClick: (orderId: String) -> Unit,
     onAcknowledge: ((orderId: String) -> Unit)?,
     onReady: ((orderId: String) -> Unit)?,
-    onDelivered: ((orderId: String) -> Unit)?
+    onDelivered: ((orderId: String) -> Unit)?,
+    onShortage: ((orderId: String) -> Unit)?,
+    onWithdraw: ((orderId: String) -> Unit)?
 ) {
     when {
         isLoading -> {
@@ -644,7 +784,9 @@ private fun OrdersPage(
                         prepBusy = prepBusyId == order.id,
                         onReady = onReady?.let { f -> { f(order.id) } },
                         readyBusy = readyBusyId == order.id,
-                        onSelfDelivered = onDelivered?.let { f -> { f(order.id) } }
+                        onSelfDelivered = onDelivered?.let { f -> { f(order.id) } },
+                        onShortage = onShortage?.let { f -> { f(order.id) } },
+                        onShortageWithdraw = onWithdraw?.let { f -> { f(order.id) } }
                     )
                 }
                 if (hasMore) {

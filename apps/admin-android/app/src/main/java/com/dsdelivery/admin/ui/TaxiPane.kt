@@ -1,6 +1,9 @@
 package com.dsdelivery.admin.ui
 
+import com.dsdelivery.admin.ui.kit.AdminCard
 import com.dsdelivery.admin.ui.kit.EmptyState
+import com.dsdelivery.admin.ui.kit.Notice
+import com.dsdelivery.admin.ui.kit.PrimaryButton as KitPrimaryButton
 import com.dsdelivery.admin.ui.kit.StatusChip
 import com.dsdelivery.admin.ui.kit.DetailHeader
 import com.dsdelivery.admin.ui.kit.SecondaryButton
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,7 +48,8 @@ import com.dsdelivery.admin.data.CredentialResponse
 import com.dsdelivery.admin.data.ProblemDetailDto
 import com.dsdelivery.admin.data.ProblemRowDto
 import com.dsdelivery.admin.data.RemovalPlanDto
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 private const val NOTE_MIN = 10
@@ -72,59 +77,64 @@ fun TaxiPane(onMessage: (String) -> Unit) {
 private fun TaxiHome(onOpen: (String) -> Unit, onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
-    var problems by remember { mutableStateOf<List<ProblemRowDto>?>(null) }
-    var companies by remember { mutableStateOf<List<CompanyRowDto>?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    var problems by remember { mutableStateOf(app.cache.taxiProblems) }
+    var companies by remember { mutableStateOf(app.cache.taxiCompanies) }
+    val gate = remember { LoadGate() }
     var offline by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var newOpen by remember { mutableStateOf(false) }
     var secret by remember { mutableStateOf<CredentialResponse?>(null) }
     var resetFor by remember { mutableStateOf<CompanyRowDto?>(null) }
     var removal by remember { mutableStateOf<Pair<CompanyRowDto, RemovalPlanDto>?>(null) }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        val p = app.repository.taxiProblems()
-        val c = app.repository.taxiCompanies()
-        if (p is ApiResult.Unauthorized || c is ApiResult.Unauthorized) app.watcher.signOutLocally()
-        if (p is ApiResult.Ok) { problems = p.data.problems; offline = false } else offline = true
-        if (c is ApiResult.Ok) companies = c.data.companies
-        loading = false
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            load()
-            delay(10_000)
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            val (p, c) = coroutineScope {
+                val pDef = async { app.repository.taxiProblems() }
+                val cDef = async { app.repository.taxiCompanies() }
+                pDef.await() to cDef.await()
+            }
+            if (p is ApiResult.Unauthorized || c is ApiResult.Unauthorized) app.watcher.signOutLocally()
+            if (p is ApiResult.Ok) { problems = p.data.problems; app.cache.taxiProblems = p.data.problems; offline = false } else offline = true
+            if (c is ApiResult.Ok) { companies = c.data.companies; app.cache.taxiCompanies = c.data.companies }
         }
     }
 
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
+    LifecyclePollEffect(intervalMs = 10_000) { load() }
+
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (offline) item { Banner("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin") }
-            item { SectionHeader("Taksi muammolari") }
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.URGENT) }
+            item(contentType = "header") { SectionHeader("Taksi muammolari") }
             val ps = problems
-            if (ps == null) item { ListPlaceholder(offline) { scope.launch { load() } } }
+            if (ps == null) item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(force = true) } } }
             else {
-                if (ps.isEmpty()) item { EmptyState(title = "Hal qilinişi kerak bölgan taksi buyurtmasi yöq") }
-                items(ps.size) { i ->
-                    val p = ps[i]
-                    Card(Modifier.clickable { onOpen(p.id) }) {
+                if (ps.isEmpty()) item(contentType = "empty") { EmptyState(title = "Hal qilinişi kerak bölgan taksi buyurtmasi yöq") }
+                items(ps, key = { "prob-${it.id}" }, contentType = { "problem" }) { p ->
+                    AdminCard(onClick = { onOpen(p.id) }) {
                         Text("#${p.orderCode} • ${p.restaurantName}", style = MaterialTheme.typography.titleMedium)
                         StatusChip("${p.companyName} — ${label(p.status)} (uriniş #${p.attemptNo})", Tone.WARN)
                         Text(stampOf(p.updatedAt), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-            item { SectionHeader("Taksi kompaniyalari") }
-            item { PrimaryButton("Yangi kompaniya", enabled = !saving) { newOpen = true } }
+            item(contentType = "header") { SectionHeader("Taksi kompaniyalari") }
+            item(contentType = "actions") { KitPrimaryButton("Yangi kompaniya", { newOpen = true }, enabled = !saving) }
             val cs = companies
             if (cs != null) {
-                if (cs.isEmpty()) item { EmptyState(title = "Kompaniyalar yöq", hint = "«Yangi kompaniya» tugmasi bilan qöşing.") }
-                items(cs.size) { i ->
-                    val c = cs[i]
-                    Card {
+                if (cs.isEmpty()) item(contentType = "empty") { EmptyState(title = "Kompaniyalar yöq", hint = "«Yangi kompaniya» tugmasi bilan qöşing.") }
+                items(cs, key = { "comp-${it.id}" }, contentType = { "company" }) { c ->
+                    AdminCard {
                         Text(c.name, style = MaterialTheme.typography.titleMedium)
                         StatusChip(
                             when {
@@ -160,7 +170,7 @@ private fun TaxiHome(onOpen: (String) -> Unit, onMessage: (String) -> Unit) {
                 val res = unwrap(app.repository.createTaxiCompany(name), onMessage)
                 saving = false
                 if (res != null) { newOpen = false; secret = CredentialResponse(true, res.login, res.name, res.password) }
-                load()
+                load(force = true)
             }
         },
     )
@@ -177,7 +187,7 @@ private fun TaxiHome(onOpen: (String) -> Unit, onMessage: (String) -> Unit) {
                     saving = false
                     resetFor = null
                     if (res != null) secret = CredentialResponse(true, res.login, res.name, res.password)
-                    load()
+                    load(force = true)
                 }
             },
         )
@@ -193,7 +203,7 @@ private fun TaxiHome(onOpen: (String) -> Unit, onMessage: (String) -> Unit) {
                     saving = false
                     removal = null
                     if (res != null) onMessage(if (res.result == "DELETED") "${c.name} öçirildi." else "${c.name} arxivlandi.")
-                    load()
+                    load(force = true)
                 }
             },
         )
@@ -250,40 +260,45 @@ private fun ProblemScreen(id: String, onBack: () -> Unit, onMessage: (String) ->
     val scope = rememberCoroutineScope()
     var detail by remember { mutableStateOf<ProblemDetailDto?>(null) }
     var offline by remember { mutableStateOf(false) }
-    var loading by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    val gate = remember { LoadGate() }
     var busy by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<RecoverAction?>(null) }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        when (val r = app.repository.taxiProblem(id)) {
-            is ApiResult.Ok -> { detail = r.data; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            is ApiResult.Failed -> if (r.code == 404) { onMessage("Topilmadi."); onBack() } else offline = true
-            else -> offline = true
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.taxiProblem(id)) {
+                is ApiResult.Ok -> { detail = r.data; offline = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                is ApiResult.Failed -> if (r.code == 404) { onMessage("Topilmadi."); onBack() } else offline = true
+                else -> offline = true
+            }
         }
-        loading = false
     }
 
-    LaunchedEffect(id) {
-        while (true) {
-            load()
-            delay(8_000)
-        }
-    }
+    LifecyclePollEffect(id, intervalMs = 8_000) { load() }
 
     Column(Modifier.fillMaxSize()) {
         DetailHeader(detail?.let { "#${it.orderCode} • ${it.restaurantName}" } ?: "Taksi sörovi", onBack)
-        if (offline) Banner("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin")
-        val d = detail
-        if (d == null) {
-            ListPlaceholder(offline) { scope.launch { load() } }
-        } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    Card {
+        if (offline) Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.URGENT)
+        PullRefresh(
+            onRefresh = {
+                if (!refreshing) {
+                    refreshing = true
+                    scope.launch { try { load(force = true) } finally { refreshing = false } }
+                }
+            },
+            refreshing = refreshing,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            val d = detail
+            if (d == null) {
+                ListPlaceholder(offline) { scope.launch { load(force = true) } }
+            } else {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item(contentType = "detail_card") {
+                    AdminCard {
                         Text("#${d.orderCode} • ${d.restaurantName}", style = MaterialTheme.typography.titleMedium)
                         Text("Manzil: ${d.addressText}", style = MaterialTheme.typography.bodyMedium)
                         Text("Buyurtma: ${d.orderStatus}", style = MaterialTheme.typography.bodyMedium)
@@ -294,7 +309,7 @@ private fun ProblemScreen(id: String, onBack: () -> Unit, onMessage: (String) ->
                 }
                 item {
                     if (d.open) {
-                        Card {
+                        AdminCard {
                             Text(
                                 "Qayta yuborişdan oldin haydovçi YUBORILMAGANINI operator bilan telefon orqali aniqlang. Yuborilgan bölsa — «Haydovçi allaqaçon yuborilgan»ni bosing: yangi buyurtma yaratilmaydi.",
                                 style = MaterialTheme.typography.bodyMedium, color = WarnColor,
@@ -308,6 +323,7 @@ private fun ProblemScreen(id: String, onBack: () -> Unit, onMessage: (String) ->
                     } else {
                         Text("Holat özgargan — qölda amal kerak emas.", style = MaterialTheme.typography.bodyLarge, color = OkColor)
                     }
+                }
                 }
             }
         }
@@ -350,7 +366,7 @@ private fun ProblemScreen(id: String, onBack: () -> Unit, onMessage: (String) ->
                             else "Yangi sörov ${res.companyName ?: ""} operatoriga navbatga qöyildi (bir neça soniyada yuboriladi).",
                         )
                     }
-                    load() // a refusal (CHANGED) also means the situation moved on: show the current state
+                    load(force = true) // a refusal (CHANGED) also means the situation moved on: show the current state
                 }
             },
         )

@@ -95,7 +95,7 @@ fun courierFailText(f: ApiResult.Failed): String = when (f.error) {
     "FORBIDDEN" -> "Bu amalga ruxsatingiz yöq."
     "AMOUNT_INVALID" -> "Summa notöğri."
     "AMOUNT_EXCEEDS_HELD" -> "Kuryer qölidagi puldan köp kiritildi. Röyxatni yangilang."
-    "NOTHING_DUE" -> "Bu kuryerga ötkażiladigan pul yöq."
+    "NOTHING_DUE" -> "Bu kuryerga ötkaziladigan pul yöq."
     "AMOUNT_CHANGED" -> "Summa özgarib qoldi. Ekranni yangilab qayta urining."
     "NO_POOL_CARD" -> "Avval Pul bölimida faol platforma kartasini qöşing."
     "FALLBACK_NOT_FOUND" -> "Taksi xarajati topilmadi."
@@ -132,12 +132,14 @@ fun strikeKindLabel(kind: String): String = STRIKE_KINDS.firstOrNull { it.first 
 
 /** BLOCK_FOREVER on the server is 2100-01-01. */
 private const val FOREVER_YEAR = 2099
+private val BLOCK_FMT = java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm")
+internal val SHARED_GSON = com.google.gson.Gson()
 
 /** "Bloklangan: 06.12 14:05 gaça", "Bloklangan (admin oçgunça)"; null = not blocked. */
 fun blockText(iso: String?, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String? {
     val at = iso?.let { runCatching { Instant.parse(it).atZone(zone) }.getOrNull() } ?: return null
     if (at.year >= FOREVER_YEAR) return "Bloklangan (admin oçgunça)"
-    return "Bloklangan: ${java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm").format(at)} gaça"
+    return "Bloklangan: ${BLOCK_FMT.format(at)} gaça"
 }
 
 /** Why the system switched a courier's duty off. */
@@ -201,7 +203,7 @@ fun courierMapPayload(b: com.dsdelivery.admin.data.CourierBoardResponse): String
         mapOf("id" to c.id, "name" to c.name, "state" to c.state, "lat" to p.lat, "lng" to p.lng, "ageSec" to p.ageSec, "orders" to c.activeCount)
     }
     val zones = b.zones.map { z -> mapOf("name" to z.name, "polygon" to z.polygon) }
-    return com.google.gson.Gson().toJson(mapOf("couriers" to couriers, "zones" to zones))
+    return SHARED_GSON.toJson(mapOf("couriers" to couriers, "zones" to zones))
 }
 
 /** Like [unwrap], with the courier wording. */

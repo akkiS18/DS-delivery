@@ -242,6 +242,17 @@ fun taxiStageText(stage: TaxiStage): String = when (stage) {
     TaxiStage.CANCELLED -> "bekor qilingan"
 }
 
+/** One line on the order card: when he comes and the code, as soon as they are known. */
+fun courierLine(status: CourierDeliveryStatus, c: com.dsdelivery.restaurant.data.model.CourierInfo?): String {
+    val a = c?.arrival
+    val start = when {
+        a == null -> "Kuryer: ${courierStatusText(status)}"
+        a.atDoor -> "Kuryer yetib keldi"
+        else -> "Kuryer ${a.minutes} daqiqada keladi"
+    }
+    return listOfNotNull(start, c?.handoverCode?.let { "kod $it" }, c?.name).joinToString(" • ")
+}
+
 fun courierStatusText(status: CourierDeliveryStatus): String = when (status) {
     CourierDeliveryStatus.SEARCHING, CourierDeliveryStatus.OFFERED -> "qidirilmoqda"
     CourierDeliveryStatus.ASSIGNED -> "tayinlandi"
@@ -333,10 +344,12 @@ fun OrderItemsAndTotal(order: Order) {
             if (order.items.isEmpty()) {
                 Text("${order.itemsCount} ta mahsulot", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             } else {
+                val gone = order.shortage?.takeIf { it.open }?.missing.orEmpty().mapNotNull { it.itemId }.toSet()
                 order.items.forEachIndexed { index, item ->
+                    val struck = item.id != null && item.id in gone
                     if (index > 0) Spacer(modifier = Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(shape = RoundedCornerShape(8.dp), color = BrandPrimary) {
+                        Surface(shape = RoundedCornerShape(8.dp), color = if (struck) DoneStripe else BrandPrimary) {
                             Text(
                                 text = "${item.quantity}×",
                                 style = MaterialTheme.typography.titleMedium,
@@ -350,7 +363,8 @@ fun OrderItemsAndTotal(order: Order) {
                             text = item.name,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = if (struck) DoneText else MaterialTheme.colorScheme.onSurface,
+                            textDecoration = if (struck) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -382,7 +396,11 @@ fun OrderCard(
     onReady: (() -> Unit)? = null,
     readyBusy: Boolean = false,
     /** Walking delivery: "Yetkazildi" from the list (the caller asks for confirmation); null hides the button. */
-    onSelfDelivered: (() -> Unit)? = null
+    onSelfDelivered: (() -> Unit)? = null,
+    /** "Bitta taom tugagan"; null hides the button. */
+    onShortage: (() -> Unit)? = null,
+    /** "Taom bor ekan": takes the question back. */
+    onShortageWithdraw: (() -> Unit)? = null
 ) {
     val cooking = order.status == OrderStatus.PREPARING
     val attention = attentionLine(order.attention)
@@ -409,7 +427,7 @@ fun OrderCard(
                         val age = ageText(order.createdAtMillis, order.clock, nowElapsed.value)
                         val at = order.createdAtMillis?.let { formatClock(it) }
                         // An order that waits for the kitchen gets a stronger age line the longer it waits.
-                        val waitingForKitchen = order.needsPrepChoice || attention != null
+                        val waitingForKitchen = (order.needsPrepChoice && !order.waitsForCustomer) || attention != null
                         val urgency = if (waitingForKitchen) urgencyOf(ageMinutes(order.createdAtMillis, order.clock, nowElapsed.value)) else Urgency.CALM
                         Text(
                             text = listOfNotNull(at, age).joinToString(" • "),
@@ -429,6 +447,12 @@ fun OrderCard(
                 // 1b. what to cook and how much it costs: the first thing the kitchen needs, so it is big and green
                 OrderItemsAndTotal(order)
                 Spacer(modifier = Modifier.height(10.dp))
+
+                // 1c. a dish ran out: what the customer was asked or answered
+                order.shortage?.takeIf { it.open || !it.seen }?.let {
+                    ShortagePanel(it, order.clock, nowElapsed, onWithdraw = onShortageWithdraw, busy = prepBusy)
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
 
                 // 2. payment, always visible
                 PaymentPill(order)
@@ -460,6 +484,7 @@ fun OrderCard(
                             ) {
                                 Text("Qabul qildim", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                             }
+                            if (onShortage != null && order.canAskShortage) ShortageButton(onShortage, !prepBusy, Modifier.padding(top = 8.dp))
                         }
                     }
                 } else if (order.status == OrderStatus.READY) {
@@ -490,7 +515,7 @@ fun OrderCard(
                             Icon(imageVector = Icons.Default.Person, contentDescription = null, tint = if (isBad) ErrorRed else BrandDark, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Kuryer: ${courierStatusText(cStatus)}" + (cInfo?.name?.let { " • $it" } ?: ""),
+                                text = courierLine(cStatus, cInfo),
                                 style = MaterialTheme.typography.bodySmall, color = if (isBad) ErrorRed else BrandDark, fontWeight = FontWeight.Medium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )

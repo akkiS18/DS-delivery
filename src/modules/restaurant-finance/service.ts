@@ -1,3 +1,4 @@
+import { WHOLE_REFUND } from '../refunds/workflow.js';
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { beforeCursor, encodeCursor } from '../../lib/cursor.js';
@@ -95,7 +96,7 @@ export async function financeSummary(restaurantId: string, q: { from?: string; t
     // What the restaurant itself still owes: orders paid onto the platform's card are netted by the platform in the daily payout, never billed to the restaurant.
     db.commissionEntry.aggregate({ where: { restaurantId, waiver: null, ...NOT_PLATFORM_COLLECTED }, _count: { _all: true }, _sum: { amountSom: true } }),
     db.order.count({ where: { restaurantId, paymentIsTest: false, status: 'COMPLETED', commission: null, payment: { is: { status: { in: ['CONFIRMED_MANUAL', 'CASH_ACCEPTED'] }, isTest: false } } } }),
-    db.commissionEntry.count({ where: { restaurantId, order: { refundRequests: { some: { status: { not: 'REJECTED' } } } } } }),
+    db.commissionEntry.count({ where: { restaurantId, order: { refundRequests: { some: { ...WHOLE_REFUND, status: { not: 'REJECTED' } } } } } }),
     db.commissionEntry.aggregate({ where: { restaurantId, waiver: null, ...PLATFORM_COLLECTED }, _count: { _all: true }, _sum: { amountSom: true } }),
     payoutSummary(restaurantId, from, to),
   ]);
@@ -183,7 +184,7 @@ export async function financeOrders(restaurantId: string, q: { from?: string; to
       id: true, code: true, status: true, totalSom: true, createdAt: true,
       payment: { select: { status: true, isTest: true, amountTiyin: true } },
       commission: { select: { amountSom: true, accruedAt: true } },
-      refundRequests: { orderBy: { requestedAt: 'desc' }, take: 1, select: { status: true, confirmedByType: true } },
+      refundRequests: { where: WHOLE_REFUND, orderBy: { requestedAt: 'desc' }, take: 1, select: { status: true, confirmedByType: true } },
     },
   });
   const page = rows.slice(0, q.limit);
@@ -215,7 +216,7 @@ export async function financeCommissions(restaurantId: string, q: { from?: strin
       orderBy: [{ accruedAt: 'desc' }, { id: 'desc' }], take: q.limit + 1,
       select: {
         id: true, amountSom: true, orderTotalSom: true, ruleCode: true, accruedAt: true, payment: { select: { method: true, card: { select: { restaurantId: true } } } }, order: {
-          select: { code: true, refundRequests: { orderBy: { requestedAt: 'desc' }, take: 1, select: { status: true, confirmedByType: true } } },
+          select: { code: true, refundRequests: { where: WHOLE_REFUND, orderBy: { requestedAt: 'desc' }, take: 1, select: { status: true, confirmedByType: true } } },
         },
       },
     }),

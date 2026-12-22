@@ -3,6 +3,8 @@ import { planStaffTransition, type StaffAction } from './workflow.js';
 import { actorChannel, actorLabel, isActorOf, restaurantScope, type StaffActor } from './actor.js';
 import { advanceTaxiWhenReady, scheduleTaxiWhenPreparing } from '../taxi/service.js';
 import { scheduleCourierForOrder } from '../courier/dispatch.js';
+import { shortageOpen } from '../order-shortage/state.js';
+import { WHOLE_REFUND } from '../refunds/workflow.js';
 import { autoConfirmEnabledForSource, autoSourceOfActor } from './auto-policy.js';
 
 const OPEN_REFUND = ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'];
@@ -57,7 +59,7 @@ export async function takeStaffAction(input: StaffActor & {
         && (input.action === 'VERIFY_PAYMENT' || input.action === 'START_PREPARING')
         && !order.paymentIsTest && order.payment !== null && !order.payment.isTest;
       if (!mock && !gmailAuto) throw new Error('RUXSAT_YOQ');
-      if (!mock && await tx.refundRequest.findFirst({ where: { orderId: order.id, status: { in: OPEN_REFUND } }, select: { id: true } })) {
+      if (!mock && await tx.refundRequest.findFirst({ where: { orderId: order.id, ...WHOLE_REFUND, status: { in: OPEN_REFUND } }, select: { id: true } })) {
         throw new Error('TOLOV_MOS_EMAS'); // the customer already asked for the money back: a person decides
       }
     }
@@ -84,6 +86,8 @@ export async function takeStaffAction(input: StaffActor & {
       },
     });
     if (updated.count !== 1) return { changed: false, status: 'STALE' };
+    // "Tayyor" while the customer still decides about a dish that ran out: the food is not what it will be. Checked after the row is locked.
+    if (input.action === 'MARK_READY' && await shortageOpen(tx, order.id)) throw new Error('HOLAT_ORALIQDA_OZGARDI');
     if (input.action === 'START_PREPARING') {
       const courier = await scheduleCourierForOrder(tx, order, 'PREPARING', now);
       if (!courier.handled) {

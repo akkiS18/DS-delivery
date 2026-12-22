@@ -1,3 +1,6 @@
+import { WHOLE_REFUND } from '../refunds/workflow.js';
+import { shortageSelect, shortageView } from '../order-shortage/state.js';
+import { effectiveTotalSom } from '../order-shortage/state.js';
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { drivingMeters } from '../orders/driving.js';
@@ -36,6 +39,8 @@ export interface TodayOrderView {
   restaurantName: string;
   restaurantPhone: string | null;
   totalSom: number;
+  /** "A dish ran out": what the restaurant asked and what became of it. */
+  shortage: ReturnType<typeof shortageView>;
   /** The money is confirmed (card) or the restaurant took the cash order. */
   paid: boolean;
   /** The restaurant accepted the order (the same rule the customer sees); always true once it is ready. */
@@ -86,8 +91,9 @@ const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() 
 export const ORDER_SELECT = {
   id: true, code: true, createdAt: true, status: true, totalSom: true, customerId: true, phoneSnapshot: true, restaurantId: true,
   createdViaBot: true, isDemo: true, paymentIsTest: true, restaurantDeadlineAt: true,
-  refundRequests: { orderBy: { number: 'desc' as const }, take: 1, select: { status: true } },
+  refundRequests: { where: WHOLE_REFUND, orderBy: { number: 'desc' as const }, take: 1, select: { status: true } },
   prepChosenMinutes: true, prepChosenAt: true, courierDeliveredAt: true,
+  shortages: shortageSelect,
   addressText: true, deliveryLat: true, deliveryLng: true, deliveryMode: true, deliveryPreference: true,
   acceptedAt: true, paymentVerifiedAt: true, readyAt: true, selfDeliveredAt: true, pickedUpAt: true, customerReceivedAt: true,
   cancelledAt: true, cancelReason: true, rejectedAt: true, rejectReason: true,
@@ -227,7 +233,8 @@ export async function mapOrderRows(rows: Row[]): Promise<TodayOrderView[]> {
       restaurantId: o.restaurantId,
       restaurantName: o.restaurant.name,
       restaurantPhone: o.restaurant.pickupPhone,
-      totalSom: o.totalSom,
+      totalSom: effectiveTotalSom(o),
+      shortage: shortageView(o.shortages),
       paid: isPaid(o),
       accepted: isAccepted(o),
       track: trackOf(o),

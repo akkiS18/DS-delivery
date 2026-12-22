@@ -3,12 +3,19 @@ import { db } from '../lib/db.js';
 import { staffOrderPresentation } from './restaurant.js';
 import { expireWaitingOrders } from '../modules/restaurant/acceptance.js';
 import { deliverRefundNotices } from './refunds.js';
+import { resumeTimedPauses } from '../modules/restaurant-operations/pause.js';
 import { restaurantTelegramEnabled } from '../lib/features.js';
 import { isDelivered, notificationKey, sendOnce } from '../lib/notify-once.js';
 import { autoAdvanceMockOrders, autoConfirmRealOrders } from '../modules/restaurant-orders/auto.js';
-import { deliverAutoConfirmRefusals, deliverPaidOrderAlerts } from './restaurant-alert.js';
+import { deliverAutoConfirmRefusals, deliverOfflineRestaurantAlerts, deliverPaidOrderAlerts } from './restaurant-alert.js';
+import { deliverRestaurantPushAlerts } from '../modules/push/restaurant-push.js';
+import { deliverChatPushes } from '../modules/restaurant-chat/push.js';
+import { sweepShortages } from '../modules/order-shortage/service.js';
+import { deliverFeedbackPings, deliverShortageNotices, deliverShortagePushes } from './shortage-notify.js';
+import { deliverCustomerPushes } from '../modules/push/customer-push.js';
 import { autoConfirmReservations, expireReservations } from '../modules/reservations/service.js';
 import { deliverReservationNotices } from './reservation-notify.js';
+import { sendCustomerNews, syncOrderCards } from './order-card.js';
 import { sweepDemoOrders } from '../modules/restaurant-orders/demo.js';
 import { sweepTaxiDemoRequests } from '../modules/taxi-app/demo.js';
 import { CASH_CANCEL_NOTICE_MS, closeReasonNote, customerCloseReason } from '../modules/restaurant/close-reason.js';
@@ -23,6 +30,7 @@ export function startRestaurantOrderNotifier(bot: Telegraf<any>): () => void {
     if (stopped || busy) return;
     busy = true;
     try {
+      await resumeTimedPauses(); // "Tanaffus: 1 soat" is over: the restaurant takes orders again
       await expireWaitingOrders(); // response timeout sweep (idempotent)
       await sweepTaxiDemoRequests(); // the same for the taxi operator's fake request
       await sweepDemoOrders(); // admin "sinov" orders: old ones and ones marked ready a few minutes ago are deleted (nothing stays in history)
@@ -31,8 +39,20 @@ export function startRestaurantOrderNotifier(bot: Telegraf<any>): () => void {
       await deliverRefundNotices(bot); // Stage 6A: refund request / decision / sent notices
       await expireReservations(); // unpaid table reservations whose payment window has passed
       await autoConfirmReservations(); // a matched deposit books the table (same policy as an order's payment)
+      await sweepShortages(); // "a dish ran out": the paid difference changes the order, an unpaid one goes back to the question
+      await deliverShortageNotices(bot); // the customer is asked in Telegram too
+      await deliverFeedbackPings(bot); // "the restaurant answered you", without the text
       await deliverReservationNotices(bot); // "money arrived, table booked" to the restaurant's Telegram staff (the app shows it too)
       await deliverPaidOrderAlerts(bot); // Stage 8C: "open the app" alert for the restaurant staff (no push yet)
+      try { await deliverRestaurantPushAlerts(); }
+      catch (err) { console.error('[RESTAURANT PUSH]', err instanceof Error ? err.message : err); }
+      try { await deliverChatPushes(); } // restaurant app: an unread message from DS or a customer
+      catch (err) { console.error('[CHAT PUSH]', err instanceof Error ? err.message : err); }
+      try { await deliverShortagePushes(); } // customer APK: a dish ran out; restaurant app: the customer answered
+      catch (err) { console.error('[SHORTAGE PUSH]', err instanceof Error ? err.message : err); }
+      try { await deliverCustomerPushes(); } // customer APK: food is ready / the courier is here
+      catch (err) { console.error('[CUSTOMER PUSH]', err instanceof Error ? err.message : err); }
+      await deliverOfflineRestaurantAlerts(bot);
       const rows = await db.order.findMany({
         where: {
           createdViaBot: true, isDemo: false,
@@ -99,14 +119,16 @@ export function startRestaurantOrderNotifier(bot: Telegraf<any>): () => void {
             continue;
           }
           try {
-            const outcome = await sendOnce(bot, { key: notificationKey('order-customer', order.id, order.status, customerChat), kind: 'order-customer',
-              chatId: customerChat, orderId: order.id, text: messages[order.status]! });
+            // The first good news comes as the order's card (dishes, sum, progress); it is then kept up to date by syncOrderCards below.
+            const outcome = await sendCustomerNews(bot, { orderId: order.id, status: order.status, chatId: customerChat, text: messages[order.status]!,
+              card: order.status === 'PAYMENT_CONFIRMED' || order.status === 'PREPARING' });
             if (isDelivered(outcome)) await db.order.updateMany({ where: { id: order.id, status: order.status }, data: { customerLastNotifiedStatus: order.status } });
           } catch (err) {
             console.error(`[CUSTOMER ORDER NOTICE] #${order.code}:`, err instanceof Error ? err.message : err);
           }
         }
       }
+      await syncOrderCards(bot);
     } catch (err) {
       console.error('[RESTAURANT NOTIFIER]', err instanceof Error ? err.message : err);
     } finally { busy = false; }

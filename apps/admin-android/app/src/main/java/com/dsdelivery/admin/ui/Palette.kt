@@ -12,6 +12,8 @@ internal class PaletteSet(
     val urgent: Long, val urgentContainer: Long,
     val warn: Long, val warnContainer: Long,
     val ok: Long, val okContainer: Long,
+    /** Chat bubbles: what we wrote and what the customer wrote. */
+    val bubbleMine: Long, val bubbleTheirs: Long,
 )
 
 internal object Palette {
@@ -22,6 +24,7 @@ internal object Palette {
         urgent = 0xFFC62828, urgentContainer = 0xFFFDECEC,
         warn = 0xFF9A5600, warnContainer = 0xFFFFF1DC,
         ok = 0xFF1E7B4A, okContainer = 0xFFE3F4EB,
+        bubbleMine = 0xFFD9E8FC, bubbleTheirs = 0xFFFFFFFF,
     )
     val Dark = PaletteSet(
         background = 0xFF081529, surface = 0xFF0F223F, surfaceVariant = 0xFF17315A, outline = 0xFF284675,
@@ -30,6 +33,7 @@ internal object Palette {
         urgent = 0xFFFF8A80, urgentContainer = 0xFF3F1D1D,
         warn = 0xFFFFB74D, warnContainer = 0xFF3D2C10,
         ok = 0xFF6FD29B, okContainer = 0xFF163626,
+        bubbleMine = 0xFF1B4F96, bubbleTheirs = 0xFF17315A,
     )
 }
 

@@ -180,9 +180,9 @@ class CourierEngine(
 
     suspend fun declineOffer(offerId: String): String? = handleResult(repo.declineOffer(offerId))
 
-    suspend fun pickedUp(deliveryId: String): String? {
+    suspend fun pickedUp(deliveryId: String, code: String? = null): String? {
         val fix = location.latest.value
-        return handleResult(repo.pickedUp(deliveryId, fix?.lat, fix?.lng, fix?.mock == true))
+        return handleResult(repo.pickedUp(deliveryId, fix?.lat, fix?.lng, fix?.mock == true, code))
     }
 
     suspend fun arrived(deliveryId: String): String? {
@@ -236,6 +236,7 @@ class CourierEngine(
         "CASH_LIMIT_EXCEEDED" -> "Qölingizdagi naqd pul limitdan oşgan. Avval adminga topşiring."
         "COURIER_BLOCKED" -> blockedText(f.blockedUntil)
         "PICKUP_REQUIRED" -> "Avval «Taomni oldim»ni bosing."
+        "HANDOVER_CODE_WRONG" -> "Kod töğri kelmadi. Buyurtma raqamini tekşirib, kodni restorandan qayta sörang."
         "ORDER_NOT_READY" -> "Taom hali tayyor emas. Restoran «Tayyor»ni belgilagandan keyin topşiring."
         "ORDER_CANCELLED" -> "Buyurtma bekor qilingan."
         "REFUND_OPEN" -> "Bu buyurtma böyiça pulni qaytariş jarayoni bor."

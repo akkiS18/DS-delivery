@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Sheet, Spinner } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { isAndroidApp } from '../lib/platform';
+import { enableOrderPush } from '../lib/push';
 import { storeGuestToken } from '../lib/session';
 import { openExternal } from '../lib/telegram';
 import type { LinkStatus } from '../lib/types';
@@ -92,7 +93,10 @@ export function TelegramLink() {
     setBusy(true); setProblem(null);
     try {
       const r = await api.confirmTelegramLink(link.id);
-      if (r.session) await storeGuestToken(r.session.token); // the server rotated the credential: keep the new one
+      if (r.session) {
+        await storeGuestToken(r.session.token); // the server rotated the credential: keep the new one
+        void enableOrderPush(false); // the push token belonged to the old session
+      }
       toast(t('Telegram bog‘landi'));
       setOpen(false); setLink(null); setStatus(null); savePending(null);
       reload();

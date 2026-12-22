@@ -4,6 +4,7 @@ import { db } from '../../lib/db.js';
 import type { PaymentEngineV3 } from '../payment/engine.js';
 import { eligibleCompanyWhere } from '../taxi/assignment.js';
 import { openState } from '../restaurant-operations/hours.js';
+import { customerSale, saleClock, saleState, type CustomerSale } from '../restaurant-catalog/sale-hours.js';
 import { acceptanceRequired, responseTimeoutMs } from '../restaurant/acceptance.js';
 import { customerCloseReason } from '../restaurant/close-reason.js';
 import { realPaymentsGateActive, realPaymentsOpen } from '../platform/settings.js';
@@ -88,7 +89,8 @@ export type CheckoutFee = { baseTotalSom: number; feeSom: number; ruleCode: stri
 export type CheckoutIssue =
   | { kind: 'RESTAURANT_UNAVAILABLE' }
   | { kind: 'RESTAURANT_CLOSED'; opensNext: { dayOffset: number; dayOfWeek: number; time: string } | null }
-  | { kind: 'PRODUCT_UNAVAILABLE'; productId: string }
+  /** saleNote/saleNext: why, when the dish is off by its sale hours or "Bugun tugadi" (absent: unknown, archived or switched off). */
+  | { kind: 'PRODUCT_UNAVAILABLE'; productId: string; saleNote?: CustomerSale['saleNote']; saleNext?: CustomerSale['saleNext'] }
   | { kind: 'PRICE_CHANGED'; productId: string; name: string; expectedUnitSom: number; currentUnitSom: number }
   | { kind: 'TOTAL_CHANGED'; expectedTotalSom: number; currentTotalSom: number }
   | { kind: 'TOTAL_TOO_LARGE' };
@@ -110,24 +112,36 @@ async function guestCustomer(tx: Prisma.TransactionClient, customerId: string, d
  * Server-side checkout validation, shared by order creation and by the quote the Mini App will call before payment:
  * restaurant active and not paused, every product of THIS restaurant and available, prices read from the database (never
  * from the client), and - when the client says what it showed the customer - those prices/total still being current.
- * Pure read; creates nothing.
+ * Pure read; creates nothing. `now` is for tests: the server's clock decides.
  */
 export async function validateCheckout(tx: Tx, input: {
   restaurantId: string; items: Array<{ productId: string; quantity: number }>;
   expectedTotalSom?: number | undefined; expectedUnitPrices?: Record<string, number> | undefined;
-}): Promise<{ ok: true; lines: CheckoutLine[]; totalSom: number; fee: CheckoutFee; restaurant: { defaultPrepMinutes: number; pickupAddress: string | null; pickupLat: number | null; pickupLng: number | null; walkingDeliveryEnabled: boolean; customerPickupEnabled: boolean } }
+}, now = new Date()): Promise<{ ok: true; lines: CheckoutLine[]; totalSom: number; fee: CheckoutFee; restaurant: { defaultPrepMinutes: number; pickupAddress: string | null; pickupLat: number | null; pickupLng: number | null; walkingDeliveryEnabled: boolean; customerPickupEnabled: boolean } }
   | { ok: false; issues: CheckoutIssue[]; lines: CheckoutLine[]; totalSom: number; fee: CheckoutFee }> {
   const amounts = new Map<string, number>();
   for (const i of input.items) amounts.set(i.productId, (amounts.get(i.productId) ?? 0) + i.quantity);
   const restaurant = await tx.restaurant.findUnique({ where: { id: input.restaurantId }, select: { isActive: true, isPaused: true, defaultPrepMinutes: true, pickupAddress: true, pickupLat: true, pickupLng: true, workingHours: true, timezone: true, walkingDeliveryEnabled: true, customerPickupEnabled: true } });
   if (!restaurant?.isActive || restaurant.isPaused) return { ok: false, issues: [{ kind: 'RESTAURANT_UNAVAILABLE' }], lines: [], totalSom: 0, fee: NO_FEE };
   // Stage 7A: new checkouts respect the configured working hours, in the restaurant's own time zone.
-  const hours = openState(restaurant);
+  const hours = openState(restaurant, now);
   if (!hours.open) return { ok: false, issues: [{ kind: 'RESTAURANT_CLOSED', opensNext: hours.opensNext }], lines: [], totalSom: 0, fee: NO_FEE };
-  const products = await tx.product.findMany({ where: { id: { in: [...amounts.keys()] }, restaurantId: input.restaurantId, isAvailable: true, archivedAt: null } });
+  const listed = await tx.product.findMany({ where: { id: { in: [...amounts.keys()] }, restaurantId: input.restaurantId, isAvailable: true, archivedAt: null } });
+  // A dish outside its sale hours is refused exactly at the minute (owner 2026-12-19: no grace). Packaging has no hours.
+  const clock = saleClock(restaurant, now);
+  const offSale = new Map<string, CustomerSale>();
+  const products = listed.filter(p => {
+    const s = saleState(p, clock);
+    if (!s.onSale) offSale.set(p.id, customerSale(s, now));
+    return s.onSale;
+  });
   const found = new Map(products.map(p => [p.id, p]));
   const issues: CheckoutIssue[] = [];
-  for (const id of amounts.keys()) if (!found.has(id)) issues.push({ kind: 'PRODUCT_UNAVAILABLE', productId: id });
+  for (const id of amounts.keys()) {
+    if (found.has(id)) continue;
+    const why = offSale.get(id);
+    issues.push({ kind: 'PRODUCT_UNAVAILABLE', productId: id, ...(why ? { saleNote: why.saleNote, saleNext: why.saleNext } : {}) });
+  }
   // Packaging ("soboy idishi") is never ordered on its own: whatever the client sent for it is ignored and the server adds it for each dish that has packaging:
   // one unit per dish unit, or - when the packaging has sizes (Bobosher, 2026-11-28) - the cheapest set of containers that holds every portion.
   // A packaging product that is switched off or archived is simply not added (the dish can still be ordered).

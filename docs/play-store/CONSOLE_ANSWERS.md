@@ -44,6 +44,8 @@ Umumiy: ma'lumot to'planadi — **Ha**. Uzatishda shifrlanadi — **Ha** (HTTPS)
 
 Eslatma: tekshiruvchi Data safety'ni ilova xatti-harakati bilan solishtiradi. Agar kelajakda tahlil/crash SDK, reklama yoki push (FCM) qo'shilsa, jadval va maxfiylik siyosati yangilanishi shart.
 
+**Push (FCM): server 2026-12-23 da yoqildi, `/legal/privacy` da band bor.** Push bor birinchi AAB bilan birga "Device or other IDs" qatorida push tokenini ham hisobga oling: yig‘iladi - Ha, maqsad - App functionality.
+
 ## 7. Maxfiylik siyosati va foydalanish shartlari URL'lari
 - https://api.sultonxoja.uz/legal/privacy
 - https://api.sultonxoja.uz/legal/terms

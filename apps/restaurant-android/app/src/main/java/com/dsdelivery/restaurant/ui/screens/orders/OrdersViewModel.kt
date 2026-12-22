@@ -11,19 +11,23 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 
 class OrdersViewModel(
-    private val repository: RestaurantRepository
+    private val repository: RestaurantRepository,
+    /** Sends one event each time the internet comes back. */
+    private val reconnected: Flow<Unit> = emptyFlow()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(OrdersUiState())
@@ -46,6 +50,7 @@ class OrdersViewModel(
         loadOrders(isRefresh = false)
         prefetchNeighbours(OrderFilter.NEW)
         observeForeground()
+        observeReconnect()
     }
 
     /** Foreground polling only: it stops with the UI and when the session is gone. Background push is NOT implemented. */
@@ -53,6 +58,15 @@ class OrdersViewModel(
         viewModelScope.launch {
             AppForeground.isForeground.collect { foreground ->
                 if (foreground) startPolling() else stopPolling()
+            }
+        }
+    }
+
+    /** The internet came back while the screen is open: poll now instead of waiting for the old request to time out. */
+    private fun observeReconnect() {
+        viewModelScope.launch {
+            reconnected.collect {
+                if (AppForeground.isForeground.value) { stopPolling(); startPolling() }
             }
         }
     }
@@ -226,6 +240,23 @@ class OrdersViewModel(
                 }
                 Resource.Loading -> {}
             }
+        }
+    }
+
+    /** "Bitta taom tugagan": the customer is asked; the card then says what they were asked. */
+    fun askShortage(orderId: String, itemIds: List<String>, menu: String) = shortageCall(orderId) { repository.askShortage(orderId, itemIds, menu) }
+    fun withdrawShortage(orderId: String) = shortageCall(orderId) { repository.withdrawShortage(orderId) }
+
+    private fun shortageCall(orderId: String, call: suspend () -> Resource<Order>) {
+        if (_uiState.value.prepBusyId != null) return
+        _uiState.update { it.copy(prepBusyId = orderId) }
+        viewModelScope.launch {
+            when (val r = call()) {
+                is Resource.Success -> _uiState.update { s -> s.copy(prepBusyId = null, errorMessage = null, orders = s.orders.map { o -> if (o.id == orderId) r.data else o }) }
+                is Resource.Error -> _uiState.update { it.copy(prepBusyId = null, errorMessage = r.message) }
+                Resource.Loading -> {}
+            }
+            loadOrders(isRefresh = true, silent = true)
         }
     }
 

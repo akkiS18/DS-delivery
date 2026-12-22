@@ -1,8 +1,10 @@
 import { db } from '../lib/db.js';
 import { restaurantTelegramEnabled } from '../lib/features.js';
 import { notificationKey, sendOnce, type Sender } from '../lib/notify-once.js';
+import { CARD_MANUAL, CASH_PENDING, RESTAURANT_CHECK } from '../modules/payment/status.js';
 import { formatSom } from '../modules/payment/uzcard.js';
 import { autoConfirmEnabledForSource } from '../modules/restaurant/auto-policy.js';
+import { withAdminTopic } from './admin-topics.js';
 import { supportAdminIds } from '../modules/support/service.js';
 import { matchedTransactionSources, type AutoConfirmRefusal } from '../modules/restaurant-orders/auto.js';
 
@@ -83,12 +85,103 @@ export async function deliverAutoConfirmRefusals(bot: Sender, refused: AutoConfi
   let sent = 0;
   for (const r of refused) {
     for (const chatId of admins) {
-      const outcome = await sendOnce(bot, {
+      const outcome = await sendOnce(withAdminTopic(bot, 'MONEY'), {
         key: notificationKey('auto-confirm-refused', r.orderId, chatId), kind: 'auto-confirm-refused', chatId, orderId: r.orderId,
         text: `⚠️ #${r.code}: pul keldi, lekin to‘lov avtomatik tasdiqlanmadi (${r.reason}). Restoran bankni tekshirib qo‘lda tasdiqlaydi; muammo davom etsa /money ni oching.`,
       });
       if (outcome === 'SENT') sent++;
     }
+  }
+  return sent;
+}
+
+export function offlineAlertThresholdMs(env: NodeJS.ProcessEnv = process.env): number {
+  const sec = Number(env.RESTAURANT_OFFLINE_ALERT_SECONDS ?? 120);
+  if (!Number.isSafeInteger(sec) || sec < 60 || sec > 3600) {
+    throw new Error('RESTAURANT_OFFLINE_ALERT_SECONDS 60–3600 oralig‘ida bo‘lsin');
+  }
+  return sec * 1000;
+}
+
+export function formatOfflineStaffAlert(input: {
+  code: string;
+  totalSom: number;
+  paymentMethod: string | null;
+  paymentIsTest: boolean;
+}): string {
+  const sum = formatSom(BigInt(input.totalSom) * 100n);
+  const payLabel = input.paymentMethod === 'CASH'
+    ? 'naqd'
+    : input.paymentMethod === CARD_MANUAL
+      ? 'kartaga o‘tkazma (tasdiqlash kerak)'
+      : 'kartadan to‘langan';
+  const prefix = input.paymentIsTest ? '🧪 SINOV: ' : '🚨 ';
+  return `${prefix}#${input.code} yangi buyurtma (${sum}, ${payLabel}) kutmoqda, lekin DS Restoran ilovangiz fonda aloqada emas! Zudlik bilan ilovani oching.`;
+}
+
+/**
+ * Backup Telegram alert when a restaurant's app stopped polling in the background (no active session seen within
+ * RESTAURANT_OFFLINE_ALERT_SECONDS) while an actionable order is waiting in the `new` bucket.
+ */
+export async function deliverOfflineRestaurantAlerts(bot: Sender, now = new Date()): Promise<number> {
+  if (!alertsEnabled()) return 0;
+  const orders = await db.order.findMany({
+    where: {
+      createdViaBot: true,
+      isDemo: false,
+      updatedAt: { gte: new Date(now.getTime() - WINDOW_MS) },
+      restaurant: { staffTelegramUserId: { not: null } },
+      OR: [
+        { status: { in: ['PAYMENT_MATCHED_UNVERIFIED', 'PAYMENT_CONFIRMED'] } },
+        { status: 'PREPARING', prepChosenMinutes: null },
+        { status: 'PAYMENT_PENDING', payment: { is: { method: 'CASH', status: CASH_PENDING } } },
+        { status: 'PAYMENT_PENDING', payment: { is: { method: CARD_MANUAL, status: RESTAURANT_CHECK } } },
+      ],
+    },
+    orderBy: { updatedAt: 'asc' },
+    take: 100,
+    select: {
+      id: true,
+      code: true,
+      totalSom: true,
+      paymentIsTest: true,
+      restaurantId: true,
+      restaurant: { select: { staffTelegramUserId: true } },
+      payment: { select: { method: true } },
+    },
+  });
+  if (!orders.length) return 0;
+
+  const threshold = new Date(now.getTime() - offlineAlertThresholdMs());
+  const restaurantIds = [...new Set(orders.map(o => o.restaurantId))];
+  const activeSessions = await db.restaurantSession.findMany({
+    where: {
+      restaurantId: { in: restaurantIds },
+      revokedAt: null,
+      expiresAt: { gt: now },
+      lastSeenAt: { gte: threshold },
+    },
+    select: { restaurantId: true },
+  });
+  const onlineIds = new Set(activeSessions.map(s => s.restaurantId));
+
+  let sent = 0;
+  for (const o of orders) {
+    if (onlineIds.has(o.restaurantId)) continue;
+    const chatId = o.restaurant.staffTelegramUserId!;
+    const outcome = await sendOnce(bot, {
+      key: notificationKey('order-offline-staff', o.id, chatId),
+      kind: 'order-offline-staff',
+      chatId,
+      orderId: o.id,
+      text: formatOfflineStaffAlert({
+        code: o.code,
+        totalSom: o.totalSom,
+        paymentMethod: o.payment?.method ?? null,
+        paymentIsTest: o.paymentIsTest,
+      }),
+    }, now);
+    if (outcome === 'SENT') sent++;
   }
   return sent;
 }

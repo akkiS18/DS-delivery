@@ -2,6 +2,7 @@ import { db } from '../../lib/db.js';
 import { CASH_ACCEPTED, CASH_PENDING } from '../payment/method.js';
 import { actorLabel, isActorOf, restaurantScope, type StaffActor } from './actor.js';
 import { REJECT_REASONS, type RejectReason } from './acceptance.js';
+import { closeShortageForCancel, shortageOpen } from '../order-shortage/state.js';
 
 /**
  * Cash on delivery, restaurant side. A cash order is created PAYMENT_PENDING with a CASH_PENDING payment; the restaurant (a person, in the app)
@@ -29,6 +30,7 @@ export async function acceptCashOrder(input: StaffActor & { orderId: string }): 
     const order = await lockedCashOrder(tx, input);
     const pay = order.payment;
     if (order.status !== 'PAYMENT_PENDING' || !pay || pay.method !== 'CASH' || pay.status !== CASH_PENDING) return { result: 'STALE' };
+    if (await shortageOpen(tx, order.id)) return { result: 'STALE' }; // the customer is still choosing what the order will be
     if (!pay.expiresAt || pay.expiresAt <= now) return { result: 'EXPIRED' }; // the sweep expires it; a late tap must not revive it
     const moved = await tx.payment.updateMany({ where: { id: pay.id, status: CASH_PENDING, method: 'CASH' }, data: { status: CASH_ACCEPTED } });
     if (moved.count !== 1) return { result: 'STALE' };
@@ -48,15 +50,17 @@ export async function acceptCashOrder(input: StaffActor & { orderId: string }): 
   });
 }
 
-export async function rejectCashOrder(input: StaffActor & { orderId: string; reason: RejectReason }): Promise<CashResult> {
+export async function rejectCashOrder(input: StaffActor & { orderId: string; reason: RejectReason; /** A dish ran out and the customer chose to cancel. */ onBehalf?: { id: string; type: 'CUSTOMER' | 'ADMIN' } }): Promise<CashResult> {
   if (input.actorSystemId !== undefined) throw new Error('RUXSAT_YOQ');
   if (!REJECT_REASONS.includes(input.reason)) throw new Error('RAD_SABABI_NOTOGRI');
-  const actor = actorLabel(input);
+  const actor = input.onBehalf?.id ?? actorLabel(input);
+  const actorType = input.onBehalf?.type ?? 'RESTAURANT_STAFF';
   return db.$transaction(async (tx): Promise<CashResult> => {
     const now = new Date();
     const order = await lockedCashOrder(tx, input);
     const pay = order.payment;
     if (order.status !== 'PAYMENT_PENDING' || !pay || pay.method !== 'CASH' || pay.status !== CASH_PENDING) return { result: 'STALE' };
+    if (!(await closeShortageForCancel(tx, order.id, { customer: !!input.onBehalf, label: actor }, now))) return { result: 'STALE' };
     const moved = await tx.payment.updateMany({ where: { id: pay.id, status: CASH_PENDING, method: 'CASH' }, data: { status: 'CANCELLED' } });
     if (moved.count !== 1) return { result: 'STALE' };
     const updated = await tx.order.updateMany({
@@ -65,10 +69,10 @@ export async function rejectCashOrder(input: StaffActor & { orderId: string; rea
     });
     if (updated.count !== 1) throw new Error('HOLAT_ORALIQDA_OZGARDI');
     await tx.paymentEvent.create({ data: {
-      paymentId: pay.id, action: 'CANCELLED', fromStatus: CASH_PENDING, toStatus: 'CANCELLED', actorType: 'RESTAURANT_STAFF', actorId: actor, details: { reason: input.reason },
+      paymentId: pay.id, action: 'CANCELLED', fromStatus: CASH_PENDING, toStatus: 'CANCELLED', actorType, actorId: actor, details: { reason: input.reason },
     } });
     await tx.orderEvent.create({ data: {
-      orderId: order.id, actorTelegramId: actor, actorType: 'RESTAURANT_STAFF', action: 'REJECT_CASH', fromStatus: 'PAYMENT_PENDING', toStatus: 'RESTAURANT_REJECTED',
+      orderId: order.id, actorTelegramId: actor, actorType, action: 'REJECT_CASH', fromStatus: 'PAYMENT_PENDING', toStatus: 'RESTAURANT_REJECTED',
       details: { reason: input.reason, method: 'CASH' },
     } });
     return { result: 'DONE' };

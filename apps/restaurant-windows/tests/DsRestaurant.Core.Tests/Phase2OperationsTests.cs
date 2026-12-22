@@ -39,6 +39,29 @@ public class Phase2OperationsTests
     }
 
     [Fact]
+    public async Task Operations_SetCustomerPickup_SendsPatch_AndUpdatesState()
+    {
+        var mockHttp = new MockHttpMessageHandler();
+        mockHttp.When(HttpMethod.Patch, $"{BaseUrl}api/v1/restaurant/operations/customer-pickup")
+            .WithContent("""{"enabled":false}""")
+            .Respond("application/json", """{"isPaused":false,"defaultPrepMinutes":25,"customerPickupEnabled":false}""");
+
+        var httpClient = mockHttp.ToHttpClient();
+        var api = new RestaurantApi(httpClient, BaseUrl) { AccessToken = "valid-token" };
+        var operationsService = new OperationsService(api);
+
+        bool changedFired = false;
+        operationsService.OnOperationsChanged += () => changedFired = true;
+
+        var res = await operationsService.SetCustomerPickupAsync(false);
+
+        res.IsSuccess.Should().BeTrue();
+        res.Value!.CustomerPickupEnabled.Should().BeFalse();
+        operationsService.CurrentOperations!.CustomerPickupEnabled.Should().BeFalse();
+        changedFired.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Menu_ToggleAvailability_SendsIdempotentPatch()
     {
         var mockHttp = new MockHttpMessageHandler();

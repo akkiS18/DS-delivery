@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
+import { noteOfflineGap, OFFLINE_GAP_MS } from '../restaurant-operations/missed.js';
 import { assertPasswordPolicy, dummyHash, hashPassword, verifyPassword } from './password.js';
 
 function intEnv(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
@@ -108,6 +109,7 @@ export async function authenticate(token: string | undefined, now = new Date()):
   if (!s.restaurant.credential || s.restaurant.credential.passwordVersion !== s.passwordVersion) return { ok: false, reason: 'UNAUTHENTICATED' };
   if (!s.restaurant.isActive) return { ok: false, reason: 'RESTAURANT_INACTIVE' };
   if (now.getTime() - s.lastSeenAt.getTime() > 60_000) {
+    if (now.getTime() - s.lastSeenAt.getTime() >= OFFLINE_GAP_MS) await noteOfflineGap(s.restaurantId, now);
     await db.restaurantSession.updateMany({ where: { id: s.id, revokedAt: null }, data: { lastSeenAt: now, expiresAt: new Date(now.getTime() + authConfig().sessionMs) } });
   }
   const r = s.restaurant;
@@ -116,8 +118,33 @@ export async function authenticate(token: string | undefined, now = new Date()):
 
 /** Idempotent compare-and-set; returns whether THIS call revoked the session. */
 export async function logout(sessionId: string, now = new Date()): Promise<boolean> {
-  const { count } = await db.restaurantSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: now } });
+  const { count } = await db.restaurantSession.updateMany({
+    where: { id: sessionId, revokedAt: null },
+    data: { revokedAt: now, fcmToken: null, fcmTokenUpdatedAt: null },
+  });
   return count === 1;
+}
+
+/** Binds an FCM device token to this active session, clearing it from any other session so one phone never receives duplicate or wrong-restaurant pushes. */
+export async function savePushToken(sessionId: string, token: string, now = new Date()): Promise<void> {
+  await db.$transaction(async tx => {
+    await tx.restaurantSession.updateMany({
+      where: { fcmToken: token, id: { not: sessionId } },
+      data: { fcmToken: null, fcmTokenUpdatedAt: null },
+    });
+    await tx.restaurantSession.updateMany({
+      where: { id: sessionId, revokedAt: null },
+      data: { fcmToken: token, fcmTokenUpdatedAt: now },
+    });
+  });
+}
+
+/** Clears the FCM device token when notifications/bell duty are turned off on this device. */
+export async function clearPushToken(sessionId: string): Promise<void> {
+  await db.restaurantSession.updateMany({
+    where: { id: sessionId },
+    data: { fcmToken: null, fcmTokenUpdatedAt: null },
+  });
 }
 
 /** Explicit provisioning (CLI). Never runs implicitly, never overwrites without `replace`. A change bumps

@@ -37,7 +37,7 @@ export function useSupportUnread(routeKey: string): number {
   useEffect(() => {
     let alive = true;
     let timer: number | undefined;
-    const load = () => { api.ticketsUnread().then(r => { if (alive) setUnread(r.unread); }, () => { /* keep the last count */ }); };
+    const load = () => { api.ticketsUnread().then(r => { if (alive) setUnread(r.unread + (r.feedbackUnread ?? 0)); }, () => { /* keep the last count */ }); };
     const start = () => { stop(); load(); timer = window.setInterval(load, 30_000); };
     const stop = () => { if (timer !== undefined) window.clearInterval(timer); timer = undefined; };
     const vis = () => (document.hidden ? stop() : start());

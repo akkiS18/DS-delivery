@@ -10,8 +10,8 @@ import { closeReasonOf } from '../admin-today/orders.js';
 export const NEWS_WINDOW_MS = 30 * 60_000;
 const NEWS_LIMIT = 50;
 
-export type NewsKind = 'NEW_ORDER' | 'ORDER_CLOSED' | 'TICKET_NEW' | 'TICKET_MESSAGE';
-export interface NewsItem { key: string; kind: NewsKind; title: string; detail: string; orderCode: string | null; at: string; /** The conversation to open on a tap, and what several messages of one customer are grouped by. */ ticketId: string | null; /** Who wrote, for a ticket line. */ customerName: string | null }
+export type NewsKind = 'NEW_ORDER' | 'ORDER_CLOSED' | 'TICKET_NEW' | 'TICKET_MESSAGE' | 'RESTAURANT_MESSAGE' | 'RESTAURANT_CALL';
+export interface NewsItem { key: string; kind: NewsKind; title: string; detail: string; orderCode: string | null; at: string; /** The conversation to open on a tap, and what several messages of one customer are grouped by. */ ticketId: string | null; /** Who wrote, for a ticket line. */ customerName: string | null; /** The restaurant conversation to open on a tap. */ chatId?: string }
 
 const orderSelect = {
   id: true, code: true, status: true, totalSom: true, createdAt: true, deliveryMode: true, paymentVerifiedAt: true,
@@ -65,7 +65,7 @@ const preview = (text: string): string => { const t = text.replace(/\s+/g, ' ').
 
 export async function collectNews(now = new Date()): Promise<NewsItem[]> {
   const since = new Date(now.getTime() - NEWS_WINDOW_MS);
-  const [orders, tickets, messages] = await Promise.all([
+  const [orders, tickets, messages, fromRestaurants] = await Promise.all([
     db.order.findMany({
       where: { createdViaBot: true, paymentIsTest: false, isDemo: false, updatedAt: { gte: since }, createdAt: { gte: new Date(now.getTime() - 3 * 86_400_000) } },
       orderBy: { updatedAt: 'desc' }, take: NEWS_LIMIT, select: orderSelect,
@@ -75,11 +75,16 @@ export async function collectNews(now = new Date()): Promise<NewsItem[]> {
       select: { id: true, number: true, message: true, createdAt: true, order: { select: { code: true } }, customer: { select: { displayName: true } } } }),
     db.supportTicketMessage.findMany({ where: { createdAt: { gte: since }, senderType: 'CUSTOMER' }, orderBy: { createdAt: 'desc' }, take: NEWS_LIMIT,
       select: { id: true, text: true, createdAt: true, ticketId: true, ticket: { select: { number: true, order: { select: { code: true } }, customer: { select: { displayName: true } } } } } }),
+    // Only conversations with DS: what customers write to restaurants about the food never pings an administrator (owner 2026-12-22).
+    db.restaurantChatMessage.findMany({ where: { createdAt: { gte: since }, sender: 'RESTAURANT', chat: { kind: 'DS' } }, orderBy: { createdAt: 'desc' }, take: NEWS_LIMIT,
+      select: { id: true, text: true, createdAt: true, phone: true, callState: true, chatId: true, chat: { select: { restaurant: { select: { name: true } }, order: { select: { code: true } } } } } }),
   ]);
   const about = (code: string | undefined): string => (code ? ` · #${code}` : '');
   return [
     ...orderNews(orders, since),
     ...tickets.map((t): NewsItem => ({ key: `TICKET_NEW:${t.id}`, kind: 'TICKET_NEW', title: `Yangi murojaat #${t.number}${about(t.order?.code)}`, detail: preview(t.message), orderCode: t.order?.code ?? null, at: t.createdAt.toISOString(), ticketId: t.id, customerName: t.customer.displayName })),
     ...messages.map((m): NewsItem => ({ key: `TICKET_MESSAGE:${m.id}`, kind: 'TICKET_MESSAGE', title: `Mijoz yozdi · murojaat #${m.ticket.number}${about(m.ticket.order?.code)}`, detail: preview(m.text), orderCode: m.ticket.order?.code ?? null, at: m.createdAt.toISOString(), ticketId: m.ticketId, customerName: m.ticket.customer.displayName })),
+    ...fromRestaurants.filter(m => m.callState !== 'CANCELLED').map((m): NewsItem => ({ key: `RESTAURANT_${m.phone ? 'CALL' : 'MESSAGE'}:${m.id}`, kind: m.phone ? 'RESTAURANT_CALL' : 'RESTAURANT_MESSAGE',
+      title: `${m.chat.restaurant.name}${about(m.chat.order?.code)}${m.phone ? ' · qo‘ng‘iroq so‘radi' : ' yozdi'}`, detail: m.phone ?? preview(m.text), orderCode: m.chat.order?.code ?? null, at: m.createdAt.toISOString(), ticketId: null, customerName: `${m.chat.restaurant.name}${about(m.chat.order?.code)}`, chatId: m.chatId })),
   ].sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key));
 }

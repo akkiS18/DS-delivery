@@ -1,6 +1,10 @@
 package com.dsdelivery.admin.ui
 
+import com.dsdelivery.admin.ui.kit.AdminCard
+import com.dsdelivery.admin.ui.kit.ConfirmDialog
 import com.dsdelivery.admin.ui.kit.EmptyState
+import com.dsdelivery.admin.ui.kit.Notice
+import com.dsdelivery.admin.ui.kit.PrimaryButton as KitPrimaryButton
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.ListPlaceholder
 import android.graphics.BitmapFactory
@@ -22,12 +26,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -38,9 +49,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +72,6 @@ import com.dsdelivery.admin.data.PromoOverviewDto
 import com.dsdelivery.admin.data.RestaurantRefDto
 import com.dsdelivery.admin.data.SlideDto
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -73,9 +85,10 @@ fun PromoPane(onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var data by remember { mutableStateOf<PromoOverviewDto?>(null) }
-    var loading by remember { mutableStateOf(false) }
+    var data by remember { mutableStateOf(app.cache.promo) }
+    val gate = remember { LoadGate() }
     var offline by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
 
     var confirmToggle by remember { mutableStateOf<Pair<PromoDto, Boolean>?>(null) }
@@ -85,25 +98,19 @@ fun PromoPane(onMessage: (String) -> Unit) {
     var newPromo by remember { mutableStateOf(false) }
     var newSlide by remember { mutableStateOf(false) }
     var deleteSlide by remember { mutableStateOf<SlideDto?>(null) }
-    var photoFor by remember { mutableStateOf<String?>(null) }
+    var photoFor by rememberSaveable { mutableStateOf<String?>(null) }
 
-    suspend fun load() {
-        if (loading) return
-        loading = true
-        when (val r = app.repository.promo()) {
-            is ApiResult.Ok -> { data = r.data; offline = false }
-            is ApiResult.Unauthorized -> app.watcher.signOutLocally()
-            else -> offline = true
-        }
-        loading = false
-    }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            load()
-            delay(30_000)
+    suspend fun load(force: Boolean = false) {
+        gate.run(force) {
+            when (val r = app.repository.promo()) {
+                is ApiResult.Ok -> { data = r.data; app.cache.promo = r.data; offline = false }
+                is ApiResult.Unauthorized -> app.watcher.signOutLocally()
+                else -> offline = true
+            }
         }
     }
+
+    LifecyclePollEffect(intervalMs = 30_000) { load() }
 
     /** One server change: tells the administrator the result (or why not) and reloads the list. */
     fun run(done: String?, block: suspend () -> ApiResult<*>) {
@@ -117,7 +124,7 @@ fun PromoPane(onMessage: (String) -> Unit) {
                 unwrap(r, onMessage)
             }
             saving = false
-            load()
+            load(force = true)
         }
     }
 
@@ -134,7 +141,7 @@ fun PromoPane(onMessage: (String) -> Unit) {
                 onMessage("Slayd rasmi saqlandi.")
             }
             saving = false
-            load()
+            load(force = true)
         }
     }
 
@@ -154,25 +161,34 @@ fun PromoPane(onMessage: (String) -> Unit) {
         }
     }
 
-    PullRefresh(onRefresh = { scope.launch { load() } }, modifier = Modifier.fillMaxSize()) {
+    PullRefresh(
+        onRefresh = {
+            if (!refreshing) {
+                refreshing = true
+                scope.launch { try { load(force = true) } finally { refreshing = false } }
+            }
+        },
+        refreshing = refreshing,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item { Banner("Ulaniş yöq — röyxat eskirgan bölişi mumkin") }
+            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — röyxat eskirgan bölişi mumkin", Tone.URGENT) }
             val d = data
             if (d == null) {
-                item { ListPlaceholder(offline) { scope.launch { load() } } }
+                item(contentType = "placeholder") { ListPlaceholder(offline) { scope.launch { load(force = true) } } }
             } else {
-                item { Text("Aksiyalar (1+1)", style = MaterialTheme.typography.titleLarge) }
-                item {
+                item(contentType = "header") { Text("Aksiyalar (1+1)", style = MaterialTheme.typography.titleLarge) }
+                item(contentType = "info") {
                     Text(
                         "Har ikki donadan arzonroği bepul, puli restoran hisobidan. Aksiyali buyurtmada platforma xizmati olinmaydi (çizilib körsatiladi).",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (d.promotions.isEmpty()) item { EmptyState(title = "Aksiya yöq") }
-                items(d.promotions.size) { i ->
-                    val p = d.promotions[i]
-                    val chosen = p.dishes.filter { it.id in p.productIds }
-                    Card {
+                if (d.promotions.isEmpty()) item(contentType = "empty") { EmptyState(title = "Aksiya yöq") }
+                items(d.promotions, key = { it.id }, contentType = { "promo" }) { p ->
+                    val productIdSet = remember(p.productIds) { p.productIds.toSet() }
+                    val chosen = remember(p.dishes, productIdSet) { p.dishes.filter { it.id in productIdSet } }
+                    AdminCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(p.title, style = MaterialTheme.typography.titleMedium)
@@ -199,19 +215,18 @@ fun PromoPane(onMessage: (String) -> Unit) {
                         }
                     }
                 }
-                item { PrimaryButton("Yangi aksiya", enabled = !saving) { newPromo = true } }
+                item(contentType = "actions") { KitPrimaryButton("Yangi aksiya", { newPromo = true }, enabled = !saving) }
 
-                item { Text("Slaydlar (boş sahifa)", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
-                item {
+                item(contentType = "header") { Text("Slaydlar (boş sahifa)", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
+                item(contentType = "info") {
                     Text(
                         "Yangilik va çegirmalar qidiruv ustida aylanib turadi. Rasm 2:1 (masalan 1024×512) bölsa, töliq körinadi.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (d.banners.isEmpty()) item { EmptyState(title = "Slayd yöq") }
-                items(d.banners.size) { i ->
-                    val s = d.banners[i]
-                    Card {
+                if (d.banners.isEmpty()) item(contentType = "empty") { EmptyState(title = "Slayd yöq") }
+                itemsIndexed(d.banners, key = { _, s -> s.id }, contentType = { _, _ -> "banner" }) { i, s ->
+                    AdminCard {
                         SlidePreview(s)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -233,36 +248,37 @@ fun PromoPane(onMessage: (String) -> Unit) {
                             fontWeight = FontWeight.SemiBold,
                             color = if (s.live) OkColor else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
                             SecondaryButton("Rasm", { photoFor = s.id; picker.launch("image/*") }, Modifier, enabled = !saving)
-                            SecondaryButton("⬆", { move(d.banners, i, -1) }, Modifier, enabled = !saving && i > 0)
-                            SecondaryButton("", { move(d.banners, i, 1) }, Modifier, enabled = !saving && i < d.banners.size - 1)
+                            IconButton(onClick = { move(d.banners, i, -1) }, enabled = !saving && i > 0) {
+                                Icon(Icons.Filled.ArrowUpward, contentDescription = "Yuqoriga")
+                            }
+                            IconButton(onClick = { move(d.banners, i, 1) }, enabled = !saving && i < d.banners.size - 1) {
+                                Icon(Icons.Filled.ArrowDownward, contentDescription = "Pastga")
+                            }
                             OutlinedButton(enabled = !saving, onClick = { deleteSlide = s }) { Text("Öçiriş", color = UrgentColor) }
                         }
                     }
                 }
-                item { PrimaryButton("Yangi slayd", enabled = !saving) { newSlide = true } }
+                item(contentType = "actions") { KitPrimaryButton("Yangi slayd", { newSlide = true }, enabled = !saving) }
             }
         }
     }
 
     confirmToggle?.let { (p, on) ->
-        AlertDialog(
-            onDismissRequest = { if (!saving) confirmToggle = null },
-            title = { Text(if (on) "${p.title}: yoqilsinmi?" else "${p.title}: öçirilsinmi?") },
-            text = {
-                Text(
-                    if (on) "Mijozlar ${p.restaurantName} menyusida «Çegirmalar» toifasini köradi va har ikki donadan arzonroği bepul böladi (puli restoran hisobidan)."
-                    else "«Çegirmalar» toifasi va aksiya slaydi yöqoladi, savatdagi bepul donalar narxga qaytadi.",
-                )
+        ConfirmDialog(
+            title = if (on) "${p.title}: yoqilsinmi?" else "${p.title}: öçirilsinmi?",
+            message = if (on) "Mijozlar ${p.restaurantName} menyusida «Çegirmalar» toifasini köradi va har ikki donadan arzonroği bepul böladi (puli restoran hisobidan)."
+            else "«Çegirmalar» toifasi va aksiya slaydi yöqoladi, savatdagi bepul donalar narxga qaytadi.",
+            confirmText = if (on) "Ha, yoqiş" else "Ha, öçiriş",
+            onConfirm = {
+                confirmToggle = null
+                run(if (on) "${p.title} yoqildi." else "${p.title} öçirildi.") { app.repository.setPromotionActive(p.id, on) }
             },
-            confirmButton = {
-                TextButton(enabled = !saving, onClick = {
-                    confirmToggle = null
-                    run(if (on) "${p.title} yoqildi." else "${p.title} öçirildi.") { app.repository.setPromotionActive(p.id, on) }
-                }) { Text(if (on) "Ha, yoqiş" else "Ha, öçiriş") }
-            },
-            dismissButton = { TextButton(enabled = !saving, onClick = { confirmToggle = null }) { Text("Yöq") } },
+            onDismiss = { confirmToggle = null },
+            danger = !on,
+            busy = saving,
+            dismissText = "Yöq",
         )
     }
 
@@ -287,32 +303,34 @@ fun PromoPane(onMessage: (String) -> Unit) {
     }
 
     deletePromo?.let { p ->
-        AlertDialog(
-            onDismissRequest = { if (!saving) deletePromo = null },
-            title = { Text("${p.title}: öçirilsinmi?") },
-            text = { Text("Aksiya butunlay öçadi, uning slaydi ham öçiriladi. Berilgan buyurtmalarga ta’sir qilmaydi.") },
-            confirmButton = {
-                TextButton(enabled = !saving, onClick = {
-                    deletePromo = null
-                    run("${p.title} öçirildi.") { app.repository.deletePromotion(p.id) }
-                }) { Text("Ha, öçiriş", color = UrgentColor) }
+        ConfirmDialog(
+            title = "${p.title}: öçirilsinmi?",
+            message = "Aksiya butunlay öçadi, uning slaydi ham öçiriladi. Berilgan buyurtmalarga ta’sir qilmaydi.",
+            confirmText = "Ha, öçiriş",
+            onConfirm = {
+                deletePromo = null
+                run("${p.title} öçirildi.") { app.repository.deletePromotion(p.id) }
             },
-            dismissButton = { TextButton(enabled = !saving, onClick = { deletePromo = null }) { Text("Yöq") } },
+            onDismiss = { deletePromo = null },
+            danger = true,
+            busy = saving,
+            dismissText = "Yöq",
         )
     }
 
     deleteSlide?.let { s ->
-        AlertDialog(
-            onDismissRequest = { if (!saving) deleteSlide = null },
-            title = { Text("«${s.title}» slaydi öçirilsinmi?") },
-            text = { Text("Slayd va uning rasmi öçadi.") },
-            confirmButton = {
-                TextButton(enabled = !saving, onClick = {
-                    deleteSlide = null
-                    run("Slayd öçirildi.") { app.repository.deleteSlide(s.id) }
-                }) { Text("Ha, öçiriş", color = UrgentColor) }
+        ConfirmDialog(
+            title = "«${s.title}» slaydi öçirilsinmi?",
+            message = "Slayd va uning rasmi öçadi.",
+            confirmText = "Ha, öçiriş",
+            onConfirm = {
+                deleteSlide = null
+                run("Slayd öçirildi.") { app.repository.deleteSlide(s.id) }
             },
-            dismissButton = { TextButton(enabled = !saving, onClick = { deleteSlide = null }) { Text("Yöq") } },
+            onDismiss = { deleteSlide = null },
+            danger = true,
+            busy = saving,
+            dismissText = "Yöq",
         )
     }
 
@@ -335,7 +353,7 @@ fun PromoPane(onMessage: (String) -> Unit) {
                 scope.launch {
                     val res = unwrap(app.repository.createSlide(title, restaurantId, promotionId), onMessage)
                     saving = false
-                    load()
+                    load(force = true)
                     if (res != null) {
                         onMessage("Slayd qöşildi (öçiq). Endi rasm tanlang.")
                         photoFor = res.id
@@ -347,15 +365,29 @@ fun PromoPane(onMessage: (String) -> Unit) {
     }
 }
 
-/** The slide's own picture (read from the server, so what the administrator sees is exactly what is stored). */
+/** The slide's own picture (read from the server and cached in memory by slide id & imageVersion). */
 @Composable
 private fun SlidePreview(slide: SlideDto) {
     val app = AdminApp.instance
-    var bitmap by remember(slide.id, slide.imageVersion) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(slide.id, slide.imageVersion) {
-        bitmap = if (!slide.hasImage) null else withContext(Dispatchers.IO) {
-            val bytes = app.repository.slideImage(slide.id)
-            if (bytes == null) null else BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap()
+    val cacheKey = "${slide.id}:${slide.imageVersion ?: 0}"
+    var attempt by remember(cacheKey) { mutableIntStateOf(0) }
+    var failed by remember(cacheKey) { mutableStateOf(false) }
+    var bitmap by remember(cacheKey) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(cacheKey, slide.hasImage, attempt) {
+        if (!slide.hasImage) {
+            bitmap = null
+            failed = false
+        } else {
+            failed = false
+            val decoded = withContext(Dispatchers.IO) {
+                val bytes = app.cache.slideImage(cacheKey) ?: app.repository.slideImage(slide.id)?.also {
+                    app.cache.putSlideImage(cacheKey, it)
+                }
+                if (bytes == null) null
+                else BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 2 })?.asImageBitmap()
+            }
+            bitmap = decoded
+            failed = decoded == null
         }
     }
     val b = bitmap
@@ -363,8 +395,17 @@ private fun SlidePreview(slide: SlideDto) {
     if (b != null) {
         Image(bitmap = b, contentDescription = slide.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxWidth().aspectRatio(2f).clip(shape))
     } else {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-            Text(if (slide.hasImage) "Rasm yuklanmoqda…" else "Rasm yöq", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val boxMod = Modifier.fillMaxWidth().aspectRatio(2f).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant)
+            .let { if (failed) it.clickable { attempt++ } else it }
+        Box(boxMod, contentAlignment = Alignment.Center) {
+            Text(
+                when {
+                    !slide.hasImage -> "Rasm yöq"
+                    failed -> "Rasm yuklanmadi — qayta uriniş"
+                    else -> "Rasm yuklanmoqda…"
+                },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -447,7 +488,11 @@ private fun NewPromoDialog(restaurants: List<RestaurantRefDto>, busy: Boolean, o
                 Text("Aksiya öçiq holda qöşiladi: avval taomlarini tanlang, keyin yoqing.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(enabled = !busy && ready, onClick = { onCreate(restaurantId!!, title) }) { Text("Qöşiş") } },
+        confirmButton = {
+            TextButton(enabled = !busy && ready, onClick = {
+                restaurantId?.let { onCreate(it, title) }
+            }) { Text("Qöşiş") }
+        },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Bekor qiliş") } },
     )
 }

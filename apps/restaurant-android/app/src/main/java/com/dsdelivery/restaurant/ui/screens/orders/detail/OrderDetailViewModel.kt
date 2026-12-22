@@ -41,6 +41,8 @@ interface OrderDetailCallbacks {
     fun confirmRefundReject() {}
     fun showRefundSentDialog(show: Boolean) {}
     fun confirmRefundSent(receiptJpeg: ByteArray) {}
+    fun withdrawShortage() {}
+    fun seeShortage() {}
     fun dismissActionNotice() {}
     fun dismissActionMessage() {}
 }
@@ -157,6 +159,10 @@ class OrderDetailViewModel(
             repository.setPrepTime(orderId, null, expected)
         }
     }
+
+    fun askShortage(itemIds: List<String>, menu: String) = runAction("Mijozdan so‘raldi.") { repository.askShortage(orderId, itemIds, menu) }
+    override fun withdrawShortage() = runAction("So‘rov bekor qilindi.") { repository.withdrawShortage(orderId) }
+    override fun seeShortage() = runAction("Qabul qilindi.") { repository.seeShortage(orderId) }
 
     override fun confirmReady(selfDelivery: Boolean) {
         runAction(if (selfDelivery) "Tayyor. Yetkazgach “Yetkazildi” tugmasini bosing." else "Tayyor.") { expected ->

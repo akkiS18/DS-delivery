@@ -5,7 +5,7 @@ import { describeCheckoutError } from '../src/lib/checkoutErrors';
 import { mmss, opensText, som } from '../src/lib/format';
 import { isTerminal, pollIntervalMs, timeline } from '../src/lib/order';
 import { parentOf, parseRoute, routeFromStartParam, routeToHash } from '../src/lib/router';
-import { checkoutReady, formatPhone, normalizePhone, validateAddress } from '../src/lib/validation';
+import { formatPhone, groupPhone, localDigits, normalizePhone, validateAddress } from '../src/lib/validation';
 
 const add = (s = emptyCart(), id = 'p1', price = 10000, r = 'r1') => cartReducer(s, { type: 'add', restaurantId: r, restaurantName: 'R', product: { id, name: id, priceSom: price } });
 
@@ -84,18 +84,23 @@ describe('validation', () => {
     expect(validateAddress({ addressText: 'Chilonzor 5', lat: null, lng: null })).toEqual({});
     expect(Object.keys(validateAddress({ addressText: 'a', lat: null, lng: null }))).toEqual(['addressText']);
   });
-  it('gates checkout on address and phone', () => {
-    expect(checkoutReady({ addressText: 'Chilonzor', phone: '+998901234567' }).ok).toBe(true);
-    expect(checkoutReady({ addressText: null, phone: null }).missing).toEqual(['address', 'phone']);
+  it('phone field: nine digits after the fixed +998, whatever is typed, pasted or filled in', () => {
+    for (const v of ['901234567', '90 123 45 67', '+998 90 123 45 67', '998901234567', '+998901234567']) expect(localDigits(v)).toBe('901234567');
+    expect(localDigits('+998')).toBe('');
+    expect(localDigits('998')).toBe('998'); // could be the start of a local number: only a full code is dropped
+    expect(localDigits('90123456789')).toBe('901234567');
+    expect([groupPhone(''), groupPhone('901'), groupPhone('90123456'), groupPhone('901234567')]).toEqual(['', '90 1', '90 123 45 6', '90 123 45 67']);
   });
 });
 
 describe('router', () => {
-  it('maps a t.me startapp value to a menu, nothing else', () => {
+  it('maps a start parameter to a menu or an order, nothing else', () => {
+    expect(routeFromStartParam('o_cmwknlqt40035pa07tdfylz9j')).toEqual({ name: 'order', id: 'cmwknlqt40035pa07tdfylz9j' });
     expect(routeFromStartParam('m_cmwknlqt40035pa07tdfylz9j')).toEqual({ name: 'menu', id: 'cmwknlqt40035pa07tdfylz9j' });
     expect(routeFromStartParam('s_cmwknlqt40035pa07tdfylz9j')).toEqual({ name: 'ticket', id: 'cmwknlqt40035pa07tdfylz9j' });
+    expect(routeFromStartParam('f_cmwknlqt40035pa07tdfylz9j')).toEqual({ name: 'feedback', id: 'cmwknlqt40035pa07tdfylz9j' });
     for (const bad of ['s_', 's_a/b', 'S_abc']) expect(routeFromStartParam(bad)).toBeNull();
-    for (const bad of [null, undefined, '', 'm_', 'cmwknlqt40035pa07tdfylz9j', 'x_abc', 'm_a/b', 'm_a b', `m_${'a'.repeat(65)}`]) expect(routeFromStartParam(bad)).toBeNull();
+    for (const bad of [null, undefined, '', 'm_', 'cmwknlqt40035pa07tdfylz9j', 'x_abc', 'o_', 'o_a/b', 'm_a/b', 'm_a b', `m_${'a'.repeat(65)}`]) expect(routeFromStartParam(bad)).toBeNull();
   });
   it('round-trips and rejects junk', () => {
     for (const r of [{ name: 'home' }, { name: 'cart' }, { name: 'checkout' }, { name: 'orders' }, { name: 'profile' }, { name: 'menu', id: 'abc_1' }, { name: 'order', id: 'o-9' }] as const) {

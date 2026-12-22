@@ -159,13 +159,13 @@ public class SectionMatchToVisibilityConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotImplementedException();
 }
 
-/// <summary>True when the bound text equals the converter parameter: marks the open navigation page / tab.</summary>
+/// <summary>True when the bound text or enum equals the converter parameter: marks the open navigation page / tab.</summary>
 public class EqualsConverter : IValueConverter
 {
     public static readonly EqualsConverter Instance = new();
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        => string.Equals(value as string, parameter as string, StringComparison.OrdinalIgnoreCase);
+        => value != null && string.Equals(value.ToString(), parameter?.ToString(), StringComparison.OrdinalIgnoreCase);
 
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) => throw new NotImplementedException();
 }

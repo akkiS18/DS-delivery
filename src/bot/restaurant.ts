@@ -1,4 +1,5 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
+import { dangerButton, okButton } from './buttons.js';
 import { db } from '../lib/db.js';
 import { findAssignedRestaurant, staffOrderDetails, takeStaffAction } from '../modules/restaurant/service.js';
 import { PREP_CHOICES } from '../modules/restaurant/workflow.js';
@@ -28,7 +29,7 @@ function orderButtons(status: string, orderId: string, isTest: boolean) {
       [Markup.button.callback('✅ Qabul qilish — tayyorlash vaqtini tanlang:', `staff:view:${orderId}`)],
       PREP_CHOICES.slice(0, 3).map(n => Markup.button.callback(`${n} daq`, `staff:acc${n}:${orderId}`)),
       PREP_CHOICES.slice(3).map(n => Markup.button.callback(`${n} daq`, `staff:acc${n}:${orderId}`)),
-      [Markup.button.callback('🚫 Rad etish', `staff:rejask:${orderId}`)],
+      [dangerButton('🚫 Rad etish', `staff:rejask:${orderId}`)],
     ]);
   }
   if (status === 'PAYMENT_MATCHED_UNVERIFIED') {
@@ -41,19 +42,19 @@ function orderButtons(status: string, orderId: string, isTest: boolean) {
     return Markup.inlineKeyboard([
       PREP_CHOICES.slice(0, 3).map(n => Markup.button.callback(`${n} daq`, `staff:prep${n}:${orderId}`)),
       PREP_CHOICES.slice(3).map(n => Markup.button.callback(`${n} daq`, `staff:prep${n}:${orderId}`)),
-      [Markup.button.callback('❌ Bekor qilish / qaytarish', `refund:cx:${orderId}`)],
+      [dangerButton('❌ Bekor qilish / qaytarish', `refund:cx:${orderId}`)],
       [Markup.button.callback('🔄 Yangilash', `staff:view:${orderId}`)],
     ]);
   }
   if (status === 'PREPARING') {
     return Markup.inlineKeyboard([
-      [Markup.button.callback('✅ Taom tayyor', `staff:ready:${orderId}`)],
-      [Markup.button.callback('❌ Bekor qilish / qaytarish', `refund:cx:${orderId}`)],
+      [okButton('✅ Taom tayyor', `staff:ready:${orderId}`)],
+      [dangerButton('❌ Bekor qilish / qaytarish', `refund:cx:${orderId}`)],
       [Markup.button.callback('🔄 Yangilash', `staff:view:${orderId}`)],
     ]);
   }
   return Markup.inlineKeyboard([
-    ...(status === 'READY' ? [[Markup.button.callback('❌ Bekor qilish / qaytarish', `refund:cx:${orderId}`)]] : []),
+    ...(status === 'READY' ? [[dangerButton('❌ Bekor qilish / qaytarish', `refund:cx:${orderId}`)]] : []),
     [Markup.button.callback('🔄 Yangilash', `staff:view:${orderId}`)],
   ]);
 }
@@ -142,7 +143,7 @@ export function registerRestaurantHandlers<C extends Context>(bot: Telegraf<C>, 
         ? `🧪 SINOV #${order.code}: MOCK kirimni tasdiqlaysizmi? Haqiqiy pul emas.`
         : `⚠️ #${order.code}: e-maildagi moslik YETARLI EMAS. Restoranning haqiqiy bank hisobiga ${som(order.totalSom)} kelganini alohida tekshirgan bo‘lsangizgina tasdiqlang.`,
         Markup.inlineKeyboard([
-          [Markup.button.callback(mock ? '✅ MOCK tasdiqlash' : '✅ Bank kirimi tekshirildi', `staff:verify:${order.id}`)],
+          [okButton(mock ? '✅ MOCK tasdiqlash' : '✅ Bank kirimi tekshirildi', `staff:verify:${order.id}`)],
           [Markup.button.callback('↩️ Ortga', `staff:view:${order.id}`)],
         ]));
       return;

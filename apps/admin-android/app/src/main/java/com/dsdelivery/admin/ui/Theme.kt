@@ -39,6 +39,7 @@ private fun style(size: Int, weight: Int, line: Int) =
 
 /** Medium density (owner decision 2026-11-10): body 15-16 sp, titles 17-22 sp, one big display size for money figures. */
 private val Type = Typography(
+    displayMedium = style(34, 800, 38), // the minutes on the order's road
     displaySmall = style(28, 800, 34),
     headlineSmall = style(22, 700, 28),
     titleLarge = style(22, 700, 28),
@@ -83,6 +84,7 @@ class StatusColors(
     val ok: Color, val okContainer: Color,
     val info: Color, val infoContainer: Color,
     val neutral: Color, val neutralContainer: Color,
+    val bubbleMine: Color, val bubbleTheirs: Color,
 )
 
 private fun status(p: PaletteSet) = StatusColors(
@@ -91,6 +93,7 @@ private fun status(p: PaletteSet) = StatusColors(
     ok = Color(p.ok), okContainer = Color(p.okContainer),
     info = Color(p.primary), infoContainer = Color(p.primaryContainer),
     neutral = Color(p.onSurfaceVariant), neutralContainer = Color(p.surfaceVariant),
+    bubbleMine = Color(p.bubbleMine), bubbleTheirs = Color(p.bubbleTheirs),
 )
 
 val LocalStatusColors = staticCompositionLocalOf { status(Palette.Light) }
@@ -101,6 +104,8 @@ val WarnColor: Color @Composable @ReadOnlyComposable get() = LocalStatusColors.c
 val InfoColor: Color @Composable @ReadOnlyComposable get() = LocalStatusColors.current.info
 val OkColor: Color @Composable @ReadOnlyComposable get() = LocalStatusColors.current.ok
 val NeutralColor: Color @Composable @ReadOnlyComposable get() = LocalStatusColors.current.neutral
+val BubbleMine: Color @Composable @ReadOnlyComposable get() = LocalStatusColors.current.bubbleMine
+val BubbleTheirs: Color @Composable @ReadOnlyComposable get() = LocalStatusColors.current.bubbleTheirs
 
 @Composable
 fun DSAdminTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {

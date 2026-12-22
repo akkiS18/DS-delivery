@@ -1,4 +1,5 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
+import { okButton } from './buttons.js';
 import { isSupportAdmin } from '../modules/support/service.js';
 import { commissionStatements, settleRestaurant, type RestaurantStatement } from '../modules/commission/settlement.js';
 import { waiveCommission } from '../modules/commission/waiver.js';
@@ -51,7 +52,7 @@ export function registerCommissionAdminHandlers<C extends Context>(bot: Telegraf
     if (!s || !s.due.count) { await ctx.reply('Bu restoran uchun to‘lanishi kerak komissiya yo‘q.'); return; }
     await ctx.reply(
       `${s.name}: ${s.due.count} ta buyurtma, ${som(s.due.amountSom)}.\nBank hisobida aynan shu summa restorandan kelganini tekshirdingizmi?`,
-      Markup.inlineKeyboard([[Markup.button.callback('✅ Ha, bankda ko‘rdim', `com:go:${s.restaurantId}:${s.due.count}:${s.due.amountSom}`)], [Markup.button.callback('⬅️ Yo‘q', 'com:no')]]));
+      Markup.inlineKeyboard([[okButton('✅ Ha, bankda ko‘rdim', `com:go:${s.restaurantId}:${s.due.count}:${s.due.amountSom}`)], [Markup.button.callback('⬅️ Yo‘q', 'com:no')]]));
   });
 
   bot.action('com:no', async ctx => { await ctx.answerCbQuery().catch(() => undefined); await ctx.editMessageReplyMarkup(undefined).catch(() => undefined); });
@@ -145,7 +146,7 @@ Qaytarilgan: ${som(d.refundsSom)}
 <b>O‘tkaziladigan: ${som(d.payableSom)}</b>
 
 Shu summani restoranga o‘tkazdingizmi?`,
-      { parse_mode: 'HTML', ...Markup.inlineKeyboard([[Markup.button.callback(`✅ Ha, ${som(d.payableSom)} o‘tkazdim`, `pay:go:${r.id}:${date}:${d.payableSom}`)], [Markup.button.callback('⬅️ Yo‘q', 'com:no')]]) });
+      { parse_mode: 'HTML', ...Markup.inlineKeyboard([[okButton(`✅ Ha, ${som(d.payableSom)} o‘tkazdim`, `pay:go:${r.id}:${date}:${d.payableSom}`)], [Markup.button.callback('⬅️ Yo‘q', 'com:no')]]) });
   });
 
   bot.action(/^pay:go:([a-zA-Z0-9_-]{1,40}):(\d{4}-\d{2}-\d{2}):(\d{1,10})$/, async ctx => {

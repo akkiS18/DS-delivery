@@ -4,7 +4,7 @@ import { cursorParam } from '../../lib/cursor.js';
 import { requireRestaurantSession } from '../restaurant-auth/routes.js';
 import { financeCommissions, financeOrders, financeRefunds, financeSummary } from './service.js';
 import { financeLedger, financeOverview } from './overview.js';
-import { financeState, lockFinance, requireFinanceUnlocked, unlockFinance } from './pin.js';
+import { financeState, lockFinance, requireFinanceUnlocked, setManagerLocks, unlockFinance } from './pin.js';
 
 const dateParam = z.string().trim().min(10).max(40);
 const range = { from: dateParam.optional(), to: dateParam.optional() };
@@ -18,6 +18,7 @@ const ordersQuery = z.object({ ...range, ...page, status: z.enum(['completed', '
 const commissionsQuery = z.object({ ...range, ...page }).strict();
 const ledgerQuery = z.object({ ...range, limit: page.limit, cursor: page.cursor, filter: z.enum(['all', 'card', 'cash']).default('all') }).strict();
 const unlockBody = z.object({ pin: z.string().regex(/^\d{4}$/) }).strict();
+const locksBody = z.object({ menu: z.boolean(), hours: z.boolean(), logout: z.boolean() }).strict();
 const refundsQuery = z.object({ ...range, ...page, status: z.enum(['REQUESTED', 'APPROVED', 'REJECTED', 'SENT', 'CONFIRMED', 'DISPUTED']).optional() }).strict();
 
 /** Read-only. Every handler starts with requireRestaurantSession and passes ONLY the session's restaurant id to the queries. */
@@ -44,6 +45,12 @@ export async function restaurantFinanceRoutes(app: FastifyInstance): Promise<voi
     const s = await requireRestaurantSession(request);
     await lockFinance(s.sessionId, s.restaurant.id);
     return reply.code(204).send();
+  });
+
+  // What the code protects besides money; the code must be entered to change it.
+  app.put('/finance/locks', async request => {
+    const s = await requireRestaurantSession(request);
+    return setManagerLocks(s.sessionId, s.restaurant.id, locksBody.parse(request.body));
   });
 
   // ---- the simple money view (PIN required: a code must exist and be entered)

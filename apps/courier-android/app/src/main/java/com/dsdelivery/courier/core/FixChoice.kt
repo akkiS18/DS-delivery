@@ -22,8 +22,10 @@ object FixChoice {
         return meters(cur, next) <= next.accuracyM.toDouble() + cur.accuracyM
     }
 
-    private fun meters(a: GeoFix, b: GeoFix): Double {
+    private fun meters(a: GeoFix, b: GeoFix): Double = meters(a.lat, a.lng, b.lat, b.lng)
+
+    internal fun meters(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
         val my = 111_195.0
-        return hypot((b.lat - a.lat) * my, (b.lng - a.lng) * my * cos(a.lat * PI / 180))
+        return hypot((lat2 - lat1) * my, (lng2 - lng1) * my * cos(lat1 * PI / 180))
     }
 }
