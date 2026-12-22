@@ -1,6 +1,6 @@
 # Reja: restoran ilovasi yangi qismlari
 
-Holati: **maket 2026-12-22 da egasi tomonidan tasdiqlangan ("Tasdiqlayman"). 10 bosqichning hammasi yozildi (2026-12-23), holati oxirida. Prodga hech narsa chiqmagan.**
+Holati: **maket 2026-12-22 da egasi tomonidan tasdiqlangan ("Tasdiqlayman"). 10 bosqichning hammasi yozildi (2026-12-23), holati oxirida. Server prodga chiqdi: `73083175ac2a` (2026-12-23), restoran APK 2.0.0 (25) yig'ilmoqda, telefonda sinalmagan.**
 
 Maket: https://claude.ai/artifact/Lw91PRHzxprMSkQCty9jwt (1-8 bo'limlar: hozirgi ilova; 9-13 bo'limlar: yangi qismlar; mijoz tomoni va kompyuter alohida sahifalarda).
 Matn, rang va joylashuv maketdan olinadi.
@@ -56,7 +56,7 @@ o'rniga bo'sh qolip qo'yilgan vaqtinchalik nusxada o'tdi: `firebase-messaging` b
 
 ## 2–10-bosqichlar holati (2026-12-23)
 
-**Hammasining kodi yozildi. Commit qilinmagan, prodga chiqmagan, APK yig'ilmagan, telefonda sinalmagan.** Migratsiyalar faqat mahalliy sinov bazasida (`ds_delivery_test`) yurgizilgan.
+**Hammasining kodi yozildi, commit 928afaf. Server prodda: `73083175ac2a`, orqaga qaytarish `2e9a00799141`. Telefonda sinalmagan.** Admin va kuryer ilovalarining yangi APK'lari hali yig'ilmagan.
 
 | # | Holat | Qayerda | Bilib qo'yish kerak |
 |---|---|---|---|

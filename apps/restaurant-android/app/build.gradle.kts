@@ -125,6 +125,8 @@ dependencies {
     // Firebase Cloud Messaging (high-priority wake push; active once app/google-services.json is present)
     implementation(platform("com.google.firebase:firebase-bom:33.1.2"))
     implementation("com.google.firebase:firebase-messaging-ktx")
+    // Firebase pulls in an old Fragment library, which the release lint refuses together with registerForActivityResult.
+    implementation("androidx.fragment:fragment:1.6.2")
 
     // Debugging & Compose Preview
     debugImplementation("androidx.compose.ui:ui-tooling")

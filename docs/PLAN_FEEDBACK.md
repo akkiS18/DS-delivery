@@ -1,6 +1,6 @@
 # Reja: mijoz fikrlari restoranga (taom) va DSga (ilova)
 
-Holati: **F1–F4 kodi yozildi (2026-12-23), commit qilinmagan, prodga chiqmagan, telefonda sinalmagan; holat jadvali: [PLAN_RESTAURANT_APP.md](PLAN_RESTAURANT_APP.md).** 10 savolga javob olindi, maket tasdiqlandi (2026-12-22). 2026-12-16, egasining so'rovi:
+Holati: **F1–F4 kodi yozildi (2026-12-23), server prodda (`73083175ac2a`), telefonda sinalmagan; holat jadvali: [PLAN_RESTAURANT_APP.md](PLAN_RESTAURANT_APP.md).** 10 savolga javob olindi, maket tasdiqlandi (2026-12-22). 2026-12-16, egasining so'rovi:
 "Restoran ilovasi mijozlardan fikr qabul qilsin. Taom haqidagi fikrlar bizga kelmasin.
 Mijoz yozayotganda so'raladi: taom uchunmi yoki ilova uchunmi."
 

@@ -74,3 +74,12 @@ Commit 6fa5316, branch `release/checkout-redesign-2026-12-23` (from prod 24f894f
 ## 3. Next Step: When Owner Says "Reliz yig"
 1. Sync & build the **DS Dostavka** Android APK (`npm --prefix apps/customer-miniapp run android:sync:release` + `scripts/build-release-apks.ps1`, bumping `versionCode`).
 2. Verify on a physical device or Play internal track, then archive/clear this file.
+
+---
+
+## Deployed `73083175ac2a` (2026-12-23): ten new parts of the restaurant app (server side)
+Commit 928afaf (feat/stage7c-staging, whole tree), local tag `prod-73083175ac2a`, rollback `2e9a00799141` (customer push). 8 additive migrations: `20261217000100`, `20261220000100`, `20261223000100`-`20261223000600`.
+- `ORDER_CARD=false` was added to production.env: the Telegram order card is in the code but stays OFF until the owner sees it. Remove the line and restart to switch it on.
+- New and ON: Telegram backup alert to restaurant staff when their app is silent for 2 minutes with an order waiting (`RESTAURANT_OFFLINE_ALERT_SECONDS`).
+- Not set: `SUPPORT_PHONE` (no call button in the restaurant app).
+- Still to build: DS Admin (next code 40), DS Kuryer (next code 6), customer AAB (shortage + feedback screens).
