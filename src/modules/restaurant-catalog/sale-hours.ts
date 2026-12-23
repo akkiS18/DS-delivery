@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { localTime } from '../restaurant-operations/hours.js';
+import { daySlot, localTime } from '../restaurant-operations/hours.js';
 import { workingHoursSchema } from '../restaurant-operations/service.js';
 
 /**
@@ -74,7 +74,7 @@ export function saleClock(restaurant: { workingHours: Prisma.JsonValue | null; t
   const { dayOfWeek, minutes } = localTime(now, restaurant.timezone);
   const parsed = restaurant.workingHours == null ? null : workingHoursSchema.safeParse({ days: restaurant.workingHours });
   const open = parsed?.success
-    ? parsed.data.days.filter(d => d.isOpen).map((d): Slot => [(d.dayOfWeek - 1) * DAY + minutesOf(d.openTime), (d.dayOfWeek - 1) * DAY + minutesOf(d.closeTime)])
+    ? parsed.data.days.filter(d => d.isOpen).map((d): Slot => { const [start, end] = daySlot(d); return [(d.dayOfWeek - 1) * DAY + start, (d.dayOfWeek - 1) * DAY + end]; })
     : null;
   return { now, minute: (dayOfWeek - 1) * DAY + minutes, open };
 }
@@ -139,10 +139,12 @@ export function saleState(p: SaleFields, clock: SaleClock): SaleState {
   return off('HOURS', nextSale(clock, slots, 1), start === null ? null : dateAt(clock, start), endedToday);
 }
 
-/** "Bugun tugadi" lasts until the restaurant opens on its next working day. */
+/** "Bugun tugadi" lasts until the restaurant opens on its next working day; pressed after midnight in a night shift, that is this morning. */
 export function soldOutUntil(clock: SaleClock): Date {
   const toMidnight = DAY - (clock.minute % DAY);
-  const delta = clock.open?.length ? firstMoment(clock, toMidnight, clock.open.map(s => s[0]), t => clock.open!.some(s => s[0] === t % WEEK)) : null;
+  const midnight = clock.minute - (clock.minute % DAY);
+  const night = !!clock.open?.some(([s, e]) => [0, WEEK].some(w => s < midnight + w && clock.minute + w < e));
+  const delta = clock.open?.length ? firstMoment(clock, night ? 1 : toMidnight, clock.open.map(s => s[0]), t => clock.open!.some(s => s[0] === t % WEEK)) : null;
   return dateAt(clock, delta ?? toMidnight + NO_HOURS_RETURN_MINUTE);
 }
 

@@ -141,7 +141,7 @@ test('working hours and prep time persist across sessions and do not leak to ano
   assert.deepEqual((await call('GET', '/operations', fresh)).json(), { isPaused: false, pausedUntil: null, pausedUntilTime: null, pausedUntilToday: null, pauseSecondsLeft: null, defaultPrepMinutes: 40, timezone: 'Asia/Tashkent', workingDays: days, workingHoursSet: true, customerPickupEnabled: true });
   assert.deepEqual((await call('GET', '/operations', tb)).json().workingDays, DEFAULT_WORKING_DAYS);
   assert.equal((await call('GET', '/operations', tb)).json().workingHoursSet, false, 'a restaurant that never saved hours is told its schedule is not saved');
-  const bad = await call('PUT', '/operations/working-hours', ta, { days: days.map(d => (d.dayOfWeek === 2 ? { ...d, openTime: '22:00', closeTime: '09:00' } : d)) });
+  const bad = await call('PUT', '/operations/working-hours', ta, { days: days.map(d => (d.dayOfWeek === 2 ? { ...d, openTime: '22:00', closeTime: '22:00' } : d)) });
   assert.equal(bad.statusCode, 400);
   assert.deepEqual((await call('GET', '/operations', ta)).json().workingDays, days); // a rejected write changed nothing
 });

@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
-import { localTime, openState } from './hours.js';
+import { firstOpening, inNightShift, localTime, openState } from './hours.js';
 
 /**
  * Timed pause (owner decision 2026-12-22): "30 daqiqa", "1 soat", "ertagacha" or "men yoqmaguncha". `Restaurant.isPaused` stays the only thing
@@ -15,12 +15,10 @@ type Hours = { timezone: string; workingHours: Prisma.JsonValue | null };
 export function nextMorning(row: Hours, now: Date): Date | null {
   const { minutes } = localTime(now, row.timezone);
   const midnight = Math.floor(now.getTime() / MINUTE) * MINUTE - minutes * MINUTE;
-  const from = midnight + (minutes < NIGHT_ENDS ? 0 : 1440 * MINUTE);
-  const state = openState(row, new Date(from));
-  if (state.open) return new Date(from + (state.closesAt === null ? 9 * 60 : 0) * MINUTE);
-  if (!state.opensNext) return null;
-  const [h, m] = state.opensNext.time.split(':').map(Number) as [number, number];
-  return new Date(from + (state.opensNext.dayOffset * 1440 + h * 60 + m) * MINUTE);
+  const from = midnight + (minutes < NIGHT_ENDS || inNightShift(row, now) ? 0 : 1440 * MINUTE);
+  const next = firstOpening(row, new Date(from)); // an opening time, not "open now": a night shift is still running at midnight
+  if (next === undefined) return new Date(from + 9 * 60 * MINUTE);
+  return next && new Date(from + (next.dayOffset * 1440 + next.minutes) * MINUTE);
 }
 
 /** When customers can order again after a timed pause, in the same shape as "opens next" of the working hours; null = not known. */

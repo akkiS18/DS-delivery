@@ -6,7 +6,6 @@ import { hhmm, nextMorning, resumeTimedPauses } from './pause.js';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const time = z.string().regex(HHMM);
-const minutesOf = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 /** isPaused alone = until somebody switches it on. With a pause: `minutes` from now, `nextDay` ("ertagacha"), or `extendMinutes` added to the running timer. */
 export const statusSchema = z.object({
@@ -21,15 +20,15 @@ export const prepSchema = z.object({ defaultPrepMinutes: z.number().int().min(5)
 /** "Mijoz o‘zi olib ketadi" (owner request 2026-11-22): on for every restaurant by default; the restaurant can turn it off. */
 export const customerPickupSchema = z.object({ enabled: z.boolean() }).strict();
 const dayShape = z.object({ dayOfWeek: z.number().int().min(1).max(7), isOpen: z.boolean(), openTime: time, closeTime: time }).strict();
-/** Exactly one entry per ISO weekday (1 = Monday .. 7 = Sunday). An open day must close after it opens. */
+/** Exactly one entry per ISO weekday (1 = Monday .. 7 = Sunday). A closeTime earlier than openTime means the next day (10:30-02:30); equal times are refused. */
 export const workingHoursSchema = z.object({
   days: z.array(dayShape).length(7),
 }).strict().superRefine((v, ctx) => {
   const seen = new Set(v.days.map(d => d.dayOfWeek));
   if (seen.size !== 7) ctx.addIssue({ code: 'custom', message: 'each weekday exactly once' });
   v.days.forEach((d, i) => {
-    if (d.isOpen && minutesOf(d.closeTime) <= minutesOf(d.openTime)) {
-      ctx.addIssue({ code: 'custom', path: ['days', i, 'closeTime'], message: 'closeTime must be after openTime' });
+    if (d.isOpen && d.closeTime === d.openTime) {
+      ctx.addIssue({ code: 'custom', path: ['days', i, 'closeTime'], message: 'closeTime must differ from openTime' });
     }
   });
 });
