@@ -46,6 +46,8 @@ interface Bridge {
   selectDelivery(deliveryId: string): void;
   routeStats(json: string): void;
   followChanged(following: boolean): void;
+  /** "Manzil o'zgardi": the place under the pin after the map stopped moving. */
+  picked?(lat: number, lng: number): void;
 }
 
 declare global {
@@ -57,6 +59,8 @@ declare global {
       fitRoute(): void;
       setSatellite(on: boolean): void;
       setLandmarks(json: string): void;
+      /** Choosing a new address: a pin stands still in the free part of the map and the map moves under it. */
+      setPick(on: boolean, lat?: number | null, lng?: number | null): void;
     };
   }
 }
@@ -68,6 +72,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const bridge: Bridge | null = window.DSCourierRouteBridge ?? null;
 const labelsEl = document.getElementById('place-labels') as HTMLDivElement;
+const pickEl = document.getElementById('pick-pin') as HTMLDivElement;
+let picking = false;
 
 let map: maplibregl.Map | null = null;
 let mapLoaded = false;
@@ -712,7 +718,67 @@ function keepFollowing(input: CourierRouteInput): void {
   else startGlide();
 }
 
+/** The tip of the pin: the middle of the map that the sheet leaves free. */
+function pickAt(): [number, number] {
+  const inset = latestInput?.bottomInsetPx ?? 0;
+  return [window.innerWidth / 2, 48 + Math.max(60, window.innerHeight - 48 - inset) / 2];
+}
+
+function placePick(): void {
+  if (!picking) return;
+  const [x, y] = pickAt();
+  pickEl.style.transform = `translate(${x}px, ${y}px)`;
+}
+
+/** The chosen place, whether the app has heard of it, and whether the page itself is moving the map right now. */
+let pickLl: { lat: number; lng: number } | null = null;
+let pickTold = false;
+let pickSettling = false;
+
+function tellPick(): void {
+  if (!pickLl) return;
+  pickTold = true;
+  bridge?.picked?.(Number(pickLl.lat.toFixed(6)), Number(pickLl.lng.toFixed(6)));
+}
+
+/** The map stopped: the place under the pin is the choice. */
+function reportPick(): void {
+  if (!picking || !map || pickSettling) return;
+  placePick();
+  const ll = map.unproject(pickAt());
+  pickLl = { lat: ll.lat, lng: ll.lng };
+  tellPick();
+}
+
+/** Brings a place under the pin. */
+function movePickTo(lat: number, lng: number, duration: number): void {
+  if (!map) return;
+  const [x, y] = pickAt();
+  map.easeTo({
+    center: [lng, lat], zoom: pickTold ? map.getZoom() : Math.max(map.getZoom(), 16.5), padding: { top: 0, left: 0, right: 0, bottom: 0 },
+    offset: [x - window.innerWidth / 2, y - window.innerHeight / 2], duration,
+  });
+}
+
+/** The sheet grew or shrank: the pin moves with it and the same place stays under it. The app is not told again, its price is still right. */
+function keepPick(): void {
+  placePick();
+  if (touching || !pickLl) return;
+  pickSettling = true;
+  movePickTo(pickLl.lat, pickLl.lng, 0);
+  pickSettling = false;
+  if (!pickTold) tellPick();
+}
+
+/** The app or the "my place" button names the place. */
+function choosePick(lat: number, lng: number): void {
+  pickLl = { lat, lng };
+  pickTold = false;
+  movePickTo(lat, lng, 400);
+}
+
 function render(input: CourierRouteInput): void {
+  const insetChanged = latestInput?.bottomInsetPx !== input.bottomInsetPx;
   latestInput = input;
   const m = map;
   if (!m || !mapLoaded) return;
@@ -772,6 +838,11 @@ function render(input: CourierRouteInput): void {
   const isNewMode = modeKey !== lastModeKey || targetKey !== lastTargetKey;
   lastModeKey = modeKey;
   lastTargetKey = targetKey;
+  // While a new address is being chosen only the finger moves the map; the pin follows the height of the sheet.
+  if (picking) {
+    if (insetChanged) keepPick();
+    return;
+  }
 
   if (plan.mode === 'offer') {
     if (isNewMode) fitToRoute(plan, input, 450);
@@ -790,9 +861,26 @@ function render(input: CourierRouteInput): void {
 window.dsCourierRoute = {
   update(json: string) {
     const parsed = parseRouteInput(json);
-    if (parsed) render(parsed);
+    // The app counts the sheet in screen pixels, the page in CSS pixels.
+    if (parsed) render({ ...parsed, bottomInsetPx: Math.round(parsed.bottomInsetPx / (window.devicePixelRatio || 1)) });
+  },
+  setPick(on: boolean, lat?: number | null, lng?: number | null) {
+    if (on === picking) return;
+    picking = on;
+    pickEl.hidden = !on;
+    if (!on) { this.recenter(); return; }
+    following = false;
+    camera = 'free';
+    placePick();
+    pickLl = null;
+    if (typeof lat === 'number' && typeof lng === 'number') choosePick(lat, lng);
+    else reportPick();
   },
   recenter() {
+    if (picking) {
+      if (latestInput?.courier) choosePick(latestInput.courier.lat, latestInput.courier.lng);
+      return;
+    }
     following = true;
     bridge?.followChanged(true);
     if (latestInput) {
@@ -801,6 +889,7 @@ window.dsCourierRoute = {
     }
   },
   fitRoute() {
+    if (picking) return;
     following = false;
     bridge?.followChanged(false);
     if (latestInput) fitToRoute(resolveRoutePlan(latestInput), latestInput, 450);
@@ -967,6 +1056,9 @@ async function start(): Promise<void> {
 
     map.on('move', movePlaceLabels);
     map.on('moveend', schedulePlaceLabels);
+    map.on('moveend', reportPick);
+    map.on('movestart', () => pickEl.classList.add('up'));
+    map.on('moveend', () => pickEl.classList.remove('up'));
     map.on('resize', schedulePlaceLabels);
 
     map.on('error', e => {

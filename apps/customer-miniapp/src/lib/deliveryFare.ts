@@ -56,3 +56,10 @@ export function doorPay(o: Pick<OrderView, 'delivery' | 'payment' | 'foodTotalSo
   if (way === null) return cash ? [t('Taomga {sum} naqd berasiz', { sum: som(dueSom) }), t('Yo‘l haqi alohida')] : [t('Yo‘l haqini o‘ziga berasiz')];
   return cash ? [t('Unga taom uchun {food}, yo‘l uchun {way} berasiz', { food: som(o.foodTotalSom), way: som(way) })] : [t('Unga {sum} berasiz', { sum: som(way) })];
 }
+
+/** After the courier was called to another place: the price now and, when it moved, the old one. null = there is no price to say. */
+export function addressChangeText(o: Pick<OrderView, 'delivery' | 'addressChange'>): string | null {
+  const now = o.delivery.feeSom, old = o.addressChange?.oldFeeSom ?? null;
+  if (now === null) return null;
+  return old === null || old === now ? t('Yo‘l haqi: {sum}', { sum: som(now) }) : t('Yo‘l haqi: {sum} (avval {old})', { sum: som(now), old: som(old) });
+}

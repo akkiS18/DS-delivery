@@ -14,6 +14,7 @@ import {
   setCourierDuty,
   updateCourierLocation,
 } from './runtime.js';
+import { changeAddress, previewAddressChange } from './address-change.js';
 import { loadCourierSettings } from './settings.js';
 import { noteMockLocation, recordCourierTrack } from './track.js';
 import { TRACK_BATCH_MAX } from './track-stats.js';
@@ -26,6 +27,8 @@ const loginSchema = z.object({ phone: z.string().min(1).max(40), password: z.str
 const locationSchema = z.object({ lat: z.number(), lng: z.number(), heading: z.number().min(0).max(360).nullable().optional(), mock: z.boolean().optional() }).strict();
 const optionalLocationSchema = z.object({ lat: z.number().optional(), lng: z.number().optional(), mock: z.boolean().optional() }).strict();
 const pickedUpSchema = optionalLocationSchema.extend({ code: z.string().regex(/^[0-9]{3}$/).optional() }).strict();
+const newPlaceSchema = z.object({ lat: z.number(), lng: z.number() }).strict();
+const newAddressSchema = newPlaceSchema.extend({ expectedSom: z.number().int().min(0).max(5_000_000), note: z.string().trim().max(120).optional() }).strict();
 const trackSchema = z.object({
   points: z.array(z.object({
     lat: z.number(), lng: z.number(), at: z.number().int(),
@@ -66,6 +69,10 @@ const KNOWN: Record<string, [number, string, string]> = {
   TOPSHIRISH_KODI_NOTOGRI: [409, 'HANDOVER_CODE_WRONG', 'Kod to‘g‘ri kelmadi. Buyurtma raqamini tekshirib, kodni restorandan qayta so‘rang.'],
   KUTISH_VAQTI_TUGAMADI: [409, 'WAIT_NOT_OVER', 'Mijozni kamida 10 daqiqa kutish kerak.'],
   MANZILDAN_UZOQ: [409, 'TOO_FAR', 'Siz mijoz manzilidan 300 metrdan uzoqdasiz. Manzil yonida qayta bosing.'],
+  MANZIL_OZGARMAYDI: [409, 'ADDRESS_LOCKED', 'Bu buyurtmaning manzilini endi o‘zgartirib bo‘lmaydi.'],
+  HAQ_KARTADA_TOLANGAN: [409, 'FEE_ON_CARD', 'Yo‘l haqi kartadan to‘langan. Manzilni o‘zgartirish uchun admin bilan bog‘laning.'],
+  YANGI_NARX_YOQ: [409, 'NO_PRICE', 'Bu joyga narx hisoblab bo‘lmadi. Yo‘lga yaqinroq belgilang yoki admin bilan bog‘laning.'],
+  NARX_OZGARDI: [409, 'PRICE_CHANGED', 'Narx o‘zgardi. Yangi narxni mijozga ayting.'],
   KURYER_BLOKLANGAN: [409, 'COURIER_BLOCKED', 'Siz vaqtincha bloklangansiz. Admin bilan bog‘laning.'],
 };
 
@@ -73,13 +80,14 @@ function known(reply: FastifyReply, e: unknown): FastifyReply | null {
   const m = e instanceof Error ? e.message : '';
   const hit = KNOWN[m];
   if (!hit) return null;
-  const extra = e as { remainingSeconds?: number; distanceM?: number; blockedUntil?: string };
+  const extra = e as { remainingSeconds?: number; distanceM?: number; blockedUntil?: string; currentSom?: number };
   return reply.code(hit[0]).send({
     error: hit[1],
     message: hit[2],
     ...(extra.blockedUntil !== undefined ? { blockedUntil: extra.blockedUntil } : {}),
     ...(extra.remainingSeconds !== undefined ? { remainingSeconds: extra.remainingSeconds } : {}),
     ...(extra.distanceM !== undefined ? { distanceM: extra.distanceM } : {}),
+    ...(extra.currentSom !== undefined ? { currentSom: extra.currentSom } : {}),
   });
 }
 
@@ -188,6 +196,21 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     const { id: deliveryId } = idParams.parse(request.params);
     const body = locationSchema.parse(request.body);
     return guarded(reply, () => completeCourierDelivery({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng, mock: body.mock }));
+  });
+
+  // "Manzil o'zgardi": the courier marks the place, the server names the price (address-change.ts).
+  app.post('/deliveries/:id/address/preview', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const { id: deliveryId } = idParams.parse(request.params);
+    const body = newPlaceSchema.parse(request.body);
+    return guarded(reply, () => previewAddressChange({ actor: { kind: 'COURIER', courierId: s.courier.id, deliveryId }, ...body }));
+  });
+
+  app.post('/deliveries/:id/address', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const { id: deliveryId } = idParams.parse(request.params);
+    const body = newAddressSchema.parse(request.body);
+    return guarded(reply, () => changeAddress({ actor: { kind: 'COURIER', courierId: s.courier.id, deliveryId }, ...body }));
   });
 
   app.post('/deliveries/:id/no-show', async (request, reply) => {

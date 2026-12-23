@@ -12,7 +12,7 @@ import { describeCheckoutError } from '../lib/checkoutErrors';
 import { clock, som } from '../lib/format';
 import { openMapPoint } from '../lib/mapLink';
 import { anchorOf, closeReasonText, paymentRemainingSeconds, pollIntervalMs, shouldAnnouncePaid, type Anchor } from '../lib/order';
-import { doorPay } from '../lib/deliveryFare';
+import { addressChangeText, doorPay } from '../lib/deliveryFare';
 import { flowSteps, orderFace, type FlowStepKey, type OrderFace } from '../lib/orderFace';
 import { enableOrderPush } from '../lib/push';
 import { isAndroidApp } from '../lib/platform';
@@ -312,6 +312,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
         )}
         {s.extra}
         {gone?.state === 'KEPT' && steps && <div className="fnote" role="status"><Icon as={Check} size={22} /><div><b>{t('Buyurtma yangilandi')}</b>{keptText(o, cash)}</div></div>}
+        {o.addressChange && steps && <div className="fnote" role="status"><Icon as={Navigation} size={22} /><div><b>{t('Manzil o‘zgardi')}</b>{addressChangeText(o)}</div></div>}
         {o.refund?.status === 'REJECTED' && steps && <div className="fnote" role="status"><Icon as={CircleDollarSign} size={22} /><div>{t('Restoran bekor qilish so‘rovini rad etdi, buyurtma davom etyapti.')}</div></div>}
         {trouble && face === 'CHECKING' && <div className="fnote" role="alert"><Icon as={Clock} size={22} /><div>{trouble}</div></div>}
       </div>

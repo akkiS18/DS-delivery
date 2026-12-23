@@ -311,3 +311,47 @@ html[data-sat="1"] .pl-label.street .pl-txt {
   color: #ffffff;
   border-color: var(--emerald);
 }
+
+/* "Manzil o'zgardi": the element stands on the chosen point, the pin rises from it. */
+.pick-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.pick-pin[hidden] {
+  display: none;
+}
+
+.pick-pin::after {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: -3px;
+  width: 10px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(15 23 42 / 0.35);
+}
+
+.pick-pin i {
+  position: absolute;
+  left: -17px;
+  top: -42px;
+  width: 34px;
+  height: 34px;
+  border: 4px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  background: var(--urgent);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 0.4);
+  transform: rotate(-45deg);
+  transition: top 0.15s ease-out;
+}
+
+.pick-pin.up i {
+  top: -52px;
+}

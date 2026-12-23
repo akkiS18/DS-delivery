@@ -263,6 +263,8 @@ export interface OrderView {
   promoDiscountSom?: number;
   delivery: { feeSom: number | null; note: 'TAXI_TARIFF' | 'DS_COURIER'; payAtDoor?: boolean };
   address: string;
+  /** The courier was called to another place: the way costs delivery.feeSom now, oldFeeSom before. Absent from an older backend; null = never changed. */
+  addressChange?: { at: string; oldFeeSom: number | null } | null;
   phone: string | null;
   isTest: boolean;
   payment: {

@@ -194,6 +194,8 @@ async function toDeliveryView(d: DeliveryRow, landmarks: readonly LandmarkPoint[
       totalSom: ord.totalSom,
     },
     actions,
+    /** "Manzil o'zgardi" (address-change.ts): only while the way is still to be paid at the door. The server checks the rest on the tap. */
+    canChangeAddress: ACTIVE_DELIVERY_STATUSES.includes(d.status) && (d.feeCashSom > 0 || d.deliveryFeeSom === 0) && ['PREPARING', 'READY'].includes(ord.status),
     deliverBlockedReason: d.status === 'PICKED_UP' && !ready ? 'Taom hali tayyor emas. Restoran „Tayyor“ni belgilagandan keyin topshiring.' : null,
   };
 }

@@ -63,3 +63,11 @@ export async function publicFare(tx: Tx, restaurant: RestaurantPoint, customer: 
   if (!(await loadKmTariff(tx)).enabled) return null;
   return { ok: false, reason: customer.lat == null || customer.lng == null ? 'NO_POINT' : 'NO_ROAD' };
 }
+
+/** An extra stretch of road driven after the first address: the same rate and surcharge, but no minimum (the first way already had it). */
+export async function kmLeg(tx: Tx, from: LatLng, to: LatLng): Promise<Fare | null> {
+  const tariff = await loadKmTariff(tx);
+  if (!tariff.enabled) return null;
+  const { zones } = await loadZoneData(tx);
+  return measure(tx, { ...tariff, minSom: 0 }, from, to, zones);
+}

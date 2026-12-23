@@ -9,6 +9,8 @@ export interface EditorRestaurant { id: string; name: string; lat: number | null
 export type EditorMode = 'zone' | 'point';
 export interface EditorInput {
   mode: EditorMode;
+  /** point mode: whose place it is, for the words on the page. */
+  pointFor: 'restaurant' | 'customer';
   zones: EditorZone[];
   restaurants: EditorRestaurant[];
   /** zone mode: the zone being reshaped, or null for a new one. */
@@ -52,6 +54,7 @@ export function parseInput(raw: unknown): EditorInput | null {
   }
   return {
     mode, zones, restaurants,
+    pointFor: o.pointFor === 'customer' ? 'customer' : 'restaurant',
     editZoneId: typeof o.editZoneId === 'string' && zones.some(z => z.id === o.editZoneId) ? o.editZoneId : null,
     pointRestaurantId: typeof o.pointRestaurantId === 'string' && restaurants.some(r => r.id === o.pointRestaurantId) ? o.pointRestaurantId : null,
   };

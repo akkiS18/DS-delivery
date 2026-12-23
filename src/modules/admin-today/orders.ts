@@ -71,6 +71,8 @@ export interface TodayOrderView {
     customerReceivedAt: string | null;
     /** Restaurant -> customer along car roads (same router as the taxi and courier apps); null = no car road near one of the points. */
     roadM: number | null;
+    /** "Manzil o'zgardi" may be pressed now (courier/address-change.ts). */
+    canChangeAddress: boolean;
   };
   /** "Boshqarish" buttons the administrator may press for the restaurant / taxi now (admin-orders/actions.ts). */
   adminActions: AdminOrderAction[];
@@ -83,6 +85,7 @@ const DELIVERED = new Set<Row['status']>(['COMPLETED', 'DELIVERY_ASSUMED']);
 const CANCELLED = new Set<Row['status']>(['CUSTOMER_CANCELLED', 'RESTAURANT_REJECTED', 'RESTAURANT_EXPIRED', 'PAYMENT_EXPIRED', 'CANCELLED', 'FAILED']);
 export const stageOf = (status: Row['status']): OrderStage => DELIVERED.has(status) ? 'DELIVERED' : CANCELLED.has(status) ? 'CANCELLED' : 'IN_PROGRESS';
 
+import { ADDRESS_CHANGED, canChangeAddress } from '../courier/address-change.js';
 import { closeReasonOf, reasonText } from './close-reason.js';
 export { closeReasonOf };
 
@@ -94,6 +97,7 @@ export const ORDER_SELECT = {
   refundRequests: { where: WHOLE_REFUND, orderBy: { number: 'desc' as const }, take: 1, select: { status: true } },
   prepChosenMinutes: true, prepChosenAt: true, courierDeliveredAt: true,
   shortages: shortageSelect,
+  events: { where: { action: ADDRESS_CHANGED }, orderBy: { createdAt: 'asc' as const }, select: { createdAt: true, actorType: true } },
   addressText: true, deliveryLat: true, deliveryLng: true, deliveryMode: true, deliveryPreference: true,
   acceptedAt: true, paymentVerifiedAt: true, readyAt: true, selfDeliveredAt: true, pickedUpAt: true, customerReceivedAt: true,
   cancelledAt: true, cancelReason: true, rejectedAt: true, rejectReason: true,
@@ -182,7 +186,7 @@ export function trackOf(o: TrackSource): TrackStep[] {
 
 /** The order's steps in time order, from the timestamps the order and its taxi dispatches keep. */
 export function stepsOf(o: Pick<Row, 'createdAt' | 'acceptedAt' | 'paymentVerifiedAt' | 'readyAt' | 'selfDeliveredAt' | 'pickedUpAt' | 'customerReceivedAt'
-  | 'cancelledAt' | 'cancelReason' | 'rejectedAt' | 'rejectReason' | 'taxiDispatches' | 'payment' | 'prepChosenAt' | 'courierDeliveries'>): TodayOrderStep[] {
+  | 'cancelledAt' | 'cancelReason' | 'rejectedAt' | 'rejectReason' | 'taxiDispatches' | 'payment' | 'prepChosenAt' | 'courierDeliveries' | 'events'>): TodayOrderStep[] {
   const out: Array<{ at: Date; text: string }> = [{ at: o.createdAt, text: 'Buyurtma tuşdi' }];
   const add = (at: Date | null | undefined, text: string) => { if (at) out.push({ at, text }); };
   add(o.acceptedAt, 'Restoran qabul qildi');
@@ -202,6 +206,7 @@ export function stepsOf(o: Pick<Row, 'createdAt' | 'acceptedAt' | 'paymentVerifi
     add(d.pickedUpAt, `${who}: taomni oldi`);
     add(d.deliveredAt, `${who}: yetkazdi`);
   }
+  for (const e of o.events) add(e.createdAt, `Manzil özgardi (${e.actorType === 'COURIER' ? 'kuryer' : 'admin'} belgiladi)`);
   add(o.selfDeliveredAt, 'Restoran özi yetkazdi');
   add(o.pickedUpAt, 'Mijoz restorandan olib ketdi');
   add(o.customerReceivedAt, 'Mijoz «Oldim» bosdi');
@@ -260,6 +265,7 @@ export async function mapOrderRows(rows: Row[]): Promise<TodayOrderView[]> {
         deliveredAt: iso(deliveredAtOf(o)),
         customerReceivedAt: iso(o.customerReceivedAt),
         roadM: roads[i] ?? null,
+        canChangeAddress: o.createdViaBot && !o.isDemo && canChangeAddress({ ...o, taxi: lastDispatch ?? null }),
       },
       adminActions: adminActionsFor({
         ...o,

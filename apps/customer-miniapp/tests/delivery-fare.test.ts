@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { doorPay, fareChange, fareLine, kmText, knownFare, moneySplit, surgeTexts } from '../src/lib/deliveryFare';
+import { addressChangeText, doorPay, fareChange, fareLine, kmText, knownFare, moneySplit, surgeTexts } from '../src/lib/deliveryFare';
 import type { KnownFare, OrderView } from '../src/lib/types';
 
 const fare: KnownFare = { ok: true, som: 17_500, baseSom: 14_500, surchargeSom: 3_000, roadM: 3_620, reason: 'LOAD' };
@@ -50,5 +50,15 @@ describe('what the customer hands over at the door', () => {
     expect(doorPay(o('CASH', { feeSom: null, note: 'TAXI_TARIFF' }), 94_000)).toEqual(['Taomga 94 000 so‘m naqd berasiz', 'Yo‘l haqi alohida']);
     expect(doorPay(o('CARD', { feeSom: 8_000, note: 'DS_COURIER', payAtDoor: false }), 0)).toEqual([]);
     expect(doorPay(o('CASH', { feeSom: 8_000, note: 'DS_COURIER', payAtDoor: false }), 102_000)).toEqual(['Taomga 102 000 so‘m naqd berasiz']);
+  });
+});
+
+describe('the courier was called to another place', () => {
+  const view = (feeSom: number | null, oldFeeSom: number | null) => ({ delivery: { feeSom, note: 'TAXI_TARIFF' as const }, addressChange: { at: '2026-12-23T10:00:00.000Z', oldFeeSom } });
+  it('says the new price, and the old one only when it moved', () => {
+    expect(addressChangeText(view(18_500, 10_000))).toBe('Yo‘l haqi: 18 500 so‘m (avval 10 000 so‘m)');
+    expect(addressChangeText(view(10_000, 10_000))).toBe('Yo‘l haqi: 10 000 so‘m');
+    expect(addressChangeText(view(10_000, null))).toBe('Yo‘l haqi: 10 000 so‘m');
+    expect(addressChangeText(view(null, 10_000))).toBeNull();
   });
 });

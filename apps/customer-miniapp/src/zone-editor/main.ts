@@ -167,7 +167,7 @@ function drawPoint(): void {
     });
   }
   if (point && pointMarker) pointMarker.setLngLat([point[1], point[0]]).setDraggable(!busy); // what is being saved must not move
-  setStatus(point ? pointStatus(point, input.zones) : { canSave: false, tone: 'warn', text: 'Restoran turgan joyga bosing.' });
+  setStatus(point ? input.pointFor === 'customer' ? { canSave: true, tone: 'ok', text: 'Yangi manzil şu yerda bölsa, «Tanlaş»ni bosing.' } : pointStatus(point, input.zones) : { canSave: false, tone: 'warn', text: input.pointFor === 'customer' ? 'Yangi manzilga bosing.' : 'Restoran turgan joyga bosing.' });
 }
 
 function redraw(): void {
@@ -205,7 +205,9 @@ function load(json: string): void {
   toolsEl.hidden = next.mode !== 'zone';
   hintEl.textContent = next.mode === 'zone'
     ? 'Xaritaga bosib burçak qöying, burçakni surib köçiring. Qöşni zona burçagiga yaqin bosilsa, unga yopişadi.'
+    : next.pointFor === 'customer' ? 'Mijoz aytgan yangi joyga bosing yoki belgini suring.'
     : `${r?.name ?? 'Restoran'}: oşxona turgan joyga bosing yoki belgini suring.`;
+  saveBtn.textContent = next.pointFor === 'customer' ? 'Tanlaş' : 'Saqlaş';
   drawOthers();
   redraw();
   fitView();
@@ -213,7 +215,7 @@ function load(json: string): void {
 
 function setBusy(b: boolean): void {
   busy = b;
-  saveBtn.textContent = b ? 'Saqlanmoqda…' : 'Saqlaş';
+  saveBtn.textContent = b ? 'Saqlanmoqda…' : input?.pointFor === 'customer' ? 'Tanlaş' : 'Saqlaş';
   redraw();
 }
 

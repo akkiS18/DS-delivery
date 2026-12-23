@@ -1,3 +1,4 @@
+import { ADDRESS_CHANGED } from '../courier/address-change.js';
 import { WHOLE_REFUND } from '../refunds/workflow.js';
 import { shortageSelect, shortageView } from '../order-shortage/state.js';
 import { effectiveTotalSom } from '../order-shortage/state.js';
@@ -235,6 +236,7 @@ const orderInclude = {
   refundRequests: { where: WHOLE_REFUND, orderBy: { number: 'desc' as const }, take: 1, select: { status: true, receiptKey: true } },
   shortages: { ...shortageSelect, select: { ...shortageSelect.select, topUpPayment: { select: { status: true, amountTiyin: true, isTest: true, expiresAt: true, assignedAt: true, card: { select: { last4: true, isTest: true, number: true, holderName: true } } } } } },
   rating: { select: { stars: true, reasons: true, note: true } },
+  events: { where: { action: ADDRESS_CHANGED }, orderBy: { createdAt: 'desc' as const }, take: 1, select: { createdAt: true, details: true } },
 } as const;
 
 const OPEN_REFUND = ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'];
@@ -359,6 +361,12 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
       ? { feeSom: deliveryFeeSom, note: 'DS_COURIER' as const, payAtDoor: o.taxiFareSom !== null || (!cash && (courierActive?.feeCashSom ?? 0) > 0) }
       : { feeSom: taxiFeeSom, note: 'TAXI_TARIFF' as const, ...(taxiFeeSom !== null ? { payAtDoor: true } : {}) },
     address: o.addressText, phone: o.phoneSnapshot,
+    /** The courier was called to another place: the old price of the way, so the customer sees what changed. null = never changed. */
+    addressChange: (() => {
+      const e = o.events?.[0];
+      const from = (e?.details as { from?: { som?: number | null } } | null | undefined)?.from;
+      return e ? { at: e.createdAt.toISOString(), oldFeeSom: from?.som ?? null } : null;
+    })(),
     isTest: o.paymentIsTest,
     payment: pay && {
       status: pay.status, amountSom: Number(pay.amountTiyin / 100n), mode: pay.isTest ? 'MOCK' as const : 'REAL' as const,
