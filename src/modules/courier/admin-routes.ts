@@ -5,7 +5,7 @@ import { requireAdminSession } from '../admin-auth/routes.js';
 import { notifyAdmins } from '../admin-platform/service.js';
 import { RECEIPT_TYPES } from '../refunds/receipts.js';
 import {
-  adminAssignCourier, adminMarkCourierLost, createCourier, lostAlertText, createZone, listAdminCourierDeliveries, listCouriers, listRestaurantPoints, previewQuote,
+  adminAssignCourier, adminMarkCourierLost, createCourier, lostAlertText, createZone, listAdminCourierDeliveries, listCouriers, listRestaurantPoints, previewQuote, previewWay,
   resetCourierPassword, setRestaurantPoint, setZonePrices, TRANSPORTS, updateCourier, updateZone, zoneBoard,
 } from './admin.js';
 import { COURIER_PHOTO_MAX_BYTES, courierPhotoUrl, deleteCourierPhoto, parsePhotoKind, setCourierPhoto } from './photos.js';
@@ -16,6 +16,7 @@ import {
   settleTaxiFallbackExpense,
   switchAllRestaurantsToPlatformCards,
 } from './ledger.js';
+import { loadKmTariff, setKmTariff } from './km-tariff.js';
 import { loadCourierSettings, setCourierSettings } from './settings.js';
 import { courierTestOrdersEnabled, createCourierTestOrder } from './test-order.js';
 import { adminAddCourierStrike, adminRevokeCourierStrike, adminUnblockCourier, listCourierStrikes, strikeSummaryText } from './strikes.js';
@@ -55,6 +56,10 @@ const settingsSchema = z.object({
   modeEnabled: z.boolean().optional(), taxiBackup: z.boolean().optional(), sharePercent: z.number().int().optional(),
   offerAt: z.enum(['ACCEPTED', 'READY']).optional(), defaultCashLimitSom: z.number().int().optional(),
 }).strict();
+const tariffSchema = z.object({
+  enabled: z.boolean().optional(), insideSom: z.number().int().optional(), outsideSom: z.number().int().optional(), minSom: z.number().int().optional(),
+  courierMaxM: z.number().int().optional(),
+}).strict();
 const pointSchema = z.object({ lat: z.number(), lng: z.number() }).strict().nullable();
 const quoteQuery = z.object({ restaurantId: id, lat: z.coerce.number(), lng: z.coerce.number() }).strict();
 const assignSchema = z.object({ courierId: id }).strict();
@@ -79,7 +84,7 @@ const KNOWN: Record<string, [number, string]> = {
   NAQD_LIMIT_NOTOGRI: [400, 'CASH_LIMIT_INVALID'], SOZLAMA_NOTOGRI: [400, 'SETTING_INVALID'], ULUSH_NOTOGRI: [400, 'SHARE_INVALID'],
   KURYER_BOR: [409, 'COURIER_EXISTS'], ZONA_SHAKLI_NOTOGRI: [400, 'ZONE_SHAPE_INVALID'], ZONA_USTMA_UST: [409, 'ZONE_OVERLAP'],
   ZONA_NOMI_BOR: [409, 'ZONE_NAME_EXISTS'], NARXLAR_SONI_NOTOGRI: [400, 'PRICES_INVALID'], NARX_TAKRORLANDI: [400, 'PRICE_DUPLICATE'],
-  NARX_NOTOGRI: [400, 'PRICE_INVALID'], ZONA_TOPILMADI: [404, 'ZONE_NOT_FOUND'], NUQTA_NOTOGRI: [400, 'POINT_INVALID'],
+  NARX_NOTOGRI: [400, 'PRICE_INVALID'], MARKAZ_YOQ: [409, 'NO_CENTRE'], ZONA_TOPILMADI: [404, 'ZONE_NOT_FOUND'], NUQTA_NOTOGRI: [400, 'POINT_INVALID'],
   ADMIN_RUXSAT_YOQ: [403, 'FORBIDDEN'],
   YETKAZISH_TOPILMADI: [404, 'DELIVERY_NOT_FOUND'], KURYER_TOPILMADI: [404, 'COURIER_NOT_FOUND'],
   KURYER_FAOL_EMAS: [409, 'COURIER_INACTIVE'], ALMASHTIRIB_BOLMAYDI: [409, 'CANNOT_REASSIGN'],
@@ -203,7 +208,7 @@ export async function adminCourierRoutes(app: FastifyInstance): Promise<void> {
     return guarded(reply, async () => {
       const quote = await previewQuote({ adminId: s.telegramUserId, restaurantId: q.restaurantId, lat: q.lat, lng: q.lng });
       if (!quote) return reply.code(404).send({ error: 'NOT_FOUND' });
-      return { quote };
+      return { quote, ...await previewWay({ adminId: s.telegramUserId, restaurantId: q.restaurantId, lat: q.lat, lng: q.lng }) };
     });
   });
 
@@ -246,6 +251,24 @@ export async function adminCourierRoutes(app: FastifyInstance): Promise<void> {
       const r = await setCourierSettings({ adminId: s.telegramUserId, patch });
       if (r.changed.includes('modeEnabled')) await notifyAdmins(r.settings.modeEnabled ? '🛵 Kuryer rejimi YOQILDI — DS Admin ilovasi.' : '🛵 Kuryer rejimi o‘chirildi — DS Admin ilovasi.');
       if (r.changed.includes('taxiBackup')) await notifyAdmins(r.settings.taxiBackup ? '🚕 Taksi zaxira yoqildi — DS Admin ilovasi.' : '🚕 Taksi zaxira o‘chirildi — DS Admin ilovasi.');
+      return r;
+    });
+  });
+
+  // The delivery price by kilometres (km-tariff.ts): one tariff for couriers and the taxi.
+  app.get('/km-tariff', async request => {
+    await requireAdminSession(request);
+    return { tariff: await loadKmTariff() };
+  });
+
+  app.put('/km-tariff', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const patch = tariffSchema.parse(request.body);
+    return guarded(reply, async () => {
+      const r = await setKmTariff({ adminId: s.telegramUserId, patch });
+      const t = r.tariff;
+      if (r.changed.includes('enabled')) await notifyAdmins(t.enabled ? '📏 Km bo‘yicha yetkazish narxi YOQILDI — DS Admin ilovasi.' : '📏 Km bo‘yicha yetkazish narxi o‘chirildi — DS Admin ilovasi.');
+      else if (r.changed.length) await notifyAdmins(`📏 Yetkazish narxi o‘zgardi: markazda ${t.insideSom}, tashqarida ${t.outsideSom} so‘m/km, eng kami ${t.minSom} so‘m — DS Admin ilovasi.`);
       return r;
     });
   });

@@ -8,6 +8,10 @@ export interface CourierCheckoutInput {
   courierPicked: boolean;
   foodTotalSom: number;
   hasTaxiOptions: boolean;
+  /** The way's price by kilometres, paid at the door; null = not known, or no such tariff (then a DS courier's zone price goes on the card as before). */
+  fareSom?: number | null;
+  /** A courier (DS or a taxi service) is the chosen way. */
+  carrier?: boolean;
 }
 
 export interface CourierCheckoutState {
@@ -31,7 +35,7 @@ export function courierCheckoutState(input: CourierCheckoutInput): CourierChecko
   const useCourier = courierPrice !== null && input.courierPicked && !input.pickup && !input.walk;
   // Hide taxi picker whenever DS Kuryer is priced (Decision 25) or when courier mode has no online couriers and taxiBackup is off.
   const hideTaxi = courierPrice !== null || courierClosed;
-  const grandTotalSom = input.foodTotalSom + (useCourier && courierPrice !== null ? courierPrice : 0);
+  const grandTotalSom = input.foodTotalSom + (input.fareSom != null ? (input.carrier || useCourier ? input.fareSom : 0) : useCourier && courierPrice !== null ? courierPrice : 0);
   // Prevent submit if courier mode closed delivery (`NO_COURIER`) or needs a map point and user hasn't switched to PICKUP/WALK_OK.
   const deliveryBlocked = !input.pickup && !input.walk && courierMode && courierPrice === null && (courierClosed || (courierNeedsPoint && !input.hasTaxiOptions));
   return { courierMode, courierPrice, courierClosed, courierNeedsPoint, useCourier, hideTaxi, grandTotalSom, deliveryBlocked };

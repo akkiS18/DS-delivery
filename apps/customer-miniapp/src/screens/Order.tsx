@@ -12,6 +12,7 @@ import { describeCheckoutError } from '../lib/checkoutErrors';
 import { clock, som } from '../lib/format';
 import { openMapPoint } from '../lib/mapLink';
 import { anchorOf, closeReasonText, paymentRemainingSeconds, pollIntervalMs, shouldAnnouncePaid, type Anchor } from '../lib/order';
+import { doorPay } from '../lib/deliveryFare';
 import { flowSteps, orderFace, type FlowStepKey, type OrderFace } from '../lib/orderFace';
 import { enableOrderPush } from '../lib/push';
 import { isAndroidApp } from '../lib/platform';
@@ -254,7 +255,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
   // ------------------------------------------------------------------ at the door / ready to be collected
   if (face === 'DOOR' || face === 'ASK_RECEIVED' || face === 'PICKUP_READY') {
     const atDoor = face === 'DOOR';
-    const fee = o.delivery.note === 'DS_COURIER' ? null : t('Yo‘l haqini o‘ziga berasiz');
+    const pays = doorPay(o, dueSom);
     return (<>
       <GreenScreen id="door">
         <FlowHead green back={back} right={infoButton} />
@@ -263,7 +264,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
           {face === 'PICKUP_READY'
             ? <>{t('{name}ga borib, {code} raqamini ayting', { name, code: o.code })}{o.pickupAddress ? <><br />{o.pickupAddress}</> : null}{cash ? <><br />{t('Kassada {sum} berasiz', { sum: som(dueSom) })}</> : null}</>
             : atDoor
-              ? cash ? <>{t('Taomga {sum} naqd berasiz', { sum: som(dueSom) })}{fee ? <><br />{t('Yo‘l haqi alohida')}</> : null}</> : fee ?? (o.delivery.payAtDoor && o.delivery.feeSom ? t('Yetkazish haqini ({sum}) eshik oldida kuryerga naqd berasiz.', { sum: som(o.delivery.feeSom) }) : t('Taomni kutib oling'))
+              ? pays.length > 0 ? pays.map((x, i) => <span key={x}>{i > 0 && <br />}{x}</span>) : t('Taomni kutib oling')
               : o.deliveredAt ? t('{time} da yetkazildi deb belgilandi', { time: clock(o.deliveredAt) }) : null}
         </p>
         <Bag />

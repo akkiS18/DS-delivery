@@ -11,10 +11,9 @@ import { realPaymentsGateActive, realPaymentsOpen } from '../platform/settings.j
 import { CASH_ACCEPTED, CASH_ACTIVE_LIMIT, CASH_PENDING, cashEnabled, loadCashMaxOrderSom } from '../payment/method.js';
 import { usableCardCount } from '../payment/pool.js';
 import { PICKUP_ADDRESS_LABEL, pickupAvailable, pickupOpen } from './pickup.js';
-import { loadZoneData } from '../courier/admin.js';
+import { feeOnCardSom } from '../courier/door-fare.js';
+import { priceDelivery, taxiFareSom } from '../courier/quote.js';
 import { checkCourierCheckoutAvailability } from '../courier/dispatch.js';
-import type { LatLng } from '../courier/geo.js';
-import { quoteCourier } from '../courier/pricing.js';
 import { loadCourierSettings } from '../courier/settings.js';
 import { orderVerdict } from '../customer-strikes/service.js';
 import { loadFeeConfig } from '../pricing/config.js';
@@ -339,21 +338,12 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
       if (data.deliveryPreference === 'WALK_OK' && !checked.restaurant.walkingDeliveryEnabled) throw new CheckoutError('PIYODA_YETKAZISH_MAVJUD_EMAS', 409);
       // Pickup: only where the restaurant allows it and after the administrator opened it (/pickup); never silently turned into a taxi.
       if (isPickup && !pickupAvailable(checked.restaurant, await pickupOpen(tx))) throw new CheckoutError('OLIB_KETISH_MAVJUD_EMAS', 409);
-      let courierFields: { deliveryMode: 'COURIER'; courierFeeSom: number; courierDsShareSom: number; courierFromZoneId: string; courierToZoneId: string } | null = null;
+      let courierFields: { deliveryMode: 'COURIER'; courierFeeSom: number; courierDsShareSom: number; courierFromZoneId: string | null; courierToZoneId: string | null; taxiFareSom: number | null } | null = null;
       if (data.deliveryPreference === 'COURIER') {
         const courierSettings = await loadCourierSettings(tx);
         if (!courierSettings.modeEnabled) throw new CheckoutError('KURYER_MAVJUD_EMAS', 409);
         if (data.deliveryLat === undefined || data.deliveryLng === undefined) throw new CheckoutError('KURYER_NUQTA_KERAK', 400);
-        const restPoint: LatLng | null = checked.restaurant.pickupLat !== null && checked.restaurant.pickupLng !== null
-          ? [checked.restaurant.pickupLat, checked.restaurant.pickupLng] : null;
-        const zoneData = await loadZoneData(tx);
-        const q = quoteCourier({
-          restaurant: restPoint,
-          customer: [data.deliveryLat, data.deliveryLng],
-          zones: zoneData.zones,
-          prices: zoneData.prices,
-          sharePercent: courierSettings.sharePercent,
-        });
+        const q = await priceDelivery(tx, { restaurant: checked.restaurant, customer: [data.deliveryLat, data.deliveryLng], sharePercent: courierSettings.sharePercent });
         if (!q.ok) throw new CheckoutError('KURYER_ZONA_TASHQARISIDA', 409, { reason: q.reason });
         if (data.expectedDeliveryFeeSom !== undefined && data.expectedDeliveryFeeSom !== q.priceSom) {
           throw new CheckoutError('NARX_OZGARGAN', 409, { currentTotalSom: checked.totalSom, currentDeliveryFeeSom: q.priceSom });
@@ -364,6 +354,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
           courierDsShareSom: q.dsShareSom,
           courierFromZoneId: q.fromZoneId,
           courierToZoneId: q.toZoneId,
+          taxiFareSom: q.atDoor ? q.priceSom : null, // paid at the door, not by card
         };
       }
       if (isCash) {
@@ -375,7 +366,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
       // keeps its old behaviour: the restaurant sets the pickup address before accepting.)
       if (!waiting && data.paymentMode === 'REAL' && !checked.restaurant.pickupAddress?.trim()) throw new CheckoutError('RESTORAN_OLIB_KETISH_MANZILI_YOQ', 409);
       // Stage 8B: a REAL order needs at least one approved, enabled card; otherwise the payment would wait in the queue and expire.
-      const cardChargeSom = checked.totalSom + (courierFields?.courierFeeSom ?? 0);
+      const cardChargeSom = checked.totalSom + feeOnCardSom(courierFields ?? {});
       if (!isCash && data.paymentMode === 'REAL' && (await usableCardCount(tx, data.restaurantId, cardChargeSom)) === 0) {
         throw new CheckoutError('RESTORAN_TOLOV_QABUL_QILMAYDI', 409);
       }
@@ -418,6 +409,11 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
         where: { customerId: customer.id, payment: { is: { method: 'CASH', status: { in: [CASH_PENDING, CASH_ACCEPTED] } } },
           status: { in: ['PAYMENT_PENDING', 'PAYMENT_CONFIRMED', 'PREPARING', 'READY', 'TAXI_REQUESTED', 'DRIVER_ASSIGNED', 'DELIVERY_ASSUMED'] } },
       })) >= CASH_ACTIVE_LIMIT) throw new CheckoutError('KOP_NAQD_BUYURTMA', 429);
+      const taxiFare = isPickup || courierFields ? null : await taxiFareSom(tx, checked.restaurant, { lat: data.deliveryLat, lng: data.deliveryLng });
+      // The customer saw a price of the way and it has moved since: ask again, never charge another one at the door.
+      if (!isPickup && !courierFields && data.expectedDeliveryFeeSom !== undefined && data.expectedDeliveryFeeSom !== taxiFare) {
+        throw new CheckoutError('NARX_OZGARGAN', 409, { currentTotalSom: checked.totalSom, currentDeliveryFeeSom: taxiFare });
+      }
       return tx.order.create({
         data: {
           restaurantId: data.restaurantId, customerId: customer.id,
@@ -425,7 +421,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
           deliveryLat: data.deliveryLat, deliveryLng: data.deliveryLng,
           phoneSnapshot: data.phone, taxiCompanyId: data.taxiCompanyId, deliveryPreference: data.deliveryPreference,
           // A pickup order is a pickup from the start: the customer chose it, nobody decides later (database check Order_pickup_consistent).
-          ...(courierFields ?? (isPickup ? { deliveryMode: 'PICKUP' } : {})),
+          ...(courierFields ?? { taxiFareSom: taxiFare, ...(isPickup ? { deliveryMode: 'PICKUP' } : {}) }),
           checkoutKey: data.checkoutKey, createdViaBot: data.createdViaBot,
           allowTaxiFallback: !isPickup && (data.allowTaxiFallback || data.autoTaxi), // automatic assignment implies trying another company when one declines
           totalSom, status: waiting ? 'WAITING_RESTAURANT' : 'PAYMENT_PENDING',

@@ -1,10 +1,10 @@
 import { db } from '../../lib/db.js';
 import { isSupportAdmin } from '../support/service.js';
-import { loadZoneData } from './admin.js';
 import { runCourierDispatchCycle } from './dispatch.js';
 import { OFFER_TIMEOUT_MS } from './dispatch-rules.js';
 import { distanceMeters, type LatLng } from './geo.js';
-import { dsShareSom, quoteCourier } from './pricing.js';
+import { dsShareSom } from './pricing.js';
+import { priceDelivery } from './quote.js';
 import { loadCourierSettings } from './settings.js';
 
 export const DEFAULT_TEST_POINT: readonly [number, number] = [40.0324, 65.6692];
@@ -108,16 +108,7 @@ export async function createCourierTestOrder(
   const settings = await loadCourierSettings();
   let feeSom = input.deliveryFeeSom ?? null;
   if (feeSom === null) {
-    const zoneData = await loadZoneData();
-    const restPoint: LatLng | null =
-      restaurant.pickupLat !== null && restaurant.pickupLng !== null ? [restaurant.pickupLat, restaurant.pickupLng] : null;
-    const quote = quoteCourier({
-      restaurant: restPoint,
-      customer: [deliveryLat, deliveryLng],
-      zones: zoneData.zones,
-      prices: zoneData.prices,
-      sharePercent: settings.sharePercent,
-    });
+    const quote = await priceDelivery(db, { restaurant, customer: [deliveryLat, deliveryLng], sharePercent: settings.sharePercent });
     feeSom = quote.ok ? quote.priceSom : FALLBACK_FEE_SOM;
   }
   const shareSom = dsShareSom(feeSom, settings.sharePercent);

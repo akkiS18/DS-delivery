@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { SERVER_HEALTH_KEY, parseServerHealthReport, type ServerHealthReport } from '../admin-attention/server-health.js';
 import { commissionStatements } from '../commission/settlement.js';
+import { loadSurge, type Surge } from '../courier/surge.js';
 import { listUnhandledReviews } from '../payment/review.js';
 import { periodStart, tashkentDateEndExclusive, tashkentDateStart, type OrderPeriod, type OrdersQuery } from './history-query.js';
 import { CUSTOMER_SPOKE } from '../support/service.js';
@@ -37,12 +38,14 @@ export interface TodaySummary {
   list: TodayOrderView[];
   /** Every unfinished real order of the last days, newest first (one placed before midnight stays here). */
   active: TodayOrderView[];
+  /** "Ortiqcha yuklama" while it is on: the home screen reminds to switch it off. */
+  surge: Surge | null;
   generatedAt: string;
 }
 
 export async function todaySummary(now = new Date()): Promise<TodaySummary> {
   const real = { createdViaBot: true, paymentIsTest: false, isDemo: false, createdAt: { gte: tashkentDayStart(now) } } as const;
-  const [byStatus, accepted, revenue, cash, statements, openTickets, reviews, healthRow, list, active] = await Promise.all([
+  const [byStatus, accepted, revenue, cash, statements, openTickets, reviews, healthRow, list, active, surge] = await Promise.all([
     db.order.groupBy({ by: ['status'], where: real, _count: { _all: true } }),
     db.order.count({ where: { ...real, ...ACCEPTED_WHERE } }),
     db.order.aggregate({ where: { ...real, status: { in: [...DELIVERED] } }, _sum: { totalSom: true } }),
@@ -53,6 +56,7 @@ export async function todaySummary(now = new Date()): Promise<TodaySummary> {
     db.platformSetting.findUnique({ where: { key: SERVER_HEALTH_KEY }, select: { value: true } }),
     todayOrders(tashkentDayStart(now)),
     activeOrders(now),
+    loadSurge(db, now),
   ]);
   const count = (set: readonly string[]) => byStatus.filter(r => set.includes(r.status)).reduce((n, r) => n + r._count._all, 0);
   const total = byStatus.reduce((n, r) => n + r._count._all, 0);
@@ -70,6 +74,7 @@ export async function todaySummary(now = new Date()): Promise<TodaySummary> {
     serverHealth: parseServerHealthReport(healthRow?.value),
     list,
     active,
+    surge,
     generatedAt: now.toISOString(),
   };
 }

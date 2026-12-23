@@ -376,6 +376,8 @@ model Order {
   // Pickup (owner request 2026-11-22): deliveryPreference = deliveryMode = PICKUP, set at checkout; no taxi ever (database trigger); the restaurant
   // completes it with "Mijozga berildi" (pickedUpAt).
   pickedUpAt                 DateTime?            @db.Timestamptz(3)
+  /// What the customer pays the taxi driver (km tariff), frozen at checkout; never part of totalSom. NULL = no price known.
+  taxiFareSom                Int?
   courierFeeSom              Int?
   courierDsShareSom          Int?
   courierFromZoneId          String?

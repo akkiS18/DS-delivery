@@ -1,4 +1,5 @@
 import { db } from '../../lib/db.js';
+import { feeOnCardSom } from '../courier/door-fare.js';
 import { CARD_MANUAL, RESTAURANT_CHECK } from '../payment/method.js';
 import { actorLabel, isActorOf, restaurantScope, type StaffActor } from './actor.js';
 import { REJECT_REASONS, type RejectReason } from './acceptance.js';
@@ -30,7 +31,7 @@ export async function confirmRestaurantCheckedPayment(input: StaffActor & { orde
     const order = await lockedOrder(tx, input);
     const pay = order.payment;
     if (order.status !== 'PAYMENT_PENDING' || !pay || pay.method !== CARD_MANUAL || pay.status !== RESTAURANT_CHECK) return { result: 'STALE' };
-    const expectedSom = order.totalSom + (order.deliveryMode === 'COURIER' ? (order.courierFeeSom ?? 0) : 0);
+    const expectedSom = order.totalSom + feeOnCardSom(order);
     if (pay.amountTiyin !== BigInt(expectedSom) * 100n) throw new Error('TOLOV_SUMMASI_MOS_EMAS');
     if (!pay.expiresAt || pay.expiresAt <= now) return { result: 'EXPIRED' }; // the sweep expires it; a late tap must not revive it
     const moved = await tx.payment.updateMany({ where: { id: pay.id, status: RESTAURANT_CHECK, method: CARD_MANUAL }, data: { status: 'CONFIRMED_MANUAL' } });

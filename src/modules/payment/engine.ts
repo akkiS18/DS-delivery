@@ -4,6 +4,7 @@ import {
   classifyAmountMismatch, couldBelongToEarlierPayment, incomingFingerprint, isDelayedNotification, overlapsPaymentWindow,
 } from './matching.js';
 import { CARD_MANUAL, CASH_ACCEPTED, CASH_PENDING, RESTAURANT_CHECK, cashAcceptWindowMs, manualCheckWindowMs } from './method.js';
+import { feeOnCardSom } from '../courier/door-fare.js';
 import { cardOwnerOf, cardTurnoverSom, paymentsOfOwner, poolCapSom, rankCards, withinCap } from './pool.js';
 import { formatSom } from './uzcard.js';
 
@@ -130,7 +131,7 @@ export class PaymentEngineV3 {
   /** Atomic checkout: an Order and its Payment are created under one DB transaction.
    * No orphan PAYMENT_PENDING order after an application crash between two writes.
    */
-  async createCheckout<T extends { id: string; restaurantId: string; totalSom: number; deliveryMode?: string; courierFeeSom?: number | null }>(
+  async createCheckout<T extends { id: string; restaurantId: string; totalSom: number; deliveryMode?: string; courierFeeSom?: number | null; taxiFareSom?: number | null }>(
     createOrder: (tx: Prisma.TransactionClient) => Promise<T>,
     isTest: boolean,
   ): Promise<{ order: T; payment: Payment }> {
@@ -138,7 +139,7 @@ export class PaymentEngineV3 {
       const now = new Date();
       await this.expireWithin(tx, now);
       const order = await createOrder(tx);
-      const paySom = order.totalSom + (order.deliveryMode === 'COURIER' ? (order.courierFeeSom ?? 0) : 0);
+      const paySom = order.totalSom + feeOnCardSom(order);
       const amountTiyin = BigInt(paySom) * 100n;
       allowedMoney(amountTiyin);
       const payment = await tx.payment.create({
@@ -202,14 +203,14 @@ export class PaymentEngineV3 {
    * confirmation (restaurant/manual-payment.ts) is the only way to CONFIRMED_MANUAL. expiresAt only bounds how long the restaurant may take; the customer
    * is never shown it. Of the restaurant's active cards the one with the fewest open checks is shown.
    */
-  async createManualCheckout<T extends { id: string; restaurantId: string; totalSom: number; deliveryMode?: string; courierFeeSom?: number | null }>(
+  async createManualCheckout<T extends { id: string; restaurantId: string; totalSom: number; deliveryMode?: string; courierFeeSom?: number | null; taxiFareSom?: number | null }>(
     createOrder: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<{ order: T; payment: Payment }> {
     return this.locked(async tx => {
       const now = new Date();
       await this.expireWithin(tx, now);
       const order = await createOrder(tx);
-      const paySom = order.totalSom + (order.deliveryMode === 'COURIER' ? (order.courierFeeSom ?? 0) : 0);
+      const paySom = order.totalSom + feeOnCardSom(order);
       const amountTiyin = BigInt(paySom) * 100n;
       allowedMoney(amountTiyin);
       const restaurant = await tx.restaurant.findUnique({ where: { id: order.restaurantId }, select: { manualPaymentCheck: true, collectsToPlatform: true } });

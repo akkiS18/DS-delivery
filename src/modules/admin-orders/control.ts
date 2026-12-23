@@ -2,10 +2,10 @@ import { WHOLE_REFUND } from '../refunds/workflow.js';
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { accrueCommissionTx } from '../commission/ledger.js';
-import { loadZoneData } from '../courier/admin.js';
-import type { LatLng } from '../courier/geo.js';
+import { dsPaysDriver } from '../courier/door-fare.js';
+import { priceDelivery } from '../courier/quote.js';
 import { recordDeliveryLedgerTx, recordTaxiFallbackExpenseTx } from '../courier/ledger.js';
-import { dsShareSom, quoteCourier } from '../courier/pricing.js';
+import { dsShareSom } from '../courier/pricing.js';
 import { loadCourierSettings } from '../courier/settings.js';
 import { isProdRealMode } from '../courier/test-order.js';
 import { isBlocked } from '../courier/watchdog-rules.js';
@@ -56,7 +56,7 @@ export async function adminAssignOrderCourier(input: {
         where: { id: input.orderId },
         select: {
           id: true, status: true, totalSom: true, deliveryMode: true, deliveryPreference: true,
-          deliveryLat: true, deliveryLng: true, courierFeeSom: true,
+          deliveryLat: true, deliveryLng: true, courierFeeSom: true, courierDsShareSom: true, taxiFareSom: true,
           restaurant: { select: { pickupLat: true, pickupLng: true } },
           payment: { select: { method: true, status: true } },
           refundRequests: { where: WHOLE_REFUND, select: { status: true } },
@@ -80,29 +80,30 @@ export async function adminAssignOrderCourier(input: {
 
     const settings = await loadCourierSettings(tx);
     let feeSom: number;
+    let dsShareKnown: number | null = null; // the km tariff takes no share from the surcharge
     if (input.deliveryFeeSom !== undefined) {
       feeSom = input.deliveryFeeSom;
     } else if (order.courierFeeSom !== null) {
       feeSom = order.courierFeeSom;
+      dsShareKnown = order.courierDsShareSom;
+    } else if (order.taxiFareSom !== null) {
+      // The customer was told this price at checkout: another carrier does not change it.
+      feeSom = order.taxiFareSom;
+      const q = order.deliveryLat !== null && order.deliveryLng !== null
+        ? await priceDelivery(tx, { restaurant: order.restaurant, customer: [order.deliveryLat, order.deliveryLng], sharePercent: settings.sharePercent, anyDistance: true }) : null;
+      dsShareKnown = Math.min(q?.ok ? q.dsShareSom : feeSom, dsShareSom(feeSom, settings.sharePercent));
     } else if (order.deliveryLat !== null && order.deliveryLng !== null) {
-      const restPoint: LatLng | null = order.restaurant.pickupLat !== null && order.restaurant.pickupLng !== null
-        ? [order.restaurant.pickupLat, order.restaurant.pickupLng] : null;
-      const zoneData = await loadZoneData(tx);
-      const q = quoteCourier({
-        restaurant: restPoint,
-        customer: [order.deliveryLat, order.deliveryLng],
-        zones: zoneData.zones,
-        prices: zoneData.prices,
-        sharePercent: settings.sharePercent,
-      });
+      // The administrator chose the courier: the distance limit does not apply.
+      const q = await priceDelivery(tx, { restaurant: order.restaurant, customer: [order.deliveryLat, order.deliveryLng], sharePercent: settings.sharePercent, anyDistance: true });
       feeSom = q.ok ? q.priceSom : 0;
+      if (q.ok) dsShareKnown = q.dsShareSom;
     } else {
       feeSom = 0;
     }
 
-    const dsShare = feeSom > 0 ? dsShareSom(feeSom, settings.sharePercent) : 0;
+    const dsShare = dsShareKnown ?? (feeSom > 0 ? dsShareSom(feeSom, settings.sharePercent) : 0);
     const isCash = order.payment?.method === 'CASH';
-    const paidCourierByCard = !isCash && order.deliveryPreference === 'COURIER';
+    const paidCourierByCard = !isCash && order.deliveryPreference === 'COURIER' && order.taxiFareSom === null;
     const foodCashSom = isCash ? order.totalSom : 0;
     const feeCashSom = paidCourierByCard ? 0 : feeSom;
 
@@ -166,7 +167,7 @@ export async function adminSwitchOrderToTaxi(input: {
     const order = await tx.order.findUniqueOrThrow({
       where: { id: input.orderId },
       select: {
-        id: true, status: true, deliveryMode: true, deliveryPreference: true, taxiCompanyId: true, paymentIsTest: true,
+        id: true, status: true, deliveryMode: true, deliveryPreference: true, taxiCompanyId: true, paymentIsTest: true, taxiFareSom: true,
         payment: { select: { method: true, status: true } },
         refundRequests: { where: WHOLE_REFUND, select: { status: true } },
         courierDeliveries: {
@@ -199,7 +200,7 @@ export async function adminSwitchOrderToTaxi(input: {
         where: { id: openDelivery.id },
         data: { status: 'FALLBACK_TAXI', courierId: null },
       });
-      if (order.payment?.method !== 'CASH' && order.deliveryPreference === 'COURIER' && !order.paymentIsTest) {
+      if (dsPaysDriver(order) && order.deliveryPreference === 'COURIER' && !order.paymentIsTest) {
         await recordTaxiFallbackExpenseTx(tx, {
           deliveryId: openDelivery.id, orderId: order.id, customerPaidFeeSom: openDelivery.deliveryFeeSom,
         });

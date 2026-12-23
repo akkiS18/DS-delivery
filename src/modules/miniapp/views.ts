@@ -310,6 +310,8 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
   const arrived = (stage === 'TAXI_SENT' && Boolean(taxi?.arrivedAt)) || (stage === 'COURIER_ON_WAY' && courierAssigned && Boolean(courierActive?.arrivedAt));
   const isCourier = o.deliveryMode === 'COURIER';
   const deliveryFeeSom = isCourier ? (o.courierFeeSom ?? null) : null;
+  // The km tariff's price, paid to the driver. An order the restaurant may still bring on foot has no price of the way until a driver is called.
+  const taxiFeeSom = o.deliveryMode === 'TAXI' && (o.deliveryPreference !== 'WALK_OK' || taxi) ? (o.courierDeliveries.length > 0 && o.taxiFareSom !== null ? o.courierFeeSom : null) ?? o.taxiFareSom : null;
   // The restaurant's one-tap "Qabul qildim" (prepChosenMinutes) is its acceptance of a paid card order; for cash it is the cash accept.
   // Owner decision 2026-10-31: the customer can cancel only until the restaurant accepted; afterwards a serious reason is a phone call (no button).
   const accepted = cash ? pay?.status === 'CASH_ACCEPTED' : o.prepChosenMinutes !== null;
@@ -354,8 +356,8 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
     /** Menu value of the free units given by a 1+1 promotion (the lines priced 0 above); 0 = none. */
     promoDiscountSom: o.promoDiscountSom,
     delivery: isCourier && deliveryFeeSom !== null
-      ? { feeSom: deliveryFeeSom, note: 'DS_COURIER' as const, payAtDoor: !cash && (courierActive?.feeCashSom ?? 0) > 0 }
-      : { feeSom: null, note: 'TAXI_TARIFF' as const },
+      ? { feeSom: deliveryFeeSom, note: 'DS_COURIER' as const, payAtDoor: o.taxiFareSom !== null || (!cash && (courierActive?.feeCashSom ?? 0) > 0) }
+      : { feeSom: taxiFeeSom, note: 'TAXI_TARIFF' as const, ...(taxiFeeSom !== null ? { payAtDoor: true } : {}) },
     address: o.addressText, phone: o.phoneSnapshot,
     isTest: o.paymentIsTest,
     payment: pay && {

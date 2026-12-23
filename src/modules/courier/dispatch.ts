@@ -4,16 +4,16 @@ import { dateKey, dayStart } from '../admin-payouts/service.js';
 import { notifyAdmins } from '../admin-platform/service.js';
 import { isPaymentCleared } from '../payment/status.js';
 import { scheduleTaxiWhenPreparing } from '../taxi/service.js';
-import { loadZoneData } from './admin.js';
 import {
   OFFER_TIMEOUT_MS,
   pickNearestCandidate,
   shouldEscalateSearch,
   type DispatchCandidate,
 } from './dispatch-rules.js';
+import { dsPaysDriver } from './door-fare.js';
 import type { LatLng } from './geo.js';
 import { loadBalancesForCouriers, recordTaxiFallbackExpenseTx } from './ledger.js';
-import { quoteCourier } from './pricing.js';
+import { priceDelivery } from './quote.js';
 import { COURIER_STALE_MS } from './runtime-rules.js';
 import { loadCourierSettings } from './settings.js';
 import { switchOffIfMissedOffers } from './watchdog.js';
@@ -68,6 +68,8 @@ export interface ScheduleCourierOrderInput {
   totalSom: number;
   courierFeeSom: number | null;
   courierDsShareSom: number | null;
+  /** The price of the way the customer pays at the door (door-fare.ts); null = none. */
+  taxiFareSom: number | null;
   deliveryLat: number | null;
   deliveryLng: number | null;
   payment: { method: string } | null;
@@ -108,7 +110,7 @@ export async function scheduleCourierForOrder(
         deliveryFeeSom: feeSom,
         dsShareSom,
         foodCashSom: isCash ? order.totalSom : 0,
-        feeCashSom: isCash ? feeSom : 0,
+        feeCashSom: isCash || order.taxiFareSom !== null ? feeSom : 0,
         searchStartedAt: now,
       },
     });
@@ -128,26 +130,22 @@ export async function scheduleCourierForOrder(
 
   // WALK_OK order declined by restaurant at "Tayyor": call DS courier if courier mode is ON and zone quote succeeds.
   if (opts.walkDeclined && settings.modeEnabled && order.deliveryLat !== null && order.deliveryLng !== null) {
-    const [rest, zoneData] = await Promise.all([
-      tx.restaurant.findUnique({ where: { id: order.restaurantId }, select: { pickupLat: true, pickupLng: true } }),
-      loadZoneData(tx),
-    ]);
-    const restPoint: LatLng | null =
-      rest && rest.pickupLat !== null && rest.pickupLng !== null ? [rest.pickupLat, rest.pickupLng] : null;
-    const quote = quoteCourier({
-      restaurant: restPoint,
+    const rest = await tx.restaurant.findUnique({ where: { id: order.restaurantId }, select: { pickupLat: true, pickupLng: true } });
+    const quote = await priceDelivery(tx, {
+      restaurant: rest ?? { pickupLat: null, pickupLng: null },
       customer: [order.deliveryLat, order.deliveryLng],
-      zones: zoneData.zones,
-      prices: zoneData.prices,
       sharePercent: settings.sharePercent,
     });
     if (quote.ok) {
+      // The customer was told a price at checkout: it stays, whatever the tariff or the surcharge says by now.
+      const priceSom = order.taxiFareSom ?? quote.priceSom, shareSom = Math.min(quote.dsShareSom, priceSom);
       await tx.order.update({
         where: { id: order.id },
         data: {
           deliveryMode: 'COURIER',
-          courierFeeSom: quote.priceSom,
-          courierDsShareSom: quote.dsShareSom,
+          courierFeeSom: priceSom,
+          courierDsShareSom: shareSom,
+          ...(quote.atDoor ? { taxiFareSom: priceSom } : {}),
           courierFromZoneId: quote.fromZoneId,
           courierToZoneId: quote.toZoneId,
         },
@@ -157,11 +155,11 @@ export async function scheduleCourierForOrder(
         data: {
           orderId: order.id,
           status: 'SEARCHING',
-          deliveryFeeSom: quote.priceSom,
-          dsShareSom: quote.dsShareSom,
+          deliveryFeeSom: priceSom,
+          dsShareSom: shareSom,
           foodCashSom: isCash ? order.totalSom : 0,
           // Walking delivery had no online delivery payment: customer pays delivery fee in cash at the door.
-          feeCashSom: quote.priceSom,
+          feeCashSom: priceSom,
           searchStartedAt: now,
         },
       });
@@ -173,7 +171,7 @@ export async function scheduleCourierForOrder(
           action: 'COURIER_SEARCH_STARTED',
           fromStatus: 'READY',
           toStatus: 'READY',
-          details: { trigger: 'WALK_DECLINED', deliveryFeeSom: quote.priceSom },
+          details: { trigger: 'WALK_DECLINED', deliveryFeeSom: priceSom },
         },
       });
       return { handled: true, created: true };
@@ -290,6 +288,7 @@ export async function runCourierDispatchCycle(
               taxiCompanyId: true,
               createdViaBot: true,
               paymentIsTest: true,
+              taxiFareSom: true,
               payment: { select: { method: true, status: true } },
               restaurant: { select: { name: true, pickupLat: true, pickupLng: true } },
             },
@@ -406,7 +405,7 @@ export async function runCourierDispatchCycle(
 
       // No eligible untried courier left in this round.
       if (settings.taxiBackup && !ord.paymentIsTest) {
-        const dsPaysTaxi = ord.payment?.method !== 'CASH';
+        const dsPaysTaxi = dsPaysDriver(ord);
         await tx.courierDelivery.update({ where: { id: delivery.id }, data: { status: 'FALLBACK_TAXI', courierId: null } });
         if (dsPaysTaxi) {
           await recordTaxiFallbackExpenseTx(tx, {

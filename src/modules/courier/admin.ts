@@ -5,9 +5,10 @@ import { normalizeUzPhone } from '../../bot/checkout.js';
 import { hashPassword } from '../restaurant-auth/password.js';
 import { generatePassword } from '../restaurant/provision.js';
 import { isSupportAdmin } from '../support/service.js';
-import { checkPolygon, isValidPoint, overlappingZones, type LatLng, type ZoneShape } from './geo.js';
+import { checkPolygon, isValidPoint, overlappingZones, type LatLng } from './geo.js';
 import { courierPhotoUrl } from './photos.js';
-import { quoteCourier, type CourierQuote, type PriceRow } from './pricing.js';
+import type { CourierQuote, PriceRow } from './pricing.js';
+import { asPolygon, kmFare, loadZoneData, priceDelivery } from './quote.js';
 import { isCourierOnline } from './runtime-rules.js';
 import { CASH_LIMIT_MAX_SOM, loadCourierSettings } from './settings.js';
 import { addCourierStrikeTx, strikeSummaryText } from './strikes.js';
@@ -184,15 +185,14 @@ export async function resetCourierPassword(input: { adminId: string; courierId: 
 export interface ZoneRow { id: string; name: string; isActive: boolean; polygon: LatLng[]; updatedAt: string }
 export interface ZoneBoard { zones: ZoneRow[]; prices: PriceRow[]; overlaps: Array<[string, string]> }
 
-const asPolygon = (json: Prisma.JsonValue): LatLng[] => (Array.isArray(json) ? json : []) as unknown as LatLng[];
+export { loadZoneData };
 
-/** Active zones and the whole price table, as the quote uses them. */
-export async function loadZoneData(tx: Tx = db): Promise<{ zones: ZoneShape[]; prices: PriceRow[] }> {
-  const [zones, prices] = await Promise.all([
-    tx.deliveryZone.findMany({ where: { isActive: true }, select: { id: true, polygon: true } }),
-    tx.zonePrice.findMany({ where: { fromZone: { isActive: true }, toZone: { isActive: true } }, select: { fromZoneId: true, toZoneId: true, priceSom: true } }),
-  ]);
-  return { zones: zones.map(z => ({ id: z.id, polygon: asPolygon(z.polygon) })), prices };
+/** The road and the centre check behind the previewed price (km tariff only). */
+export async function previewWay(input: { adminId: string; restaurantId: string; lat: number; lng: number }): Promise<{ roadM: number; inside: boolean } | null> {
+  requireAdmin(input.adminId);
+  const r = await db.restaurant.findUnique({ where: { id: input.restaurantId }, select: { pickupLat: true, pickupLng: true } });
+  const fare = r && await kmFare(db, r, input);
+  return fare ? { roadM: fare.roadM, inside: fare.inside } : null;
 }
 
 export async function zoneBoard(adminId: string): Promise<ZoneBoard> {
@@ -339,9 +339,8 @@ export async function previewQuote(input: { adminId: string; restaurantId: strin
   if (!isValidPoint(input.lat, input.lng)) throw new Error('NUQTA_NOTOGRI');
   const r = await db.restaurant.findUnique({ where: { id: input.restaurantId }, select: { pickupLat: true, pickupLng: true } });
   if (!r) return null;
-  const [{ zones, prices }, settings] = await Promise.all([loadZoneData(), loadCourierSettings()]);
-  const restaurant: LatLng | null = r.pickupLat !== null && r.pickupLng !== null ? [r.pickupLat, r.pickupLng] : null;
-  return quoteCourier({ restaurant, customer: [input.lat, input.lng], zones, prices, sharePercent: settings.sharePercent });
+  const settings = await loadCourierSettings();
+  return priceDelivery(db, { restaurant: r, customer: [input.lat, input.lng], sharePercent: settings.sharePercent });
 }
 
 // ---------------------------------------------------------------- K3: admin deliveries & manual assign/reassign

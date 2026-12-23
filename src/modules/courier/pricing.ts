@@ -23,8 +23,12 @@ export const courierEarningSom = (priceSom: number, percent: number): number => 
 export interface PriceRow { fromZoneId: string; toZoneId: string; priceSom: number }
 
 export type CourierQuote =
-  | { ok: true; priceSom: number; fromZoneId: string; toZoneId: string; dsShareSom: number; courierSom: number }
-  | { ok: false; reason: 'RESTAURANT_NO_POINT' | 'RESTAURANT_OUTSIDE' | 'RESTAURANT_AMBIGUOUS' | 'CUSTOMER_OUTSIDE' | 'CUSTOMER_AMBIGUOUS' | 'NO_PRICE' };
+  | { ok: true; priceSom: number; fromZoneId: string | null; toZoneId: string | null; dsShareSom: number; courierSom: number;
+    /** By kilometres: the customer pays it at the door, never by card (door-fare.ts). */
+    atDoor?: true }
+  | { ok: false; reason: 'RESTAURANT_NO_POINT' | 'RESTAURANT_OUTSIDE' | 'RESTAURANT_AMBIGUOUS' | 'CUSTOMER_OUTSIDE' | 'CUSTOMER_AMBIGUOUS' | 'NO_PRICE'
+    /** By kilometres (km-tariff.ts): no car road is known there / further than a DS courier goes. */
+    | 'NO_ROAD' | 'TOO_FAR' };
 
 /**
  * The courier price for a delivery from the restaurant's point to the customer's point. Any doubt (no point, outside every zone, inside

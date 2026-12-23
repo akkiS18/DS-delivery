@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Banknote, Bike, Check, ChevronRight, CircleAlert, CreditCard, Footprints, House, MapPin, Phone, Plus, ShoppingBag, type LucideIcon } from 'lucide-react';
-import { DishPic, FlowBar, FlowButton, FlowHead, FlowSheet } from '../components/Flow';
+import { Banknote, Bike, Check, ChevronRight, CircleAlert, CreditCard, Footprints, House, MapPin, Phone, Plus, ShoppingBag, TrendingUp, type LucideIcon } from 'lucide-react';
+import { DishPic, FlowBar, FlowButton, FlowHead, FlowLink, FlowSheet } from '../components/Flow';
 import { LocationPicker } from '../components/LocationPicker';
 import type { MapState } from '../lib/mapConfig';
 import { CheckoutSkeleton } from '../components/Skeletons';
@@ -10,11 +10,12 @@ import { cartView } from '../lib/cart';
 import { describeCheckoutError, type Described } from '../lib/checkoutErrors';
 import { checkoutStep, isWaiting } from '../lib/checkoutStep';
 import { courierCheckoutState } from '../lib/courierCheckout';
+import { fareChange, fareLine, kmText, knownFare, moneySplit, surgeTexts } from '../lib/deliveryFare';
 import { newKey, som } from '../lib/format';
 import { openMapPoint } from '../lib/mapLink';
 import { chosenMethod, methodChoices } from '../lib/payMethod';
 import { deliveryChosen, keepTaxi } from '../lib/taxi';
-import type { CourierQuote, MapPoint, Nearby, PaymentMethod, PaymentOptions, TaxiOption } from '../lib/types';
+import type { CourierQuote, DeliveryFare, MapPoint, Nearby, PaymentMethod, PaymentOptions, TaxiOption } from '../lib/types';
 import type { Route } from '../lib/router';
 import { haptic } from '../lib/telegram';
 import { formatPhone, groupPhone, hasErrors, localDigits, normalizePhone, validateAddress } from '../lib/validation';
@@ -55,7 +56,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
   const [pickupPoint, setPickupPoint] = useState<MapPoint | null>(null);
   /** The customer tapped the button before answering this question: it is marked red until answered. */
   const [missed, setMissed] = useState<'way' | 'pay' | null>(null);
-  const [sheet, setSheet] = useState<'address' | 'phone' | null>(null); // address and phone are edited in a sheet opened from their row
+  const [sheet, setSheet] = useState<'address' | 'phone' | 'fare' | null>(null); // address and phone are edited in a sheet opened from their row
   const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState<Described | null>(null);
   const busy = useRef(false);
@@ -70,6 +71,8 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
   const [payOptions, setPayOptions] = useState<PaymentOptions | null>(null);
   const [chosen, setChosen] = useState<PaymentMethod | null>(null);
   const [courierQuote, setCourierQuote] = useState<CourierQuote | null>(null);
+  const [fare, setFare] = useState<DeliveryFare | null>(null); // the price of the way, handed to the courier at the door
+  const [changed, setChanged] = useState<{ from: number; to: number } | null>(null); // it moved while the customer was ordering
   const [quoteTick, setQuoteTick] = useState(0);
 
   const loadTaxis = useCallback(() => {
@@ -104,6 +107,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         setPayOptions(q.ok ? q.paymentOptions ?? null : null);
         setCourierQuote(q.ok ? q.courier ?? null : null);
         setNearby(q.ok ? q.nearby ?? null : null);
+        setFare(q.ok ? q.fare ?? null : null);
         const can = q.ok && q.walkingAvailable === true;
         setWalkingAvailable(can);
         if (!can) setWalk(false);
@@ -112,7 +116,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         setPickupAddress(q.ok ? q.pickupAddress ?? null : null);
         setPickupPoint(q.ok ? q.pickupPoint ?? null : null);
         if (!canPick) setPickup(false);
-      }, () => { if (ac.signal.aborted) return; setQuoted(true); setCourierQuote(null); setNearby(null); /* no advice: card only, no walking, no pickup */ });
+      }, () => { if (ac.signal.aborted) return; setQuoted(true); setCourierQuote(null); setNearby(null); setFare(null); /* no advice: card only, no walking, no pickup */ });
     return () => ac.abort();
   }, [cart.restaurantId, itemsKey, activeCoords?.lat, activeCoords?.lng, quoteTick]);
   const method = chosenMethod(chosen, payOptions); // null until the customer taps one
@@ -122,6 +126,9 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
   const walkOffered = walkingAvailable && ((taxiOptions !== null && taxiOptions.length > 0) || Boolean(courierQuote?.modeEnabled));
   // Next door there is no courier at all (owner 2026-12-12), unless the restaurant offers neither walking nor pickup: the order must stay possible.
   const carriers = !(nearby && (walkOffered || pickupAvailable));
+  const known = knownFare(fare);
+  const surge = surgeTexts(known);
+  const carrierChosen = carriers && !pickup && !walk && (courierPicked || taxiId !== null);
   const courierState = courierCheckoutState({
     courierQuote,
     pickup,
@@ -129,9 +136,12 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
     courierPicked: courierPicked && carriers,
     foodTotalSom: total,
     hasTaxiOptions: (taxiOptions?.length ?? 0) > 0,
+    fareSom: known?.som ?? null,
+    carrier: carrierChosen,
   });
 
-  const signature = useMemo(() => `${cart.restaurantId}|${itemsKey}|${pickup ? 'pickup' : courierState.useCourier ? `courier:${courierState.courierPrice}` : taxiId ?? ''}|${method ?? ''}|${walk ? 'walk' : ''}`, [cart.restaurantId, itemsKey, taxiId, method, walk, pickup, courierState.useCourier, courierState.courierPrice]);
+  // Without the price of the way: if the answer to an order was lost and the price moved since, the retry must find that order, not make a second one.
+  const signature = useMemo(() => `${cart.restaurantId}|${itemsKey}|${pickup ? 'pickup' : courierState.useCourier ? 'courier' : taxiId ?? ''}|${method ?? ''}|${walk ? 'walk' : ''}`, [cart.restaurantId, itemsKey, taxiId, method, walk, pickup, courierState.useCourier]);
 
   if (!profile && cart.lines.length > 0) return <CheckoutSkeleton />;
   if (cart.lines.length === 0 || !profile) {
@@ -176,9 +186,11 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
     else if (step === 'phone') setSheet('phone');
   };
 
-  const place = async () => {
+  /** `agreedFee` = the new price of the way the customer has just accepted. */
+  const place = async (agreedFee?: number) => {
     if (busy.current || method === null || !chosenDelivery) return; // never without the customer's own two answers
-    busy.current = true; setSubmitting(true); setProblem(null);
+    busy.current = true; setSubmitting(true); setProblem(null); setChanged(null);
+    const fee = agreedFee ?? known?.som;
     const body: CheckoutBody = {
       checkoutKey: keyFor(signature),
       restaurantId: cart.restaurantId!,
@@ -196,8 +208,8 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         : walk
           ? { deliveryPreference: 'WALK_OK' as const }
           : courierState.useCourier && courierState.courierPrice !== null
-            ? { deliveryPreference: 'COURIER' as const, expectedDeliveryFeeSom: courierState.courierPrice }
-            : {}),
+            ? { deliveryPreference: 'COURIER' as const, expectedDeliveryFeeSom: fee ?? courierState.courierPrice }
+            : fee !== undefined ? { expectedDeliveryFeeSom: fee } : {}),
     };
     try {
       const { order } = await api.createOrder(body);
@@ -211,9 +223,11 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
       if (d.kind === 'PRICE' && d.pricing) dispatch({ type: 'pricing', pricing: d.pricing });
       if (d.kind === 'PRICE' && d.currentLines) dispatch({ type: 'reprice', lines: d.currentLines.filter(l => !l.free && !l.packaging).map(l => ({ productId: l.productId, unitSom: l.baseUnitSom ?? l.unitSom })) });
       if (d.kind === 'PRICE' || d.kind === 'NO_COURIER') setQuoteTick(n => n + 1);
+      const moved = d.kind === 'PRICE' && carrierChosen ? fareChange({ seen: known && fee !== undefined ? { ...known, som: fee } : known, foodSom: total, currentTotalSom: d.currentTotalSom, currentDeliveryFeeSom: d.currentDeliveryFeeSom }) : null;
       if (d.kind === 'UNAVAILABLE' && d.unavailableIds?.length) dispatch({ type: 'drop', productIds: d.unavailableIds });
       if (d.kind === 'NO_TAXI') { setTaxiId(null); loadTaxis(); } // the chosen service went away: show the current list
       if (d.kind === 'NO_PICKUP') { setPickup(false); setPickupAvailable(false); } // switched off meanwhile: choose a delivery
+      if (moved) { setChanged(moved); return; } // asked in its own sheet, with both prices
       setProblem(d);
       if (!(e instanceof ApiError) || e.code === 'NARX_OZGARGAN') { /* the key is kept: nothing was created */ }
     } finally { busy.current = false; setSubmitting(false); }
@@ -226,6 +240,13 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
       sub={addressOk ? (selected === 'new' ? t('Yangi manzil') : savedAddress!.addressText) : t('Xaritada belgilaysiz')}
       ask={!addressOk} act={addressOk ? t('O‘zgartirish') : null} onClick={openAddress} />
   );
+  const surgeNote = surge && (
+    <button type="button" className="co-surge" onClick={() => { haptic.tap(); setSheet('fare'); }}>
+      <Icon as={TrendingUp} size={18} /><span>{surge.short}</span><Icon as={ChevronRight} size={18} />
+    </button>
+  );
+  const ownPickup = pickupAvailable && <FlowLink icon={ShoppingBag} label={t('O‘zim olib ketaman, bepul')} onClick={() => { setSheet(null); setChanged(null); pick('pickup'); }} />;
+  const split = step === 'go' || step === 'busy' ? moneySplit({ carrier: carrierChosen && (known !== null || !courierState.useCourier), cash: method === 'CASH', foodSom: total, fare: known }) : null;
   const pickupTitle = t('{name} restorani', { name: restaurant });
 
   const price = problem?.kind === 'PRICE';
@@ -246,16 +267,16 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         <div className={`co-card ${missed === 'way' ? 'need' : ''}`} role="radiogroup" aria-label={t('Taomni qanday olasiz?')}>
           {loading ? <div className="co-load" aria-busy="true" aria-label={t('Yuklanmoqda')} /> : (<>
             {carriers && courierState.courierPrice !== null && (
-              <Option icon={Bike} title={t('Kuryer olib keladi')} sub={t('Qat’iy narx: {sum}', { sum: som(courierState.courierPrice) })} on={courierState.useCourier} onPick={() => pick('courier')}>{addressRow}</Option>
+              <Option icon={Bike} title={t('Kuryer olib keladi')} sub={fare ? fareLine(fare) : t('Qat’iy narx: {sum}', { sum: som(courierState.courierPrice) })} strong={known !== null} note={surgeNote} on={courierState.useCourier} onPick={() => pick('courier')}>{addressRow}</Option>
             )}
             {/* Courier mode without a point: its price needs the address first. */}
             {carriers && courierState.courierNeedsPoint && services.length === 0 && (
-              <Option icon={Bike} title={t('Kuryer olib keladi')} sub={t('Narxi manzilga qarab chiqadi')} on={false} onPick={() => { haptic.tap(); if (addressOk) openMap(); else openAddress(); }} />
+              <Option icon={Bike} title={t('Kuryer olib keladi')} sub={t('Narxi manzilingizga qarab chiqadi')} on={false} onPick={() => { haptic.tap(); if (addressOk) openMap(); else openAddress(); }} />
             )}
             {/* A taxi service is always shown as the courier, never by its company name (owner 2026-12-12); several of them are numbered. */}
             {carriers && services.map((opt, i) => {
               const on = !walk && !pickup && taxiId === opt.id;
-              return <Option key={opt.id} icon={Bike} title={services.length > 1 ? t('{n}-kuryer olib keladi', { n: i + 1 }) : t('Kuryer olib keladi')} sub={t('Yo‘l haqini kuryerga berasiz')} on={on} onPick={() => pick({ taxi: opt.id })}>{addressRow}</Option>;
+              return <Option key={opt.id} icon={Bike} title={services.length > 1 ? t('{n}-kuryer olib keladi', { n: i + 1 }) : t('Kuryer olib keladi')} sub={fareLine(fare)} strong={known !== null} note={i === services.length - 1 ? surgeNote : null} on={on} onPick={() => pick({ taxi: opt.id })}>{addressRow}</Option>;
             })}
             {carriers && !taxiFailed && (courierState.courierClosed || (services.length === 0 && courierState.courierPrice === null && !courierState.courierNeedsPoint)) && (
               <Option icon={Bike} title={t('Kuryer olib keladi')} sub={t('Hozir bo‘sh kuryer yo‘q')} on={false} dead />
@@ -336,6 +357,25 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
         <PhoneSheet value={phoneInput} onClose={() => setSheet(null)} onDone={v => { phoneEdited.current = true; setPhoneInput(v); setSheet(null); }} />
       )}
 
+      {sheet === 'fare' && known && surge && (
+        <FlowSheet title={t('Kuryer narxi')} onClose={() => setSheet(null)}>
+          <div className="co-fare">
+            <div className="fsum"><span>{t('Yo‘l, {km}', { km: kmText(known.roadM) })}</span><span className="mono">{som(known.baseSom)}</span></div>
+            <div className="fsum up"><span>{surge.name}</span><span className="mono">+{som(known.surchargeSom)}</span></div>
+            <div className="fsum total"><span>{t('Jami')}</span><span className="mono">{som(known.som)}</span></div>
+          </div>
+          <p className="fsheet-p">{surge.why} {t('Buyurtma bergach, narxingiz o‘zgarmaydi.')}</p>
+          <div className="fsheet-acts"><FlowButton label={t('Tushunarli')} onClick={() => setSheet(null)} />{ownPickup}</div>
+        </FlowSheet>
+      )}
+      {changed && (
+        <FlowSheet title={t('Kuryer narxi hozir o‘zgardi')} onClose={() => setChanged(null)}>
+          <p className="co-moved"><s className="mono">{som(changed.from)}</s><b className="mono">{som(changed.to)}</b></p>
+          <p className="fsheet-p">{surge && known?.som === changed.to ? `${surge.short}. ` : ''}{t('Buyurtma hali yuborilmadi.')}</p>
+          <div className="fsheet-acts"><FlowButton label={t('{sum}ga roziman', { sum: som(changed.to) })} onClick={() => void place(changed.to)} />{ownPickup}</div>
+        </FlowSheet>
+      )}
+
       <FlowBar>
         {problem && (
           <div className="co-prob" role="alert"><Icon as={CircleAlert} size={20} /><div>
@@ -343,6 +383,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
               : problem.kind === 'NETWORK' ? t('Internet yo‘q. Qayta bosing, buyurtma ikki marta ketmaydi.') : problem.message}
           </div></div>
         )}
+        {split && <p className="co-split"><span>{split.food}</span><span>{split.way}</span></p>}
         <button type="button" className={`co-phone ${phone ? '' : 'ask'}`} onClick={() => { haptic.tap(); setSheet('phone'); }}>
           <Icon as={Phone} size={19} />
           <span className="mono">{phone ? formatPhone(phone) : t('Telefon raqamini kiriting')}</span>
@@ -358,14 +399,15 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
 }
 
 /** One way to get the food. When chosen, what it needs (the address, or where to come) opens right under it. */
-function Option({ icon, title, sub, on, dead, onPick, children }: { icon: LucideIcon; title: string; sub: string; on: boolean; dead?: boolean; onPick?: () => void; children?: ReactNode }) {
+function Option({ icon, title, sub, strong, note, on, dead, onPick, children }: { icon: LucideIcon; title: string; sub: string; strong?: boolean; note?: ReactNode; on: boolean; dead?: boolean; onPick?: () => void; children?: ReactNode }) {
   return (
     <div className={`co-opt ${on ? 'on' : ''}`}>
       <button type="button" role="radio" aria-checked={on} className="co-row" disabled={dead} onClick={onPick}>
         <span className="co-ico" aria-hidden><Icon as={icon} size={22} /></span>
-        <span className="co-txt"><b>{title}</b><small>{sub}</small></span>
+        <span className="co-txt"><b>{title}</b><small className={strong ? 'strong' : ''}>{sub}</small></span>
         {!dead && <span className="co-mark" aria-hidden>{on && <Icon as={Check} size={17} />}</span>}
       </button>
+      {note}
       {on && children}
     </div>
   );

@@ -1,5 +1,6 @@
 import type { Prisma, TaxiDispatchStatus } from '@prisma/client';
 import { db } from '../../lib/db.js';
+import { dsPaysDriver } from '../courier/door-fare.js';
 import type { LandmarkPoint } from '../landmarks/geo.js';
 import { activeLandmarks, landmarkNote } from '../landmarks/service.js';
 import { distanceText, drivingMeters } from '../orders/driving.js';
@@ -36,7 +37,7 @@ export const ERRORS: Record<string, string> = {
 
 const include = {
   order: { select: {
-    code: true, status: true, addressText: true, deliveryLat: true, deliveryLng: true, phoneSnapshot: true, totalSom: true,
+    code: true, status: true, addressText: true, deliveryLat: true, deliveryLng: true, phoneSnapshot: true, totalSom: true, taxiFareSom: true, courierFeeSom: true,
     prepMinutes: true, preparingStartedAt: true, readyAt: true, paymentIsTest: true,
     restaurant: { select: { name: true, pickupAddress: true, pickupPhone: true, pickupLat: true, pickupLng: true } },
     payment: { select: { method: true } },
@@ -51,15 +52,22 @@ type Row = Omit<Prisma.TaxiDispatchGetPayload<{ include: typeof include }>, 'ord
 
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 
+/** 23000 -> "23 000 so‘m" */
+const somText = (n: number): string => `${String(n).replace(/\B(?=(\d{3})+$)/g, ' ')} so‘m`;
+
 export async function toRequestView(d: Row, landmarks?: readonly LandmarkPoint[]) {
   const o = d.order;
   // The distance and the nearest landmark are added to the address text, so the installed taxi apps (phone and Windows) show them without any change.
   const roadM = await drivingMeters(o.restaurant.pickupLat, o.restaurant.pickupLng, o.deliveryLat, o.deliveryLng);
   const note = landmarkNote(o.deliveryLat, o.deliveryLng, landmarks);
-  const dsPaysTaxi = (o.courierDeliveries?.length ?? 0) > 0 && o.payment?.method !== 'CASH';
+  const dsPaysTaxi = (o.courierDeliveries?.length ?? 0) > 0 && dsPaysDriver(o);
   const estimatedReadyAt: Date | null = null; // no preparation time is promised any more (2026-10-27): the driver goes by the "Tayyor" signal
   const ready = o.status === 'READY';
-  const baseAddress = [o.addressText, roadM === null ? null : `🚗 Restorandan mashina yo‘li: ${distanceText(roadM)}`, note].filter(Boolean).join('\n');
+  // The price for this way (km tariff, frozen at checkout; a DS courier order that fell to the taxi keeps the courier fee the customer agreed to).
+  // In the text too: the installed taxi apps show it without an update.
+  const fareSom = (o.courierDeliveries?.length ?? 0) > 0 && o.courierFeeSom ? o.courierFeeSom : o.taxiFareSom ?? null;
+  const fareLine = fareSom === null ? null : `💰 Yetkazish haqi: ${somText(fareSom)}`;
+  const baseAddress = [fareLine, o.addressText, roadM === null ? null : `🚗 Restorandan mashina yo‘li: ${distanceText(roadM)}`, note].filter(Boolean).join('\n');
   const address = dsPaysTaxi ? `${baseAddress}\n💳 Yo‘l haqini DS to‘laydi — mijozdan pul olmang` : baseAddress;
   return {
     id: d.id,
@@ -84,6 +92,8 @@ export async function toRequestView(d: Row, landmarks?: readonly LandmarkPoint[]
     // Not in `actions`: the installed apps would show an unknown action as a raw "ARRIVED" button. The new app draws its own button from these two.
     canArrive: d.status === 'ASSIGNED' && ready && d.arrivedAt === null,
     arrivedAt: iso(d.arrivedAt),
+    /** For the new app, which draws them itself. Absent price = the operator names it, as before. */
+    fare: { som: fareSom, roadM, paidBy: dsPaysTaxi ? 'DS' as const : 'CUSTOMER' as const, address: [o.addressText, note].filter(Boolean).join('\n') },
     deliverBlockedReason: d.status === 'ASSIGNED' && !ready ? ERRORS.BUYURTMA_HALI_TAYYOR_EMAS! : null,
   };
 }

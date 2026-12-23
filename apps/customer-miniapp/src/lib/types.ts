@@ -124,7 +124,12 @@ export type PaymentMethod = 'CARD' | 'CASH';
 export type CourierQuote =
   | { modeEnabled: false }
   | { modeEnabled: true; available: true; priceSom: number; taxiBackup: boolean }
-  | { modeEnabled: true; available: false; reason: 'NO_COURIER' | 'NO_POINT' | 'RESTAURANT_NO_POINT' | 'RESTAURANT_OUTSIDE' | 'RESTAURANT_AMBIGUOUS' | 'CUSTOMER_OUTSIDE' | 'CUSTOMER_AMBIGUOUS' | 'NO_PRICE'; taxiBackup: boolean };
+  | { modeEnabled: true; available: false; reason: 'NO_COURIER' | 'NO_POINT' | 'RESTAURANT_NO_POINT' | 'RESTAURANT_OUTSIDE' | 'RESTAURANT_AMBIGUOUS' | 'CUSTOMER_OUTSIDE' | 'CUSTOMER_AMBIGUOUS' | 'NO_PRICE' | 'NO_ROAD' | 'TOO_FAR'; taxiBackup: boolean };
+
+export type FareReason = 'LOAD' | 'FUEL' | 'WEATHER';
+/** What the customer hands to the courier for the way. som = baseSom + surchargeSom; reason = why it is higher than usual now. */
+export interface KnownFare { ok: true; som: number; baseSom: number; surchargeSom: number; roadM: number; reason: FareReason | null }
+export type DeliveryFare = KnownFare | { ok: false; reason: 'NO_POINT' | 'NO_ROAD' };
 
 export interface Nearby { meters: number; walkMinutes: number }
 
@@ -133,7 +138,9 @@ export type QuoteResponse =
     /** "O‘zim olib ketaman" may be chosen here, and where the customer collects the order. Missing (older server) = not offered. */
     pickupAvailable?: boolean; pickupAddress?: string | null; pickupPoint?: MapPoint | null; courier?: CourierQuote;
     /** Set when the customer is a short walk from the restaurant, along the streets (the server decides how short). Missing (older server) = far. */
-    nearby?: Nearby | null }
+    nearby?: Nearby | null;
+    /** The way's price by the km tariff, handed to the courier at the door. Missing (older server) or null = no tariff. */
+    fare?: DeliveryFare | null }
   | { ok: false; issues: CheckoutIssue[]; lines: QuoteLine[]; totalSom: number; baseTotalSom?: number; pricing?: PublicPricing };
 
 export type CustomerStage =

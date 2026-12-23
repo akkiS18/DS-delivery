@@ -34,6 +34,7 @@ import { adminRestaurantChatRoutes, restaurantChatRoutes } from './modules/resta
 import { adminSupportRoutes } from './modules/admin-support/routes.js';
 import { adminTaxiRoutes } from './modules/admin-taxi/routes.js';
 import { adminCourierRoutes } from './modules/courier/admin-routes.js';
+import { adminSurgeRoutes } from './modules/courier/surge-routes.js';
 import { courierAppRoutes } from './modules/courier/routes.js';
 import { adminRefundsRoutes } from './modules/admin-refunds/routes.js';
 import { adminPayoutsRoutes } from './modules/admin-payouts/routes.js';
@@ -97,6 +98,7 @@ export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => P
   app.register(adminSupportRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4a: support inbox, conversation, ticket actions
   app.register(adminRestaurantChatRoutes, { prefix: '/api/v1/admin' }); // DS Admin: conversations with restaurants; customer feedback read-only
   app.register(adminTaxiRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4b: taxi problems and taxi companies
+  app.register(adminSurgeRoutes, { prefix: '/api/v1/admin' }); // DS Admin: "Ortiqcha yuklama" raises the delivery price for a while
   app.register(adminCourierRoutes, { prefix: '/api/v1/admin' }); // DS Kuryer K0: couriers, zones, prices, restaurant points, settings
   app.register(adminRefundsRoutes, { prefix: '/api/v1/admin' }); // DS Admin A4c: refunds (read + confirm with a note)
   app.register(adminPayoutsRoutes, { prefix: '/api/v1/admin' }); // DS Admin A5a: daily payout report for restaurants paid on platform cards (read only)

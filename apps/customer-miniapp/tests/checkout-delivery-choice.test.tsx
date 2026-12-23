@@ -7,6 +7,7 @@ const mock = vi.hoisted(() => ({
   walking: true, pickup: true,
   nearby: null as { meters: number; walkMinutes: number } | null,
   companies: [{ id: 'tx1', name: 'Joxa taxi' }],
+  fare: undefined as unknown, courier: undefined as unknown,
   cash: true, me: {} as Record<string, unknown>,
   createOrder: vi.fn(() => new Promise(() => undefined)),
   scroll: vi.fn(),
@@ -17,7 +18,7 @@ vi.mock('../src/lib/api', async orig => {
     if (k === 'config') return async () => ({});
     if (k === 'me') return async () => mock.me;
     if (k === 'taxiCompanies') return async () => ({ companies: mock.companies });
-    if (k === 'quote') return async () => ({ ok: true, lines: [], totalSom: 30_000, estimatedPrepMinutes: 20, walkingAvailable: mock.walking, pickupAvailable: mock.pickup, pickupAddress: 'Avto shox bekat', nearby: mock.nearby, paymentOptions: { card: { state: 'FREE' }, cash: mock.cash ? { available: true, maxSom: 1_000_000 } : { available: false, reason: 'OFF' } } });
+    if (k === 'quote') return async () => ({ ok: true, lines: [], totalSom: 30_000, estimatedPrepMinutes: 20, walkingAvailable: mock.walking, pickupAvailable: mock.pickup, pickupAddress: 'Avto shox bekat', nearby: mock.nearby, fare: mock.fare, courier: mock.courier, paymentOptions: { card: { state: 'FREE' }, cash: mock.cash ? { available: true, maxSom: 1_000_000 } : { available: false, reason: 'OFF' } } });
     if (k === 'createOrder') return mock.createOrder;
     return () => new Promise(() => undefined);
   } });
@@ -45,7 +46,7 @@ const cta = () => document.querySelector('.fbar .fbtn') as HTMLButtonElement;
 const tap = (text: string) => fireEvent.click(screen.getByText(text));
 const sent = () => (mock.createOrder.mock.calls as unknown as Array<[Record<string, unknown>]>)[0]![0];
 
-beforeEach(() => { mock.nearby = null; mock.walking = true; mock.pickup = true; mock.cash = true; mock.me = ME; mock.createOrder.mockReset(); mock.createOrder.mockImplementation(() => new Promise(() => undefined)); mock.scroll.mockClear(); window.localStorage.clear(); window.sessionStorage.clear(); });
+beforeEach(() => { mock.nearby = null; mock.fare = undefined; mock.courier = undefined; mock.walking = true; mock.pickup = true; mock.cash = true; mock.me = ME; mock.createOrder.mockReset(); mock.createOrder.mockImplementation(() => new Promise(() => undefined)); mock.scroll.mockClear(); window.localStorage.clear(); window.sessionStorage.clear(); });
 afterEach(cleanup);
 
 it('nothing is selected at first: no way to get the food, no way to pay; the taxi company is never named', async () => {
@@ -160,4 +161,61 @@ it('a lost connection keeps the same order key, so sending again cannot make a s
   const keys = (mock.createOrder.mock.calls as unknown as Array<[{ checkoutKey: string }]>).map(c => c[0].checkoutKey);
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
+});
+
+const FARE = { ok: true, som: 17_500, baseSom: 14_500, surchargeSom: 3_000, roadM: 3_620, reason: 'LOAD' };
+it('the price of the way is seen before ordering, with the reason why it is high, and travels with the order', async () => {
+  mock.fare = FARE;
+  await open();
+  expect(screen.getByText('17 500 so‘m · 3,6 km')).toBeTruthy();
+  tap('Ortiqcha yuklama sababli narx baland');
+  const sheet = screen.getByRole('dialog', { name: 'Kuryer narxi' }).textContent!;
+  for (const x of ['14 500', '+3 000', '17 500', 'narxingiz o‘zgarmaydi']) expect(sheet).toContain(x);
+  tap('Tushunarli');
+  tap('Kuryer olib keladi'); tap('Karta');
+  expect(document.querySelector('.co-split')!.textContent).toBe('Kartaga 30 000 so‘mKuryerga 17 500 so‘m');
+  expect(cta().textContent).toContain('47 500');
+  fireEvent.click(cta()); await wait(0);
+  expect(sent()).toMatchObject({ taxiCompanyId: 'tx1', expectedTotalSom: 30_000, expectedDeliveryFeeSom: 17_500 });
+});
+
+it('collecting the food costs no way: no split, no price of the way in the order', async () => {
+  mock.fare = FARE;
+  await open();
+  tap('Ortiqcha yuklama sababli narx baland'); tap('O‘zim olib ketaman, bepul'); tap('Naqd');
+  expect(document.querySelector('.co-split')).toBeNull();
+  expect(cta().textContent).toContain('30 000');
+  fireEvent.click(cta()); await wait(0);
+  expect(sent()).toMatchObject({ deliveryPreference: 'PICKUP' });
+});
+
+it('the price moved while ordering: both prices are shown and only an agreement sends the order again', async () => {
+  mock.fare = { ...FARE, som: 14_500, surchargeSom: 0, reason: null };
+  mock.createOrder.mockImplementationOnce(async () => { mock.fare = FARE; throw new ApiError(409, 'NARX_OZGARGAN', { currentTotalSom: 30_000, currentDeliveryFeeSom: 17_500 }); });
+  await open();
+  tap('Kuryer olib keladi'); tap('Naqd');
+  fireEvent.click(cta()); await wait(20);
+  const sheet = screen.getByRole('dialog', { name: 'Kuryer narxi hozir o‘zgardi' }).textContent!;
+  expect(sheet).toContain('14 500'); expect(sheet).toContain('Buyurtma hali yuborilmadi.');
+  expect(mock.createOrder).toHaveBeenCalledTimes(1);
+  tap('17 500 so‘mga roziman'); await wait(0);
+  expect(mock.createOrder).toHaveBeenCalledTimes(2);
+  const calls = mock.createOrder.mock.calls as unknown as Array<[Record<string, unknown>]>;
+  expect(calls[1]![0]).toMatchObject({ expectedDeliveryFeeSom: 17_500, paymentMethod: 'CASH' });
+  expect(calls[1]![0].checkoutKey).toBe(calls[0]![0].checkoutKey);
+});
+
+it('a DS courier by kilometres is paid at the door; a zone price without the tariff stays on the card as before', async () => {
+  mock.courier = { modeEnabled: true, available: true, priceSom: 17_500, taxiBackup: true }; mock.fare = FARE;
+  await open();
+  tap('Kuryer olib keladi'); tap('Karta');
+  expect(document.querySelector('.co-split')!.textContent).toContain('Kuryerga 17 500');
+  expect(cta().textContent).toContain('47 500');
+  cleanup();
+  mock.courier = { modeEnabled: true, available: true, priceSom: 8_000, taxiBackup: true }; mock.fare = null;
+  await open();
+  expect(screen.getByText('Qat’iy narx: 8 000 so‘m')).toBeTruthy();
+  tap('Kuryer olib keladi'); tap('Karta');
+  expect(document.querySelector('.co-split')).toBeNull();
+  expect(cta().textContent).toContain('38 000');
 });

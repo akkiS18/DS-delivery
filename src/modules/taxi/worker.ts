@@ -1,6 +1,7 @@
 import { Markup, type Telegraf } from 'telegraf';
 import { dangerButton, okButton } from '../../bot/buttons.js';
 import { openOrderKeyboard } from '../../bot/miniapp-launch.js';
+import { dsPaysDriver } from '../courier/door-fare.js';
 import { isPaymentCleared } from '../payment/status.js';
 import { db } from '../../lib/db.js';
 import { isDelivered, notificationKey, sendOnce } from '../../lib/notify-once.js';
@@ -133,9 +134,11 @@ async function dispatchDue(bot: Bot, onlyOrderId?: string): Promise<void> {
       ...(item.order.payment?.method === 'CASH'
         ? [`💵 NAQD: restoranga ${currency.format(item.order.totalSom)} so‘m to‘lanadi — pulli haydovchi yuboring; shu summani mijozdan olasiz`]
         : ['✅ Taom puli kartadan to‘langan: restoranga to‘lash shart emas']),
-      ...(item.order.courierDeliveries.length > 0 && item.order.payment?.method !== 'CASH'
+      ...(item.order.courierDeliveries.length > 0 && dsPaysDriver(item.order)
         ? ['💳 Yo‘l haqini DS to‘laydi — mijozdan pul olmang!']
-        : ['Yetkazish narxini sizning taksi xizmatingiz belgilaydi.']),
+        : item.order.taxiFareSom !== null
+          ? [`💰 Yo‘l haqi: ${currency.format(item.order.taxiFareSom)} so‘m, mijoz haydovchiga beradi (narx unga aytilgan)`]
+          : ['Yetkazish narxini sizning taksi xizmatingiz belgilaydi.']),
       'Avval buyurtmani qabul qiling yoki rad eting; haydovchi yuborilgach „Taksi yuborildi“ni bosing.',
       `Javob muddati: ${responseSeconds} soniya. Javob bo‘lmasa avtomatik boshqa taksi chaqirilmaydi.`,
     ].join('\n');

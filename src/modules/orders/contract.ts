@@ -1,9 +1,8 @@
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
-import { loadZoneData } from '../courier/admin.js';
+import { priceDelivery, publicFare, type PublicFare } from '../courier/quote.js';
 import { hasOnlineCourier } from '../courier/dispatch.js';
-import type { LatLng } from '../courier/geo.js';
-import { quoteCourier, type CourierQuote as PricingCourierQuote } from '../courier/pricing.js';
+import type { CourierQuote as PricingCourierQuote } from '../courier/pricing.js';
 import { loadCourierSettings } from '../courier/settings.js';
 import { CUSTOMER_REASONS } from '../refunds/workflow.js';
 import { paymentOptions, type PaymentOptions } from '../payment/options.js';
@@ -84,7 +83,9 @@ export type QuoteResponse =
     /** "O‘zim olib ketaman" may be chosen (the restaurant allows it and the administrator opened it), and where the customer collects the order. */
     pickupAvailable: boolean; pickupAddress: string | null; pickupPoint: { lat: number; lng: number } | null; courier?: CourierQuote;
     /** The customer is a short walk from the restaurant (along the streets): the app then offers only walking and pickup. null = far, or not known. */
-    nearby: Nearby | null }
+    nearby: Nearby | null;
+    /** The price of the way by the km tariff, handed to the driver or courier at the door: never a part of any total. null = the tariff is off. */
+    fare: PublicFare | null }
   | { ok: false; issues: CheckoutIssue[]; lines: CheckoutLine[]; totalSom: number; baseTotalSom: number; pricing: PublicPricing };
 
 async function buildCourierQuote(
@@ -99,9 +100,7 @@ async function buildCourierQuote(
   if (input.lat === undefined || input.lng === undefined) {
     return { modeEnabled: true, available: false, reason: 'NO_POINT', taxiBackup: settings.taxiBackup };
   }
-  const restPoint: LatLng | null = restaurant.pickupLat !== null && restaurant.pickupLng !== null ? [restaurant.pickupLat, restaurant.pickupLng] : null;
-  const zoneData = await loadZoneData(db);
-  const q = quoteCourier({ restaurant: restPoint, customer: [input.lat, input.lng], zones: zoneData.zones, prices: zoneData.prices, sharePercent: settings.sharePercent });
+  const q = await priceDelivery(db, { restaurant, customer: [input.lat, input.lng], sharePercent: settings.sharePercent });
   return q.ok
     ? { modeEnabled: true, available: true, priceSom: q.priceSom, taxiBackup: settings.taxiBackup }
     : { modeEnabled: true, available: false, reason: q.reason, taxiBackup: settings.taxiBackup };
@@ -113,7 +112,8 @@ export async function quoteCheckout(input: z.infer<typeof quoteRequestSchema>, o
   const pricing = publicPricing(await loadFeeConfig(db)); // lets the app show the same prices locally while the customer edits the cart
   if (!r.ok) return { ok: false, issues: r.issues, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing };
   const courier = await buildCourierQuote(input, r.restaurant);
-  const cardTotalSom = courier.modeEnabled && courier.available ? r.totalSom + courier.priceSom : r.totalSom;
+  const fare = await publicFare(db, r.restaurant, input);
+  const cardTotalSom = courier.modeEnabled && courier.available && !fare?.ok ? r.totalSom + courier.priceSom : r.totalSom;
   return {
     ok: true, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing,
     paymentOptions: await paymentOptions({ restaurantId: input.restaurantId, totalSom: r.totalSom, cardTotalSom, isTest: opts.isTest ?? false }),
@@ -121,6 +121,7 @@ export async function quoteCheckout(input: z.infer<typeof quoteRequestSchema>, o
     pickupAvailable: pickupAvailable(r.restaurant, await pickupOpen(db)), pickupAddress: r.restaurant.pickupAddress?.trim() || null,
     pickupPoint: r.restaurant.pickupLat !== null && r.restaurant.pickupLng !== null ? { lat: r.restaurant.pickupLat, lng: r.restaurant.pickupLng } : null,
     courier, nearby: await nearbyOf(r.restaurant, input),
+    fare,
   };
 }
 

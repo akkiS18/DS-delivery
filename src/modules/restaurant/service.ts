@@ -2,6 +2,7 @@ import { db } from '../../lib/db.js';
 import { planStaffTransition, type StaffAction } from './workflow.js';
 import { actorChannel, actorLabel, isActorOf, restaurantScope, type StaffActor } from './actor.js';
 import { advanceTaxiWhenReady, scheduleTaxiWhenPreparing } from '../taxi/service.js';
+import { feeOnCardSom } from '../courier/door-fare.js';
 import { scheduleCourierForOrder } from '../courier/dispatch.js';
 import { shortageOpen } from '../order-shortage/state.js';
 import { WHOLE_REFUND } from '../refunds/workflow.js';
@@ -114,7 +115,7 @@ export async function takeStaffAction(input: StaffActor & {
       // Stage 4A: a mail match is only a signal. The restaurant actor confirms it against the real bank
       // statement, and the stored match must still be consistent (same order amount, one linked transaction).
       const pay = order.payment;
-      const expectedSom = order.totalSom + (order.deliveryMode === 'COURIER' ? (order.courierFeeSom ?? 0) : 0);
+      const expectedSom = order.totalSom + feeOnCardSom(order);
       if (!pay || pay.amountTiyin !== BigInt(expectedSom) * 100n) throw new Error('TOLOV_SUMMASI_MOS_EMAS');
       if (!pay.isTest) {
         const incoming = pay.matchedTransactionId

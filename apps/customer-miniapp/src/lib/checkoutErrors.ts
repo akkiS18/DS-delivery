@@ -10,7 +10,7 @@ export interface Described {
   retryable: boolean;
   currentLines?: QuoteLine[];
   currentTotalSom?: number;
-  currentDeliveryFeeSom?: number;
+  currentDeliveryFeeSom?: number | null;
   /** The fee model the server uses now: the cart is re-priced with it, so a second tap sends the right total. */
   pricing?: PublicPricing;
   unavailableIds?: string[];
@@ -19,7 +19,7 @@ export interface Described {
 /** One place that turns every backend refusal into a customer message and the action the screen should take. */
 export function describeCheckoutError(e: unknown): Described {
   if (!(e instanceof ApiError)) return { kind: 'OTHER', message: t('Kutilmagan xatolik. Qayta urinib ko‘ring.'), retryable: true };
-  const d = (e.details ?? {}) as { currentLines?: QuoteLine[]; currentTotalSom?: number; currentDeliveryFeeSom?: number; pricing?: PublicPricing; issues?: CheckoutIssue[] };
+  const d = (e.details ?? {}) as { currentLines?: QuoteLine[]; currentTotalSom?: number; currentDeliveryFeeSom?: number | null; pricing?: PublicPricing; issues?: CheckoutIssue[] };
   switch (e.code) {
     case 'NARX_OZGARGAN':
       return {

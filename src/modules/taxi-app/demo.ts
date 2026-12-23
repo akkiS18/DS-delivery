@@ -39,11 +39,12 @@ export function demoRequestView(d: TaxiDemoRequest, now = new Date()) {
     deliveredAt: d.status === 'DELIVERED' ? iso(d.updatedAt) : null,
     isTest: true,
     restaurant: { name: RESTAURANT.name, address: RESTAURANT.address as string | null, phone: RESTAURANT.phone as string | null },
-    delivery: { address: DELIVERY.address, lat: null as number | null, lng: null as number | null, customerPhone: DELIVERY.customerPhone as string | null },
+    delivery: { address: `💰 Yetkazish haqi: 23 000 so‘m\n${DELIVERY.address}`, lat: null as number | null, lng: null as number | null, customerPhone: DELIVERY.customerPhone as string | null },
     food: { ready: true, status: 'READY' as const, prepMinutes: null, estimatedReadyAt: null as string | null, readyAt: iso(now), totalSom: d.totalSom },
     payment: d.cash ? { method: 'CASH' as const, payRestaurantSom: d.totalSom } : { method: 'CARD' as const, payRestaurantSom: 0 },
     actions: ended ? [] : (ACTIONS[d.status] ?? []),
     canArrive: false, arrivedAt: null as string | null, // a fake request has no customer to tell
+    fare: { som: 23_000 as number | null, roadM: 5_100 as number | null, paidBy: 'CUSTOMER' as 'DS' | 'CUSTOMER', address: DELIVERY.address },
     deliverBlockedReason: null as string | null,
   };
 }
