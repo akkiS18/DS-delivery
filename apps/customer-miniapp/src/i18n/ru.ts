@@ -52,8 +52,7 @@ export const RU: Record<string, string> = {
   'Biroz kuting va qayta urinib ko‘ring.': 'Подождите немного и попробуйте ещё раз.',
   'Yangilab bo‘lmadi. Oxirgi ma’lumot ko‘rsatilmoqda.': 'Не удалось обновить. Показаны последние данные.',
   'Yangiliklar va chegirmalar': 'Новости и скидки',
-  'Slaydlar': 'Слайды',
-  '{n}-slayd': 'Слайд {n}',
+  'Keyingi taklif': 'Следующее предложение',
   'Telegram orqali oching': 'Откройте через Telegram',
   'Bu ilova faqat Telegram ichida ishlaydi. Botdagi “Buyurtma berish” tugmasini bosing.': 'Это приложение работает только внутри Telegram. Нажмите кнопку «Заказать» в боте.',
 

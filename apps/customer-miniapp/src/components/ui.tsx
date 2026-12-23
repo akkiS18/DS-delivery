@@ -1,10 +1,11 @@
-import { AlertTriangle, Home, MessageCircle, ReceiptText, Minus, Plus, UserRound, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Minus, Plus, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import type { ApiError } from '../lib/api';
 import { describeCheckoutError } from '../lib/checkoutErrors';
 import { haptic, pushBackHandler } from '../lib/telegram';
 import type { Route } from '../lib/router';
 import { t } from '../i18n';
+import { TabIcon, type TabIconName } from './TabIcons';
 
 export function Button({ variant = 'primary', loading, children, onClick, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; loading?: boolean; small?: boolean }) {
   const { small, ...dom } = rest as typeof rest & { small?: boolean };
@@ -105,18 +106,18 @@ export function Qty({ value, onInc, onDec, max = 30 }: { value: number; onInc: (
 
 /** Four tabs; the basket has no tab of its own: it opens from the floating basket panel (CartBar), and its screens keep "Asosiy" lit. */
 export function TabBar({ route, go, orders, support = 0, profile = 0 }: { route: Route; go: (r: Route) => void; orders: number; support?: number; profile?: number }) {
-  const tabs: Array<{ r: Route; icon: LucideIcon; label: string; on: boolean; badge?: number }> = [
-    { r: { name: 'home' }, icon: Home, label: t('Asosiy'), on: route.name === 'home' || route.name === 'menu' || route.name === 'reserve' || route.name === 'cart' || route.name === 'checkout' },
-    { r: { name: 'orders' }, icon: ReceiptText, label: t('Buyurtma'), on: route.name === 'orders' || route.name === 'history' || route.name === 'order' || route.name === 'reservations' || route.name === 'reservation', ...(orders > 0 ? { badge: orders } : {}) },
-    { r: { name: 'support' }, icon: MessageCircle, label: t('Yordam'), on: route.name === 'support' || route.name === 'ticket' || route.name === 'feedback' || route.name === 'supportNew', ...(support > 0 ? { badge: support } : {}) },
-    { r: { name: 'profile' }, icon: UserRound, label: t('Profil'), on: route.name === 'profile', ...(profile > 0 ? { badge: profile } : {}) },
+  const tabs: Array<{ r: Route; icon: TabIconName; label: string; on: boolean; badge?: number }> = [
+    { r: { name: 'home' }, icon: 'home', label: t('Asosiy'), on: route.name === 'home' || route.name === 'menu' || route.name === 'reserve' || route.name === 'cart' || route.name === 'checkout' },
+    { r: { name: 'orders' }, icon: 'orders', label: t('Buyurtma'), on: route.name === 'orders' || route.name === 'history' || route.name === 'order' || route.name === 'reservations' || route.name === 'reservation', ...(orders > 0 ? { badge: orders } : {}) },
+    { r: { name: 'support' }, icon: 'support', label: t('Yordam'), on: route.name === 'support' || route.name === 'ticket' || route.name === 'feedback' || route.name === 'supportNew', ...(support > 0 ? { badge: support } : {}) },
+    { r: { name: 'profile' }, icon: 'profile', label: t('Profil'), on: route.name === 'profile', ...(profile > 0 ? { badge: profile } : {}) },
   ];
   return (
     <div className="tabbar">
       <nav aria-label={t('Asosiy navigatsiya')}>
         {tabs.map(tab => (
           <button key={tab.r.name} className={tab.on ? 'on' : ''} onClick={() => go(tab.r)} aria-current={tab.on ? 'page' : undefined}>
-            <span className="ico" aria-hidden><Icon as={tab.icon} size={24} />{tab.badge ? <span className="dot">{tab.badge}</span> : null}</span>
+            <span className="ico" aria-hidden><TabIcon name={tab.icon} />{tab.badge ? <span className="dot">{tab.badge}</span> : null}</span>
             <span className="lbl">{tab.label}</span>
           </button>
         ))}

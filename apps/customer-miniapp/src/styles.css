@@ -194,7 +194,20 @@ h1, h2, h3, p { margin: 0; }
 .tabbar button { flex: 1; min-width: 0; border: 0; background: none; border-radius: 999px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 600; color: var(--on-dark); }
 .tabbar button.on { color: var(--primary-text); background: var(--card); font-weight: 700; }
 .tabbar .ico { display: inline-flex; line-height: 1; position: relative; }
-.tabbar .dot { position: absolute; top: -4px; right: -10px; background: var(--bad); color: #fff; border-radius: 999px; font-size: 11px; min-width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; }
+/* Icons (components/TabIcons.tsx): a fine line while idle, a solid shape with its detail cut out in the pill's colour when current. */
+.ti { display: block; stroke: currentColor; stroke-width: 1.6; overflow: visible; }
+.ti-body { fill: currentColor; fill-opacity: 0.14; transition: fill-opacity 0.18s; }
+.ti-cut .dots { stroke-width: 2.3; }
+.tabbar button.on .ti-body { fill-opacity: 1; }
+.tabbar button.on .ti-cut { stroke: var(--card); stroke-width: 1.9; }
+.tabbar button.on .dot { box-shadow: 0 0 0 2px var(--card); }
+.tabbar button.on .ti-line { stroke-width: 1.9; }
+.tabbar button.on .ti { animation: ti-pop 0.42s cubic-bezier(0.34, 1.7, 0.5, 1); }
+.tabbar button.on .ti-cut [pathLength] { stroke-dasharray: 1; animation: ti-draw 0.36s 0.1s ease-out backwards; }
+.tabbar button:active .ti { transform: scale(0.9); }
+@keyframes ti-pop { from { transform: scale(0.78); } to { transform: none; } }
+@keyframes ti-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.tabbar .dot { position: absolute; top: -3px; right: -11px; background: #d5382c; color: #fff; font-weight: 700; box-shadow: 0 0 0 2px var(--primary-dark); border-radius: 999px; font-size: 11px; min-width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; }
 
 .sheet-back { position: fixed; inset: 0; background: rgba(27, 48, 49, 0.5); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--card); width: 100%; max-width: 560px; border-radius: 28px 28px 0 0; padding: 10px 16px calc(18px + var(--safe-bottom)); max-height: 90vh; max-height: 90dvh; overflow-y: auto; overscroll-behavior: contain; }
@@ -395,16 +408,42 @@ h1, h2, h3, p { margin: 0; }
 /* 1+1 offer (owner decision 2026-11-01): the "Chegirmalar" group, the badge on its dishes, the free line in the cart */
 .promo-badge { margin-left: 8px; background: #e8362e; color: #fff; font-weight: 800; }
 
-/* Home carousel: news and offers above the restaurant search */
-.banners { position: relative; margin: 0 0 4px; display: flex; flex-direction: column; gap: 10px; }
-/* Rounded slides; the next one peeks in from the right edge (the track bleeds through the page padding); dots sit under the track. */
-.banner-track { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin-right: -16px; padding-right: 16px; -webkit-overflow-scrolling: touch; }
-.banner-track::-webkit-scrollbar { display: none; }
-.banner-slide { flex: 0 0 88%; scroll-snap-align: start; aspect-ratio: 2 / 1; background: var(--ph); overflow: hidden; border-radius: 24px; }
-.banner-slide img { display: block; width: 100%; height: 100%; object-fit: cover; user-select: none; -webkit-user-drag: none; }
-.banner-dots { display: flex; justify-content: center; align-items: center; gap: 6px; }
-.banner-dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--mint); }
-.banner-dots button.on { width: 22px; border-radius: 999px; background: var(--primary); }
+/* Home slider "Pufak" (owner pick 2026-12-23): the next dish waits in the round bubble, which grows into the next slide. Motion: lib/bubble.ts */
+.bub { position: relative; width: 100%; aspect-ratio: 358 / 332; max-height: 372px; margin: 0 0 4px; border-radius: 32px; overflow: hidden; background: var(--ph); touch-action: pan-y; user-select: none; -webkit-user-select: none; isolation: isolate; }
+.bub-slide { position: absolute; inset: 0; background: var(--bb); color: var(--bi); }
+.bub-sun { position: absolute; left: 20%; top: 10%; width: 92%; aspect-ratio: 1; border-radius: 50%; background: currentColor; opacity: 0.1; }
+.bub-dish { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
+/* The picture is centred on the dish point and fits its box, whatever its proportions. */
+.bub-dish img { position: absolute; left: 0; top: 0; width: var(--dw); height: var(--dh); transform: translate(-50%, -50%); object-fit: contain; filter: drop-shadow(0 14px 12px rgba(0, 0, 0, 0.28)); -webkit-user-drag: none; }
+.bub-slide.flat { --bb: #08392b; --bi: #ffffff; }
+.bub-slide.flat .bub-dish img { width: 100%; height: auto; aspect-ratio: 2 / 1; object-fit: cover; filter: none; }
+.bub-slide.on .bub-dish img { animation: bub-float 4.4s ease-in-out infinite; }
+.bub-slide.flat .bub-dish img { animation: none; }
+@keyframes bub-float { 0%, 100% { transform: translate(-50%, -50%); } 50% { transform: translate(-50%, calc(-50% - 7px)) rotate(-0.8deg); } }
+.bub-text { position: absolute; inset: 0; width: 100%; padding: 20px; border: 0; background: none; color: inherit; font: inherit; text-align: left; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; -webkit-tap-highlight-color: transparent; }
+.bub-top { display: flex; flex-direction: column; gap: 2px; max-width: 100%; }
+.bub-place { font-size: 13px; font-weight: 600; }
+.bub-title { font-size: clamp(25px, 8.4vw, 34px); font-weight: 900; letter-spacing: -0.035em; line-height: 1.05; white-space: nowrap; }
+.bub-sub { font-size: clamp(16px, 5vw, 20px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; white-space: nowrap; }
+.bub-price { display: flex; flex-direction: column; align-items: flex-start; font-variant-numeric: proportional-nums; }
+/* The old price stands on the slide's own colour, so it stays readable where the dish reaches behind it. */
+.bub-old { position: relative; margin: 0 0 2px -8px; padding: 0 8px; border-radius: 10px; background: var(--bb); font-size: 17px; font-weight: 600; white-space: nowrap; }
+.bub-old s { text-decoration: none; }
+.bub-old i { position: absolute; left: 5px; right: 5px; top: 52%; height: 2px; border-radius: 2px; background: currentColor; transform-origin: 0 50%; }
+.bub-sum { font-size: clamp(26px, calc(20vw - 38px), 44px); font-weight: 900; letter-spacing: -0.04em; line-height: 1; color: var(--bp); white-space: nowrap; }
+.bub-sum small { font-size: 17px; font-weight: 700; letter-spacing: 0; }
+.bub-ring { position: absolute; z-index: 20; right: 7px; bottom: 9px; width: 92px; height: 92px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--bi, #fff); -webkit-tap-highlight-color: transparent; }
+.bub-ring svg { display: block; }
+.bub-text:focus-visible, .bub-ring:focus-visible { outline: 3px solid var(--bi, #fff); outline-offset: -5px; border-radius: 32px; }
+.bub-ring:focus-visible { border-radius: 50%; }
+/* Ready colours of a slide: ground, text, price. Keep the names equal to BANNER_TONES on the server (promotions/scene.ts). */
+.tone-brown { --bb: #3a1708; --bi: #fff3dc; --bp: #f7b13c; }
+.tone-amber { --bb: #f7b52c; --bi: #331500; --bp: #8a1408; }
+.tone-blue { --bb: #1a5fae; --bi: #ffffff; --bp: #ffd84a; }
+.tone-green { --bb: #0b6b4c; --bi: #f1fff8; --bp: #ffd84a; }
+.tone-purple { --bb: #5a2673; --bi: #fff1fb; --bp: #ffc94d; }
+.tone-lime { --bb: #cfe45f; --bi: #1d2a06; --bp: #7a2208; }
+.tone-red { --bb: #b92d1a; --bi: #fff4e6; --bp: #ffe08f; }
 
 /* Home: green header with the cotton pattern, a big question and the search inside it */
 .home-head { position: relative; background: var(--primary-dark); border-radius: 0 0 28px 28px; padding: 22px 16px; display: flex; flex-direction: column; gap: 16px; overflow: hidden; }
@@ -412,9 +451,9 @@ h1, h2, h3, p { margin: 0; }
 .home-head-pattern { position: absolute; inset: 0; pointer-events: none; }
 .home-title { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; color: #fff; }
 .home-head .searchbox-input { border-color: transparent; box-shadow: none; }
-.addr-chip { align-self: flex-start; max-width: 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 14px 0 10px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #fff; text-align: left; }
+.addr-chip { align-self: flex-start; max-width: max(50vw, 176px); display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 0 10px; border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); color: #fff; text-align: left; }
 .addr-chip-text { min-width: 0; display: flex; flex-direction: column; }
-.addr-chip-lbl { font-size: 12px; font-weight: 500; color: var(--on-dark-mint); }
+.addr-chip-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--on-dark-mint); }
 .addr-chip-val { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Home, Android phones in Telegram: one thin line to the app's Play Market page */
@@ -685,6 +724,8 @@ h1, h2, h3, p { margin: 0; }
   --skel-c: #173029;
 }
 :root[data-theme='dark'] .tabbar button.on { background: var(--primary); color: #fff; }
+:root[data-theme='dark'] .tabbar button.on .ti-cut { stroke: var(--primary); }
+:root[data-theme='dark'] .tabbar button.on .dot { box-shadow: 0 0 0 2px var(--primary); }
 
 /* Dish card (a sheet opened by tapping a dish) */
 .dishlink { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: inherit; text-align: left; }
@@ -992,13 +1033,9 @@ h1, h2, h3, p { margin: 0; }
 
 /* Home boot & banners */
 .sk-home-head { background: var(--primary-dark); border-radius: 0 0 28px 28px; padding: 22px 16px; display: flex; flex-direction: column; gap: 14px; }
-.sk-banners { display: flex; flex-direction: column; gap: 10px; margin-bottom: 4px; }
-.sk-banner-track { display: flex; gap: 10px; overflow: hidden; margin-right: -16px; }
-.sk-banner-slide { flex: 0 0 88%; aspect-ratio: 2 / 1; border-radius: 24px; }
-.sk-banner-peek { flex: 0 0 24%; aspect-ratio: 2 / 1; border-radius: 24px; opacity: 0.75; }
-.sk-banner-dots { display: flex; justify-content: center; gap: 6px; }
-.sk-banner-dots span { width: 8px; height: 8px; border-radius: 50%; background: var(--mint); }
-.sk-banner-dots span.on { width: 22px; border-radius: 999px; background: var(--primary); }
+.sk-banners { position: relative; margin-bottom: 4px; }
+.sk-banner-slide { width: 100%; aspect-ratio: 358 / 332; max-height: 372px; border-radius: 32px; }
+.sk-banner-bubble { position: absolute; right: 15px; bottom: 17px; width: 76px; height: 76px; border-radius: 50%; background: var(--card); opacity: 0.55; }
 
 /* Restaurant card & closed row */
 .sk-rcard { padding: 0; overflow: hidden; border-radius: 24px; }
@@ -1027,6 +1064,6 @@ h1, h2, h3, p { margin: 0; }
 .sk-chat-bubble.out { align-self: flex-end; background: var(--mint-soft); }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton, .img-shimmer, .sk-bar, .sk-rest-head, .sk-cat-card { animation: none; }
+  .skeleton, .img-shimmer, .sk-bar, .sk-rest-head, .sk-cat-card, .bub-slide.on .bub-dish img, .tabbar button.on .ti, .tabbar button.on .ti-cut [pathLength] { animation: none; }
   .img-fade { transition: none; }
 }

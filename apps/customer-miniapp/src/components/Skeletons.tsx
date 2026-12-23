@@ -6,13 +6,8 @@ const busyProps = () => ({ 'aria-busy': true as const, 'aria-label': t('Yuklanmo
 export function BannerCarouselSkeleton() {
   return (
     <div className="sk-banners" {...busyProps()}>
-      <div className="sk-banner-track" aria-hidden>
-        <div className="sk-banner-slide img-shimmer" />
-        <div className="sk-banner-peek img-shimmer" />
-      </div>
-      <div className="sk-banner-dots" aria-hidden>
-        <span className="on" /><span /><span />
-      </div>
+      <div className="sk-banner-slide img-shimmer" aria-hidden />
+      <span className="sk-banner-bubble" aria-hidden />
     </div>
   );
 }

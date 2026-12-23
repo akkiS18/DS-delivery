@@ -125,6 +125,7 @@ model Product {
   saleOverride       String?
   saleOverrideUntil  DateTime?          @db.Timestamptz(3)
   promotionProducts PromotionProduct[]
+  banners           Banner[]
 
   @@index([restaurantId, isAvailable])
   @@index([packagingBaseId])
@@ -1411,8 +1412,28 @@ model Banner {
   createdAt    DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
   image        BannerImage?
+  /// Bubble slider (2026-12-23): the parts of the slide. All of headline, tone and cutout are needed; otherwise the app shows the flat picture.
+  headline     String?
+  subline      String?
+  /// One of src/modules/promotions/scene.ts BANNER_TONES (DB CHECK).
+  tone         String?
+  /// The dish the slide sells: its price and crossed-out price are read from the menu, and the slide hides while the dish cannot be ordered.
+  productId    String?
+  product      Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  cutout       BannerCutout?
 
   @@index([isActive, position])
+}
+
+/// The slide's dish on a transparent ground (WebP or PNG with alpha).
+model BannerCutout {
+  bannerId  String   @id
+  banner    Banner   @relation(fields: [bannerId], references: [id], onDelete: Cascade)
+  mime      String
+  data      Bytes
+  sha256    String
+  version   Int      @default(1)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }
 
 model BannerImage {

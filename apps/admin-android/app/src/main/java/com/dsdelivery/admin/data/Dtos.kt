@@ -759,7 +759,15 @@ data class SlideDto(
     @SerializedName("imageVersion") val imageVersion: Int?,
     /** Customers see it right now. */
     @SerializedName("live") val live: Boolean,
+    /** The parts of the moving slide (2026-12-23); all null from an older server. */
+    @SerializedName("headline") val headline: String? = null,
+    @SerializedName("subline") val subline: String? = null,
+    @SerializedName("tone") val tone: String? = null,
+    @SerializedName("productId") val productId: String? = null,
+    @SerializedName("productName") val productName: String? = null,
+    @SerializedName("cutoutVersion") val cutoutVersion: Int? = null,
 )
+data class SlideDishesResponse(@SerializedName("dishes") val dishes: List<DishDto>)
 data class CreatePromoRequest(@SerializedName("restaurantId") val restaurantId: String, @SerializedName("title") val title: String)
 /** Only the fields that are set are sent (Gson skips nulls). maxFreePerOrder 0 removes the cap. */
 data class PatchPromoRequest(
@@ -776,6 +784,11 @@ data class PatchSlideRequest(
     @SerializedName("title") val title: String? = null,
     @SerializedName("isActive") val isActive: Boolean? = null,
     @SerializedName("position") val position: Int? = null,
+    @SerializedName("headline") val headline: String? = null,
+    @SerializedName("subline") val subline: String? = null,
+    @SerializedName("tone") val tone: String? = null,
+    /** "" = no dish (Gson leaves nulls out). */
+    @SerializedName("productId") val productId: String? = null,
 )
 data class CreatedResponse(@SerializedName("ok") val ok: Boolean, @SerializedName("id") val id: String)
 

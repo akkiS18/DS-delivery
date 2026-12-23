@@ -98,6 +98,8 @@ fun PromoPane(onMessage: (String) -> Unit) {
     var newPromo by remember { mutableStateOf(false) }
     var newSlide by remember { mutableStateOf(false) }
     var deleteSlide by remember { mutableStateOf<SlideDto?>(null) }
+    var lookFor by remember { mutableStateOf<SlideDto?>(null) }
+    var cutoutFor by rememberSaveable { mutableStateOf<String?>(null) }
     var photoFor by rememberSaveable { mutableStateOf<String?>(null) }
 
     suspend fun load(force: Boolean = false) {
@@ -139,6 +141,22 @@ fun PromoPane(onMessage: (String) -> Unit) {
                 onMessage("Rasmni öqib bölmadi. Boşqa rasm tanlang.")
             } else if (unwrap(app.repository.setSlideImage(id, jpeg), onMessage) != null) {
                 onMessage("Slayd rasmi saqlandi.")
+            }
+            saving = false
+            load(force = true)
+        }
+    }
+
+    val cutoutPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val id = cutoutFor
+        cutoutFor = null
+        if (uri == null || id == null || saving) return@rememberLauncherForActivityResult
+        saving = true
+        scope.launch {
+            when (val r = withContext(Dispatchers.IO) { ImagePrep.prepareCutout(context, uri) }) {
+                is ImagePrep.Cutout.Ready -> if (unwrap(app.repository.setSlideCutout(id, r.webp), onMessage) != null) onMessage("Fonsiz rasm saqlandi.")
+                ImagePrep.Cutout.Solid -> onMessage("Rasm foni olib taşlanmagan. Foni şaffof PNG yoki WebP tanlang.")
+                ImagePrep.Cutout.Unreadable -> onMessage("Rasmni öqib bölmadi. Boşqa rasm tanlang.")
             }
             saving = false
             load(force = true)
@@ -220,7 +238,7 @@ fun PromoPane(onMessage: (String) -> Unit) {
                 item(contentType = "header") { Text("Slaydlar (boş sahifa)", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 12.dp)) }
                 item(contentType = "info") {
                     Text(
-                        "Yangilik va çegirmalar qidiruv ustida aylanib turadi. Rasm 2:1 (masalan 1024×512) bölsa, töliq körinadi.",
+                        "Yangilik va çegirmalar boş sahifada aylanib turadi. Rasm 2:1 (masalan 1024×512) bölsin: ilovaning eski versiyasi şuni körsatadi. Yangisi yozuv, rang va fonsiz rasmni alohida oladi.",
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -242,13 +260,19 @@ fun PromoPane(onMessage: (String) -> Unit) {
                             when {
                                 !s.hasImage -> "Rasm yöq"
                                 s.live -> "Mijozlarga körinmoqda"
-                                s.isActive -> "Yoqilgan, lekin hozir körinmaydi (aksiyasi öçiq yoki taomi yöq)"
+                                s.isActive -> "Yoqilgan, lekin hozir körinmaydi (aksiyasi öçiq yoki taomi sotuvda emas)"
                                 else -> "Öçiq"
                             },
                             fontWeight = FontWeight.SemiBold,
                             color = if (s.live) OkColor else MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
                         )
+                        Text(
+                            slideMissing(s)?.let { "Harakatli slayd uçun yetişmaydi: $it" } ?: ("Harakatli slayd tayyor" + (s.productName?.let { ": $it" } ?: "")),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
+                            SecondaryButton("Yozuv va rang", { lookFor = s }, Modifier, enabled = !saving)
+                            SecondaryButton("Fonsiz rasm", { cutoutFor = s.id; cutoutPicker.launch("image/*") }, Modifier, enabled = !saving)
                             SecondaryButton("Rasm", { photoFor = s.id; picker.launch("image/*") }, Modifier, enabled = !saving)
                             IconButton(onClick = { move(d.banners, i, -1) }, enabled = !saving && i > 0) {
                                 Icon(Icons.Filled.ArrowUpward, contentDescription = "Yuqoriga")
@@ -315,6 +339,16 @@ fun PromoPane(onMessage: (String) -> Unit) {
             danger = true,
             busy = saving,
             dismissText = "Yöq",
+        )
+    }
+
+    lookFor?.let { s ->
+        SlideLookDialog(
+            slide = s, busy = saving, onDismiss = { lookFor = null },
+            onSave = { look ->
+                lookFor = null
+                run("Slayd yozuvi saqlandi.") { app.repository.setSlideLook(s.id, look) }
+            },
         )
     }
 

@@ -147,6 +147,8 @@ interface AdminApi {
     @PUT("api/v1/admin/promo/banners/{id}") suspend fun updateSlide(@Path("id") id: String, @Body body: PatchSlideRequest): Response<OkResponse>
     @DELETE("api/v1/admin/promo/banners/{id}") suspend fun deleteSlide(@Path("id") id: String): Response<OkResponse>
     @PUT("api/v1/admin/promo/banners/{id}/image") suspend fun setSlideImage(@Path("id") id: String, @Body body: RequestBody): Response<ImageResponse>
+    @PUT("api/v1/admin/promo/banners/{id}/cutout") suspend fun setSlideCutout(@Path("id") id: String, @Body body: RequestBody): Response<ImageResponse>
+    @GET("api/v1/admin/promo/banners/{id}/dishes") suspend fun slideDishes(@Path("id") id: String): Response<SlideDishesResponse>
     @GET("api/v1/admin/promo/banners/{id}/image") suspend fun slideImage(@Path("id") id: String): Response<ResponseBody>
 
     // DS Kuryer K1. Bodies that may carry an explicit null (clear a limit, a price or a point) go as ready JSON (see Repository.json).
@@ -435,6 +437,10 @@ class Repository(private val session: SessionStore) {
     suspend fun deleteSlide(id: String): ApiResult<OkResponse> = call { api.deleteSlide(id) }
     /** [jpeg] is already shrunk by ImagePrep (<= 900 KB); the server decides the type from the bytes. */
     suspend fun setSlideImage(id: String, jpeg: ByteArray): ApiResult<ImageResponse> = call { api.setSlideImage(id, jpeg.toRequestBody("image/jpeg".toMediaType())) }
+    suspend fun setSlideLook(id: String, look: PatchSlideRequest): ApiResult<OkResponse> = call { api.updateSlide(id, look) }
+    suspend fun slideDishes(id: String): ApiResult<SlideDishesResponse> = call { api.slideDishes(id) }
+    /** [webp] keeps its transparency (ImagePrep.prepareCutout); the server refuses a picture with a solid ground. */
+    suspend fun setSlideCutout(id: String, webp: ByteArray): ApiResult<ImageResponse> = call { api.setSlideCutout(id, webp.toRequestBody("image/webp".toMediaType())) }
     /** The slide's picture for the administrator's own preview; null when it cannot be read. Blocking body read: runs on the caller's dispatcher. */
     suspend fun slideImage(id: String): ByteArray? = when (val r = call { api.slideImage(id) }) {
         is ApiResult.Ok -> try { r.data.bytes() } catch (e: IOException) { null }

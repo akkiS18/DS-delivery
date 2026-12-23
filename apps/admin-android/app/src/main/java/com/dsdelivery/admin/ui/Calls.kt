@@ -49,6 +49,9 @@ fun failText(f: ApiResult.Failed): String = when (f.error) {
     "ADDRESS_INVALID" -> "Manzil juda qisqa."
     "PHONE_INVALID" -> "Telefon raqami notöğri (9–15 raqam, + bilan boşlanişi mumkin)."
     "IMAGE_INVALID" -> "Rasm yaroqsiz (JPG, PNG yoki WebP, 3 MB gaça)."
+    "IMAGE_NOT_TRANSPARENT" -> "Rasm foni olib taşlanmagan. Foni şaffof PNG yoki WebP tanlang."
+    "TONE_INVALID" -> "Bu rang yöq. Röyxatdan tanlang."
+    "TEXT_TOO_LONG" -> "Yozuv uzun: slaydga siğmaydi."
     "TELEGRAM_ID_INVALID" -> "Telegram ID faqat raqamlardan iborat bölsin."
     "TELEGRAM_TAKEN" -> "Bu Telegram akkaunti allaqaçon boşqa restoranga ulangan (${f.detail ?: "?"})."
     "REMOVAL_BLOCKED" -> "Hozir olib bölmaydi: " + when (f.detail) {

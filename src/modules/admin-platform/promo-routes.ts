@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import { RECEIPT_TYPES } from '../refunds/receipts.js';
-import { adminPromoOverview, createBanner, createPromotion, deleteBanner, deletePromotion, readBannerImageForAdmin, setBannerImageByAdmin, updateBanner, updatePromotion } from '../promotions/admin.js';
+import { adminPromoOverview, bannerDishes, createBanner, createPromotion, deleteBanner, deletePromotion, readBannerImageForAdmin, setBannerCutoutByAdmin, setBannerImageByAdmin, updateBanner, updatePromotion } from '../promotions/admin.js';
 import { BANNER_IMAGE_MAX_BYTES } from '../promotions/service.js';
 
 const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/) }).strict();
@@ -17,6 +17,7 @@ const createBannerSchema = z.object({ title: z.string().max(100), restaurantId: 
 const patchBannerSchema = z.object({
   title: z.string().max(100).optional(), isActive: z.boolean().optional(), position: z.number().int().min(0).max(1000).optional(),
   restaurantId: id.nullable().optional(), promotionId: id.nullable().optional(), endsAt: z.string().max(40).nullable().optional(),
+  headline: z.string().max(100).optional(), subline: z.string().max(100).optional(), /** '' = none (the app cannot send an explicit null). */ tone: z.string().max(20).optional(), productId: id.or(z.literal('')).optional(),
 }).strict();
 
 /** Service refusals the app turns into an Uzbek sentence. */
@@ -24,6 +25,7 @@ const ERRORS: Record<string, [number, string]> = {
   NOM_NOTOGRI: [400, 'NAME_INVALID'], RESTORAN_TOPILMADI: [404, 'NOT_FOUND'], AKSIYA_TOPILMADI: [404, 'NOT_FOUND'], SLAYD_TOPILMADI: [404, 'NOT_FOUND'],
   TAOM_TOPILMADI: [400, 'DISH_INVALID'], AKSIYADA_TAOM_YOQ: [409, 'PROMO_NO_DISHES'], SON_NOTOGRI: [400, 'NUMBER_INVALID'], SANA_NOTOGRI: [400, 'DATE_INVALID'],
   SLAYDDA_RASM_YOQ: [409, 'BANNER_NO_IMAGE'], RASM_NOTOGRI: [400, 'IMAGE_INVALID'],
+  RASM_FONLI: [400, 'IMAGE_NOT_TRANSPARENT'], RANG_NOTOGRI: [400, 'TONE_INVALID'], MATN_UZUN: [400, 'TEXT_TOO_LONG'],
 };
 
 /** DS Admin app: 1+1 promotions and the home-screen slides (news and offers). Replaces the /aksiya bot command for everyday use. */
@@ -66,7 +68,8 @@ export async function adminPromoRoutes(app: FastifyInstance): Promise<void> {
   });
   app.put('/promo/banners/:id', async request => {
     const s = await requireAdminSession(request);
-    await updateBanner(s.telegramUserId, idParams.parse(request.params).id, patchBannerSchema.parse(request.body));
+    const { tone, productId, ...rest } = patchBannerSchema.parse(request.body);
+    await updateBanner(s.telegramUserId, idParams.parse(request.params).id, { ...rest, ...(tone !== undefined ? { tone: tone || null } : {}), ...(productId !== undefined ? { productId: productId || null } : {}) });
     return { ok: true };
   });
   app.delete('/promo/banners/:id', async request => {
@@ -80,6 +83,15 @@ export async function adminPromoRoutes(app: FastifyInstance): Promise<void> {
     const s = await requireAdminSession(request);
     const version = await setBannerImageByAdmin(s.telegramUserId, idParams.parse(request.params).id, request.body as Buffer);
     return { ok: true, version };
+  });
+  app.put('/promo/banners/:id/cutout', { bodyLimit: BANNER_IMAGE_MAX_BYTES, onRequest: async request => { await requireAdminSession(request); } }, async request => {
+    const s = await requireAdminSession(request);
+    const version = await setBannerCutoutByAdmin(s.telegramUserId, idParams.parse(request.params).id, request.body as Buffer);
+    return { ok: true, version };
+  });
+  app.get('/promo/banners/:id/dishes', async request => {
+    const s = await requireAdminSession(request);
+    return { dishes: await bannerDishes(s.telegramUserId, idParams.parse(request.params).id) };
   });
   app.get('/promo/banners/:id/image', async (request, reply) => {
     const s = await requireAdminSession(request);

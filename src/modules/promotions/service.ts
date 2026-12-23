@@ -3,14 +3,19 @@ import { db } from '../../lib/db.js';
 import { SALE_SELECT, saleClock, saleState } from '../restaurant-catalog/sale-hours.js';
 import { sniffImage } from '../refunds/receipts.js';
 import { isSupportAdmin } from '../support/service.js';
+import { loadFeeConfig } from '../pricing/config.js';
+import { publicPricing } from '../pricing/fee.js';
+import { hasAlpha, isBannerTone } from './scene.js';
 
 /** Banners of the Mini App home carousel and the 1+1 promotions behind them (owner decisions 2026-11-01). */
 
 export const bannerImageUrl = (id: string, version: number): string => `/api/v1/miniapp/banners/${id}/image?v=${version}`;
+export const bannerCutoutUrl = (id: string, version: number): string => `/api/v1/miniapp/banners/${id}/cutout?v=${version}`;
 
 /**
  * The slides the customer sees now: the banner is on, inside its dates, has a picture, and - when it belongs to a promotion - that promotion is on
- * and has a dish the customer can order. `target` is where a tap goes: the restaurant (and its "Chegirmalar" group for a promotion).
+ * and has a dish the customer can order. A slide that sells one dish (`productId`) shows only while that dish is on sale. `target` is where a tap goes: the restaurant (and its "Chegirmalar" group for a promotion). `scene` is the slide in parts for
+ * the bubble slider, null = only the flat picture; its prices come from the menu, never from the slide.
  */
 export async function publicBanners(now = new Date()) {
   const rows = await db.banner.findMany({
@@ -21,8 +26,10 @@ export async function publicBanners(now = new Date()) {
     orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], take: 10,
     select: {
       id: true, title: true, restaurantId: true, promotionId: true, image: { select: { version: true } },
-      promotion: { select: { isActive: true, restaurantId: true, restaurant: { select: { isActive: true, workingHours: true, timezone: true } }, products: { where: { product: { isAvailable: true, archivedAt: null } }, select: { product: { select: SALE_SELECT } } } } },
-      restaurant: { select: { isActive: true } },
+      promotion: { select: { isActive: true, restaurantId: true, restaurant: { select: { name: true, isActive: true, workingHours: true, timezone: true } }, products: { where: { product: { isAvailable: true, archivedAt: null } }, select: { product: { select: SALE_SELECT } } } } },
+      restaurant: { select: { name: true, isActive: true, workingHours: true, timezone: true } },
+      headline: true, subline: true, tone: true, cutout: { select: { version: true } },
+      product: { select: { restaurantId: true, priceSom: true, oldPriceSom: true, restaurant: { select: { name: true, isActive: true, workingHours: true, timezone: true } }, ...SALE_SELECT } },
     },
   });
   // A plain slide of a restaurant (not a 1+1 promotion) opens that restaurant's offers group when it has one (owner request 2026-11-07).
@@ -41,9 +48,16 @@ export async function publicBanners(now = new Date()) {
       if (!b.promotion.products.some(x => saleState(x.product, clock).onSale)) return [];
     }
     if (!b.promotionId && b.restaurantId && !b.restaurant?.isActive) return [];
-    const restaurantId = b.promotion?.restaurantId ?? b.restaurantId ?? null;
+    if (b.product && (!b.product.restaurant.isActive || !saleState(b.product, saleClock(b.product.restaurant, now)).onSale)) return [];
+    const restaurantId = b.promotion?.restaurantId ?? b.restaurantId ?? b.product?.restaurantId ?? null;
+    const scene = b.headline && isBannerTone(b.tone) && b.cutout ? {
+      headline: b.headline, subline: b.subline, tone: b.tone, cutoutUrl: bannerCutoutUrl(b.id, b.cutout.version),
+      place: b.promotion?.restaurant.name ?? b.restaurant?.name ?? b.product?.restaurant.name ?? null,
+      priceSom: b.product?.priceSom ?? null,
+      oldPriceSom: b.product?.oldPriceSom && b.product.oldPriceSom > b.product.priceSom ? b.product.oldPriceSom : null,
+    } : null;
     const categoryId = !b.promotionId && restaurantId ? dealGroupOf.get(restaurantId) : undefined;
-    return [{ id: b.id, title: b.title, imageUrl: bannerImageUrl(b.id, b.image!.version), target: restaurantId ? { restaurantId, promo: b.promotionId !== null, ...(categoryId ? { categoryId } : {}) } : null }];
+    return [{ id: b.id, title: b.title, imageUrl: bannerImageUrl(b.id, b.image!.version), target: restaurantId ? { restaurantId, promo: b.promotionId !== null, ...(categoryId ? { categoryId } : {}) } : null, scene }];
   });
 }
 
@@ -53,6 +67,28 @@ const DEAL_GROUP_NAMES = ['AKSIYA', 'AKSIYALAR', 'Акция', 'Акции'];
 export async function readBannerImage(bannerId: string): Promise<{ mime: string; data: Buffer; sha256: string } | null> {
   const row = await db.bannerImage.findFirst({ where: { bannerId, banner: { isActive: true } }, select: { mime: true, data: true, sha256: true } });
   return row ? { mime: row.mime, data: Buffer.from(row.data), sha256: row.sha256 } : null;
+}
+
+/** The slides together with the pricing rule the app shows menu prices by (the same rule as on the menu and in search). */
+export async function bannerFeed(now = new Date()) {
+  const banners = await publicBanners(now);
+  return { banners, pricing: banners.some(b => b.scene?.priceSom != null) ? publicPricing(await loadFeeConfig()) : null };
+}
+
+export async function readBannerCutout(bannerId: string): Promise<{ mime: string; data: Buffer; sha256: string } | null> {
+  const row = await db.bannerCutout.findFirst({ where: { bannerId, banner: { isActive: true } }, select: { mime: true, data: true, sha256: true } });
+  return row ? { mime: row.mime, data: Buffer.from(row.data), sha256: row.sha256 } : null;
+}
+
+/** Stores (or replaces) the see-through dish picture of a slide. A picture with a solid ground is refused. */
+export async function setBannerCutout(bannerId: string, bytes: Buffer): Promise<number> {
+  const mime = sniffImage(bytes);
+  if (!mime || bytes.length < 1024 || bytes.length > BANNER_IMAGE_MAX_BYTES) throw new Error('RASM_NOTOGRI');
+  if (!hasAlpha(bytes)) throw new Error('RASM_FONLI');
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  const data = Uint8Array.from(bytes);
+  const row = await db.bannerCutout.upsert({ where: { bannerId }, create: { bannerId, mime, data, sha256 }, update: { mime, data, sha256, version: { increment: 1 } }, select: { version: true } });
+  return row.version;
 }
 
 export const BANNER_IMAGE_MAX_BYTES = 1024 * 1024;

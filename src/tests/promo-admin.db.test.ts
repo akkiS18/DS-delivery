@@ -3,7 +3,8 @@ import test, { after, before } from 'node:test';
 import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { restaurantMenu } from '../modules/miniapp/views.js';
-import { adminPromoOverview, createBanner, createPromotion, deleteBanner, deletePromotion, readBannerImageForAdmin, setBannerImageByAdmin, updateBanner, updatePromotion } from '../modules/promotions/admin.js';
+import { adminPromoOverview, bannerDishes, createBanner, createPromotion, deleteBanner, deletePromotion, readBannerImageForAdmin, setBannerCutoutByAdmin, setBannerImageByAdmin, updateBanner, updatePromotion } from '../modules/promotions/admin.js';
+import { bannerFeed, publicBanners, readBannerCutout } from '../modules/promotions/service.js';
 
 // The DS Admin app's promotion and slide management, and the menu order (position). ds_delivery_test only.
 const ADMIN = String(randomInt(100000000001, 200000000000));
@@ -98,4 +99,41 @@ test('slide: starts OFF, cannot be switched on without a picture, goes live with
   assert.equal(after.promotionId, null);
   await deleteBanner(ADMIN, id);
   assert.equal((await adminPromoOverview(ADMIN)).banners.some(b => b.id === id), false);
+});
+
+test('bubble slide: parts are validated, prices come from the menu, and the slide hides while its dish cannot be ordered', async () => {
+  const { id } = await createBanner(ADMIN, { title: 'Gamburger aksiya', restaurantId: rid });
+  await setBannerImageByAdmin(ADMIN, id, png);
+  await updateBanner(ADMIN, id, { isActive: true });
+  const mine = async () => (await publicBanners()).find(b => b.id === id);
+  assert.equal((await mine())!.scene, null, 'a flat slide stays a flat slide');
+
+  await assert.rejects(() => updateBanner(ADMIN, id, { productId: D.foreign }), /TAOM_TOPILMADI/);
+  await assert.rejects(() => updateBanner(ADMIN, id, { tone: 'PINK' }), /RANG_NOTOGRI/);
+  await assert.rejects(() => updateBanner(ADMIN, id, { headline: 'x'.repeat(19) }), /MATN_UZUN/);
+  await assert.rejects(() => setBannerCutoutByAdmin('123', id, png), /ADMIN_RUXSAT_YOQ/);
+  await assert.rejects(() => setBannerCutoutByAdmin(ADMIN, id, png), /RASM_FONLI/);
+  await assert.rejects(() => bannerDishes('123', id), /ADMIN_RUXSAT_YOQ/);
+
+  await db.product.update({ where: { id: D.a }, data: { oldPriceSom: 15_000 } });
+  assert.equal((await bannerDishes(ADMIN, id))[0]!.id, D.a, 'a dish with a crossed-out price is offered first');
+  await updateBanner(ADMIN, id, { headline: ' Gamburger  1+1 ', subline: '', tone: 'BLUE', productId: D.a });
+  assert.equal((await mine())!.scene, null, 'no see-through picture yet: still flat');
+  const clear = Buffer.from(png); clear[25] = 6;
+  assert.equal(await setBannerCutoutByAdmin(ADMIN, id, clear), 1);
+  assert.equal(await setBannerCutoutByAdmin(ADMIN, id, clear), 2);
+  assert.deepEqual((await mine())!.scene, { headline: 'Gamburger 1+1', subline: null, tone: 'BLUE', cutoutUrl: `/api/v1/miniapp/banners/${id}/cutout?v=2`, place: `PA ${nonce}`, priceSom: 10_000, oldPriceSom: 15_000 });
+  assert.equal((await readBannerCutout(id))!.data.length, clear.length);
+  assert.ok((await bannerFeed()).pricing, 'the pricing rule travels with the prices');
+
+  await db.product.update({ where: { id: D.a }, data: { priceSom: 16_000 } });
+  const s = (await mine())!.scene!;
+  assert.deepEqual([s.priceSom, s.oldPriceSom], [16_000, null], 'an "old price" below the price is not a discount');
+  await db.product.update({ where: { id: D.a }, data: { isAvailable: false } });
+  assert.equal(await mine(), undefined, 'the dish is off: no slide that cannot be ordered');
+  await db.product.update({ where: { id: D.a }, data: { isAvailable: true, priceSom: 10_000, oldPriceSom: null } });
+  await updateBanner(ADMIN, id, { isActive: false });
+  assert.equal(await readBannerCutout(id), null, 'an off slide\'s picture is not public');
+  await deleteBanner(ADMIN, id);
+  assert.equal(await db.bannerCutout.count({ where: { bannerId: id } }), 0);
 });

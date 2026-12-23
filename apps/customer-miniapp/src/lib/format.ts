@@ -2,7 +2,9 @@ import { t, T } from '../i18n';
 import type { OpensNext } from './types';
 
 /** 45000 -> "45 000 so‘m" / "45 000 сум". Grouped by hand (a plain space), so every webview prints it the same way. */
-export const som = (n: number): string => `${String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ${t('so‘m')}`;
+/** 36990 -> "36 990" */
+export const groups = (n: number): string => String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+export const som = (n: number): string => `${groups(n)} ${t('so‘m')}`;
 
 const TZ = 'Asia/Tashkent';
 export const clock = (iso: string | null | undefined): string => {

@@ -39,22 +39,41 @@ object ImagePrep {
         null
     }
 
-    private fun shrink(context: Context, uri: Uri): ByteArray? {
-        val resolver = context.contentResolver
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight) }
-        val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
-        val orientation = resolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
-            ?: ExifInterface.ORIENTATION_NORMAL
-        val rotation = rotationOf(orientation)
-        val scale = scaleFor(decoded.width, decoded.height)
-        val matrix = Matrix().apply {
-            if (scale < 1f) postScale(scale, scale)
-            if (rotation != 0f) postRotate(rotation)
+    sealed interface Cutout {
+        class Ready(val webp: ByteArray) : Cutout
+        /** The picture has a solid ground: it would show as a box on the slide. */
+        data object Solid : Cutout
+        data object Unreadable : Cutout
+    }
+
+    /** A dish on a transparent ground: shrunk to 1024 px and kept see-through (WebP, not JPEG). Blocking. */
+    fun prepareCutout(context: Context, uri: Uri): Cutout = try {
+        val bitmap = decode(context, uri, 1024)
+        when {
+            bitmap == null -> Cutout.Unreadable
+            !bitmap.hasAlpha() -> Cutout.Solid
+            else -> {
+                var quality = 88
+                var bytes = compress(bitmap, quality, WEBP)
+                while (bytes.size > MAX_BYTES && quality > 50) {
+                    quality -= 10
+                    bytes = compress(bitmap, quality, WEBP)
+                }
+                Cutout.Ready(bytes)
+            }
         }
-        val bitmap = if (matrix.isIdentity) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+    } catch (e: Exception) {
+        Cutout.Unreadable
+    } catch (e: OutOfMemoryError) {
+        Cutout.Unreadable
+    }
+
+    /** Lossy WebP with transparency; the newer constant needs Android 11, the app runs from 8. */
+    @Suppress("DEPRECATION")
+    private val WEBP = Bitmap.CompressFormat.WEBP
+
+    private fun shrink(context: Context, uri: Uri): ByteArray? {
+        val bitmap = decode(context, uri, MAX_SIDE) ?: return null
         var quality = 88
         var bytes = compress(bitmap, quality)
         while (bytes.size > MAX_BYTES && quality > 50) {
@@ -64,9 +83,28 @@ object ImagePrep {
         return bytes
     }
 
-    private fun compress(bitmap: Bitmap, quality: Int): ByteArray {
+    /** Upright and at most [maxSide] px on its longest side. */
+    private fun decode(context: Context, uri: Uri, maxSide: Int): Bitmap? {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSizeFor(bounds.outWidth, bounds.outHeight, maxSide) }
+        val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) } ?: return null
+        val orientation = resolver.openInputStream(uri)?.use { ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL) }
+            ?: ExifInterface.ORIENTATION_NORMAL
+        val rotation = rotationOf(orientation)
+        val scale = scaleFor(decoded.width, decoded.height, maxSide)
+        val matrix = Matrix().apply {
+            if (scale < 1f) postScale(scale, scale)
+            if (rotation != 0f) postRotate(rotation)
+        }
+        return if (matrix.isIdentity) decoded else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+    }
+
+    private fun compress(bitmap: Bitmap, quality: Int, format: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG): ByteArray {
         val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        bitmap.compress(format, quality, out)
         return out.toByteArray()
     }
 

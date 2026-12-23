@@ -1,5 +1,6 @@
 import { db } from '../../lib/db.js';
-import { audit, needAdmin, publicBanners, setBannerImage } from './service.js';
+import { audit, needAdmin, publicBanners, setBannerCutout, setBannerImage } from './service.js';
+import { HEADLINE_MAX, SUBLINE_MAX, cleanLine, isBannerTone } from './scene.js';
 
 // The DS Admin app works with ids (the Telegram /aksiya command works with short codes). Every change is audited; nothing here deletes history
 // (orders keep their lines).
@@ -22,7 +23,7 @@ export async function adminPromoOverview(adminId: string, now = new Date()) {
     }),
     db.banner.findMany({
       orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-      select: { id: true, title: true, position: true, isActive: true, endsAt: true, restaurantId: true, promotionId: true, restaurant: { select: { name: true } }, promotion: { select: { title: true } }, image: { select: { version: true } } },
+      select: { id: true, title: true, position: true, isActive: true, endsAt: true, restaurantId: true, promotionId: true, restaurant: { select: { name: true } }, promotion: { select: { title: true } }, image: { select: { version: true } }, headline: true, subline: true, tone: true, productId: true, product: { select: { name: true } }, cutout: { select: { version: true } } },
     }),
     db.restaurant.findMany({ where: { isActive: true }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     publicBanners(now),
@@ -42,6 +43,7 @@ export async function adminPromoOverview(adminId: string, now = new Date()) {
     banners: banners.map(b => ({
       id: b.id, title: b.title, position: b.position, isActive: b.isActive, endsAt: b.endsAt?.toISOString() ?? null, restaurantId: b.restaurantId, restaurantName: b.restaurant?.name ?? null,
       promotionId: b.promotionId, promotionTitle: b.promotion?.title ?? null, hasImage: b.image !== null, imageVersion: b.image?.version ?? null,
+      headline: b.headline, subline: b.subline, tone: b.tone, productId: b.productId, productName: b.product?.name ?? null, cutoutVersion: b.cutout?.version ?? null,
       /** True while customers see it right now (on, picture set, dates ok, its promotion on). */
       live: liveIds.has(b.id),
     })),
@@ -101,7 +103,7 @@ export async function deletePromotion(adminId: string, id: string): Promise<void
   ]);
 }
 
-export interface BannerInput { title: string; restaurantId?: string | null; promotionId?: string | null; position?: number; isActive?: boolean; endsAt?: string | null }
+export interface BannerInput { title: string; restaurantId?: string | null; promotionId?: string | null; position?: number; isActive?: boolean; endsAt?: string | null; headline?: string; subline?: string; tone?: string | null; productId?: string | null }
 async function checkTargets(i: { restaurantId?: string | null | undefined; promotionId?: string | null | undefined }): Promise<void> {
   if (i.restaurantId && !(await db.restaurant.findUnique({ where: { id: i.restaurantId }, select: { id: true } }))) throw new Error('RESTORAN_TOPILMADI');
   if (i.promotionId && !(await db.promotion.findUnique({ where: { id: i.promotionId }, select: { id: true } }))) throw new Error('AKSIYA_TOPILMADI');
@@ -134,9 +136,16 @@ export async function createBanner(adminId: string, input: BannerInput): Promise
 
 export async function updateBanner(adminId: string, id: string, patch: Partial<BannerInput>): Promise<void> {
   needAdmin(adminId);
-  const b = await db.banner.findUnique({ where: { id }, select: { id: true, title: true, image: { select: { version: true } } } });
+  const b = await db.banner.findUnique({ where: { id }, select: { id: true, title: true, restaurantId: true, promotion: { select: { restaurantId: true } }, image: { select: { version: true } } } });
   if (!b) throw new Error('SLAYD_TOPILMADI');
   await checkTargets(patch);
+  if (patch.tone && !isBannerTone(patch.tone)) throw new Error('RANG_NOTOGRI');
+  if (patch.productId) {
+    // Only a dish of the slide's own restaurant: a tap must open the place that sells it.
+    const home = patch.restaurantId ?? b.promotion?.restaurantId ?? b.restaurantId;
+    const dish = await db.product.findFirst({ where: { id: patch.productId, archivedAt: null, isPackaging: false, ...(home ? { restaurantId: home } : {}) }, select: { id: true } });
+    if (!dish) throw new Error('TAOM_TOPILMADI');
+  }
   if (patch.isActive === true && !b.image) throw new Error('SLAYDDA_RASM_YOQ');
   const endsAt = endsAtOf(patch.endsAt);
   await db.banner.update({
@@ -148,6 +157,10 @@ export async function updateBanner(adminId: string, id: string, patch: Partial<B
       ...(patch.restaurantId !== undefined ? { restaurantId: patch.restaurantId } : {}),
       ...(patch.promotionId !== undefined ? { promotionId: patch.promotionId } : {}),
       ...(endsAt !== undefined ? { endsAt } : {}),
+      ...(patch.headline !== undefined ? { headline: cleanLine(patch.headline, HEADLINE_MAX) } : {}),
+      ...(patch.subline !== undefined ? { subline: cleanLine(patch.subline, SUBLINE_MAX) } : {}),
+      ...(patch.tone !== undefined ? { tone: patch.tone } : {}),
+      ...(patch.productId !== undefined ? { productId: patch.productId } : {}),
     },
   });
   await auditBanner(adminId, 'BANNER_UPDATED', id, { title: b.title, ...patch });
@@ -167,6 +180,29 @@ export async function setBannerImageByAdmin(adminId: string, id: string, bytes: 
   const version = await setBannerImage(id, bytes);
   await auditBanner(adminId, 'BANNER_IMAGE_SET', id, { bytes: bytes.length, version });
   return version;
+}
+
+/** The see-through dish picture of a bubble slide. */
+export async function setBannerCutoutByAdmin(adminId: string, id: string, bytes: Buffer): Promise<number> {
+  needAdmin(adminId);
+  if (!(await db.banner.findUnique({ where: { id }, select: { id: true } }))) throw new Error('SLAYD_TOPILMADI');
+  const version = await setBannerCutout(id, bytes);
+  await auditBanner(adminId, 'BANNER_CUTOUT_SET', id, { bytes: bytes.length, version });
+  return version;
+}
+
+/** The dishes a slide can sell: those of its own restaurant, offers first (that is what slides are for). */
+export async function bannerDishes(adminId: string, id: string): Promise<Array<{ id: string; name: string; priceSom: number; category: string | null; isAvailable: boolean }>> {
+  needAdmin(adminId);
+  const b = await db.banner.findUnique({ where: { id }, select: { restaurantId: true, promotion: { select: { restaurantId: true } } } });
+  if (!b) throw new Error('SLAYD_TOPILMADI');
+  const restaurantId = b.promotion?.restaurantId ?? b.restaurantId;
+  if (!restaurantId) return [];
+  const rows = await db.product.findMany({
+    where: { restaurantId, archivedAt: null, isPackaging: false }, orderBy: [{ category: { position: 'asc' } }, { position: 'asc' }, { name: 'asc' }],
+    select: { id: true, name: true, priceSom: true, oldPriceSom: true, isAvailable: true, category: { select: { name: true } } },
+  });
+  return [...rows.filter(r => r.oldPriceSom), ...rows.filter(r => !r.oldPriceSom)].map(r => ({ id: r.id, name: r.name, priceSom: r.priceSom, category: r.category?.name ?? null, isAvailable: r.isAvailable }));
 }
 
 /** The picture for the administrator's own preview (works for an off slide too). */

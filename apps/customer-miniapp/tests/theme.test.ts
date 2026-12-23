@@ -55,7 +55,9 @@ describe('styles.css is well formed after token changes', () => {
   it('defines every colour token it uses (runtime-set sizes aside)', () => {
     const defined = new Set(tokens(block(':root {')));
     const used = [...css.matchAll(/var\((--[\w-]+)\s*[,)]/g)].map(m => m[1]!);
-    const runtime = new Set(['--tg-safe-area-inset-bottom', '--cartbar-h', '--kb-h', '--vh', '--kb-offset']);
+    const runtime = new Set(['--tg-safe-area-inset-bottom', '--cartbar-h', '--kb-h', '--vh', '--kb-offset',
+      '--cc', '--cc2', // category card colours, set in Menu.tsx
+      '--dw', '--dh', '--bb', '--bi', '--bp']); // home slider: the dish box (BannerCarousel.tsx) and the slide's ready colours (.tone-*)
     expect([...new Set(used)].filter(u => !defined.has(u) && !runtime.has(u))).toEqual([]);
   });
 });

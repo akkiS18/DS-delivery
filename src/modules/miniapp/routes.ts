@@ -25,7 +25,7 @@ import { readRestaurantImage } from '../restaurant/image.js';
 import { courierPhotoUrl, parsePhotoKind, readCourierPhoto } from '../courier/photos.js';
 import { parseWidth } from '../images/variants.js';
 import { sendImage } from '../images/serve.js';
-import { publicBanners, readBannerImage } from '../promotions/service.js';
+import { bannerFeed, readBannerCutout, readBannerImage } from '../promotions/service.js';
 import { readCategoryImage, readProductImage } from '../restaurant-catalog/images.js';
 import { ReservationError, customerReservationView, listCustomerReservations, loadCustomerReservation, placeReservation, reservationSchema } from '../reservations/service.js';
 import { initDataFromHeader, verifyInitData, type InitDataUser } from './auth.js';
@@ -289,11 +289,18 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     return sendImage(request, reply, img);
   });
   // The home carousel (news and offers). The picture route is public for the same reason as the other photos.
-  app.get('/banners', async () => ({ banners: await publicBanners() }));
+  app.get('/banners', async () => bannerFeed());
   app.get<{ Params: { id: string } }>('/banners/:id/image', { config: { public: true } }, async (request, reply) => {
     const img = await readBannerImage(idParam.parse(request.params.id));
     if (!img) throw httpError(404, 'NOT_FOUND');
     return sendImage(request, reply, img);
+  });
+  // The see-through dish of a bubble slide: sent as stored (a JPEG copy for `?w=` would lose the transparency).
+  app.get<{ Params: { id: string } }>('/banners/:id/cutout', { config: { public: true } }, async (request, reply) => {
+    const img = await readBannerCutout(idParam.parse(request.params.id));
+    if (!img) throw httpError(404, 'NOT_FOUND');
+    if (request.headers['if-none-match'] === `"${img.sha256}"`) return reply.code(304).send();
+    return reply.header('Content-Type', img.mime).header('X-Content-Type-Options', 'nosniff').header('ETag', `"${img.sha256}"`).header('Cache-Control', 'public, max-age=31536000, immutable').send(img.data);
   });
   // Courier profile & vehicle photo (compressed WebP, immutable per ?v=<version>).
   app.get<{ Params: { id: string; kind: string } }>('/couriers/:id/photo/:kind', { config: { public: true } }, async (request, reply) => {
