@@ -7,8 +7,8 @@ import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { hashToken } from '../modules/admin-auth/service.js';
 import { accrueCommissionTx } from '../modules/commission/ledger.js';
 import { commissionStatements, settleRestaurant } from '../modules/commission/settlement.js';
-import { dateKey, dayStart } from '../modules/admin-payouts/service.js';
-import { financeCommissions, financeSummary, payoutSummary } from '../modules/restaurant-finance/service.js';
+import { dateKey, dayStart, payoutDayDetail, payoutReport } from '../modules/admin-payouts/service.js';
+import { financeCommissions, financeOrders, financeSummary, payoutSummary } from '../modules/restaurant-finance/service.js';
 
 // DS Admin A5a (daily payout report). Needs a *_test database (the repo's DB guard). Orders are built directly (no Telegram, no money).
 // Every row it makes is removed again; the audit table is append-only (rows stay under a unique actor id).
@@ -30,15 +30,16 @@ const YESTERDAY = new Date(dayStart(dateKey(NOW)).getTime() - 12 * 3600_000); //
 const last4 = () => String(randomInt(1000, 9999));
 
 /** A delivered order paid by card (on `cardId`) or by cash, with its commission accrued. */
-async function delivered(restaurantId: string, opts: { cardId?: string; som: number; at: Date; cash?: boolean; status?: string }) {
+async function delivered(restaurantId: string, opts: { cardId?: string; som: number; at: Date; cash?: boolean; status?: string; waySom?: number }) {
+  const paidSom = opts.som + (opts.waySom ?? 0); // the way on the card with the food
   const tx = opts.cash ? null : await db.incomingTransaction.create({
-    data: { sourceId: `po-${randomUUID()}`, source: 'test', cardLast4: '0000', amountTiyin: BigInt(opts.som) * 100n, occurredAt: new Date() },
+    data: { sourceId: `po-${randomUUID()}`, source: 'test', cardLast4: '0000', amountTiyin: BigInt(paidSom) * 100n, occurredAt: new Date() },
   });
   if (tx) transactions.push(tx.id);
   const order = await db.order.create({ data: {
-    restaurantId, customerId: ids.customer, addressText: 'x', totalSom: opts.som, createdViaBot: true, status: 'PAYMENT_CONFIRMED', paymentIsTest: false,
+    restaurantId, customerId: ids.customer, addressText: 'x', totalSom: opts.som, taxiFareSom: opts.waySom ?? null, fareOnCardSom: opts.waySom ?? null, createdViaBot: true, status: 'PAYMENT_CONFIRMED', paymentIsTest: false,
     payment: { create: {
-      restaurantId, amountTiyin: BigInt(opts.som) * 100n, isTest: false,
+      restaurantId, amountTiyin: BigInt(paidSom) * 100n, isTest: false,
       ...(opts.cash ? { method: 'CASH', status: 'CASH_ACCEPTED' } : { status: opts.status ?? 'CONFIRMED_MANUAL', cardId: opts.cardId, matchedTransactionId: tx!.id }),
     } },
   } });
@@ -341,4 +342,23 @@ test('the restaurant\'s own finance screen: commission the platform netted is no
   const own = await financeSummary(ids.own, {});
   assert.deepEqual(own.commission.outstandingLiability, { count: 1, som: 5_000 }, 'a restaurant that holds its own money is unchanged');
   assert.deepEqual(own.commission.nettedByPlatform, { count: 0, som: 0 });
+});
+
+test('the way paid by card is never the restaurant\'s: not in its payout, its finances or its refund cost', async () => {
+  const day = new Date(dayStart(dateKey(NOW)).getTime() - 36 * 3600_000); // a day no other test uses
+  const q = { from: dateKey(new Date(NOW.getTime() - 86_400_000)), to: dateKey(NOW) };
+  const before = await financeSummary(ids.pool, q);
+  const o = await delivered(ids.pool, { cardId: ids.platformCard, som: 40_000, waySom: 17_500, at: day });
+  const row = async () => (await payoutReport(5, NOW, ids.pool)).days.find(d => d.date === dateKey(day))!.restaurants.find(r => r.restaurantId === ids.pool)!;
+  assert.deepEqual([(await row()).collectedSom, (await row()).payableSom], [40_000, 35_000]);
+  assert.equal((await payoutDayDetail(dateKey(day), ids.pool))!.payableSom, 35_000);
+  const now = await financeSummary(ids.pool, q);
+  const sums = (x: unknown): number[] => (JSON.stringify(x).match(/\d+/g) ?? []).map(Number);
+  assert.ok(!sums(now).includes(17_500));
+  const diff = sums(now).map((n, i) => n - (sums(before)[i] ?? 0));
+  assert.ok(!diff.includes(57_500), 'no figure grew by food + way');
+  const line = (await financeOrders(ids.pool, { ...q, limit: 50 })).items.find(x => x.code === o.code)!;
+  assert.deepEqual([line.totalSom, line.payment.receivedSom], [40_000, 40_000]);
+  await sentRefund(o.id, 57_500, day);
+  assert.equal((await row()).refundsSom, 40_000, 'a full refund takes only the food from the restaurant');
 });

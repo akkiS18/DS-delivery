@@ -55,11 +55,13 @@ export async function kmFare(tx: Tx, restaurant: RestaurantPoint, customer: Cust
 
 /** The price of the way as the customer's app shows it before ordering: what it is made of, or why there is none. null = the km tariff is off. */
 export type PublicFare =
-  | { ok: true; som: number; baseSom: number; surchargeSom: number; roadM: number; reason: SurgeReason | null }
+  | { ok: true; som: number; baseSom: number; surchargeSom: number; roadM: number; reason: SurgeReason | null;
+    /** A card payment includes it (the restaurant's orders are paid onto the platform's card); false = always handed over at the door. */
+    onCard: boolean }
   | { ok: false; reason: 'NO_POINT' | 'NO_ROAD' };
-export async function publicFare(tx: Tx, restaurant: RestaurantPoint, customer: CustomerPoint): Promise<PublicFare | null> {
+export async function publicFare(tx: Tx, restaurant: RestaurantPoint & { collectsToPlatform: boolean }, customer: CustomerPoint): Promise<PublicFare | null> {
   const f = await kmFare(tx, restaurant, customer);
-  if (f) return { ok: true, som: f.som, baseSom: f.baseSom, surchargeSom: f.surchargeSom, roadM: f.roadM, reason: f.reason };
+  if (f) return { ok: true, som: f.som, baseSom: f.baseSom, surchargeSom: f.surchargeSom, roadM: f.roadM, reason: f.reason, onCard: restaurant.collectsToPlatform };
   if (!(await loadKmTariff(tx)).enabled) return null;
   return { ok: false, reason: customer.lat == null || customer.lng == null ? 'NO_POINT' : 'NO_ROAD' };
 }

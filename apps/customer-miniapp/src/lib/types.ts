@@ -127,8 +127,8 @@ export type CourierQuote =
   | { modeEnabled: true; available: false; reason: 'NO_COURIER' | 'NO_POINT' | 'RESTAURANT_NO_POINT' | 'RESTAURANT_OUTSIDE' | 'RESTAURANT_AMBIGUOUS' | 'CUSTOMER_OUTSIDE' | 'CUSTOMER_AMBIGUOUS' | 'NO_PRICE' | 'NO_ROAD' | 'TOO_FAR'; taxiBackup: boolean };
 
 export type FareReason = 'LOAD' | 'FUEL' | 'WEATHER';
-/** What the customer hands to the courier for the way. som = baseSom + surchargeSom; reason = why it is higher than usual now. */
-export interface KnownFare { ok: true; som: number; baseSom: number; surchargeSom: number; roadM: number; reason: FareReason | null }
+/** The price of the way. onCard = a card payment here takes it together with the food; otherwise (also: older server) it is handed to the courier. som = baseSom + surchargeSom; reason = why it is higher than usual now. */
+export interface KnownFare { ok: true; som: number; baseSom: number; surchargeSom: number; roadM: number; reason: FareReason | null; onCard?: boolean }
 export type DeliveryFare = KnownFare | { ok: false; reason: 'NO_POINT' | 'NO_ROAD' };
 
 export interface Nearby { meters: number; walkMinutes: number }
@@ -139,7 +139,7 @@ export type QuoteResponse =
     pickupAvailable?: boolean; pickupAddress?: string | null; pickupPoint?: MapPoint | null; courier?: CourierQuote;
     /** Set when the customer is a short walk from the restaurant, along the streets (the server decides how short). Missing (older server) = far. */
     nearby?: Nearby | null;
-    /** The way's price by the km tariff, handed to the courier at the door. Missing (older server) or null = no tariff. */
+    /** The way's price by the km tariff. Missing (older server) or null = no tariff. */
     fare?: DeliveryFare | null }
   | { ok: false; issues: CheckoutIssue[]; lines: QuoteLine[]; totalSom: number; baseTotalSom?: number; pricing?: PublicPricing };
 
@@ -261,7 +261,8 @@ export interface OrderView {
   platformLine?: { chargedSom: number; waivedSom: number } | null;
   /** Menu value of the free units of a 1+1 promotion (those lines are priced 0); absent/0 = none. */
   promoDiscountSom?: number;
-  delivery: { feeSom: number | null; note: 'TAXI_TARIFF' | 'DS_COURIER'; payAtDoor?: boolean };
+  /** onCardSom = the way was paid by card with the food; doorSom = what is left for the courier (after a changed address). Absent = at the door. */
+  delivery: { feeSom: number | null; note: 'TAXI_TARIFF' | 'DS_COURIER'; payAtDoor?: boolean; onCardSom?: number; doorSom?: number };
   address: string;
   /** The courier was called to another place: the way costs delivery.feeSom now, oldFeeSom before. Absent from an older backend; null = never changed. */
   addressChange?: { at: string; oldFeeSom: number | null } | null;

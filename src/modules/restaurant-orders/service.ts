@@ -115,7 +115,7 @@ export type OrderAction = 'ACCEPT' | 'REJECT' | 'VERIFY_PAYMENT' | 'START_PREPAR
 const OPEN_REFUND = ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'];
 
 const detailSelect = {
-  id: true, code: true, status: true, totalSom: true, serviceFeeSom: true, createdAt: true, estimatedPrepMinutes: true, prepMinutes: true, prepChosenMinutes: true,
+  id: true, code: true, status: true, totalSom: true, fareOnCardSom: true, serviceFeeSom: true, createdAt: true, estimatedPrepMinutes: true, prepMinutes: true, prepChosenMinutes: true,
   addressText: true, phoneSnapshot: true, paymentIsTest: true, createdViaBot: true, isDemo: true, rejectReason: true,
   deliveryPreference: true, deliveryMode: true, selfDeliveredAt: true, pickedUpAt: true, courierDeliveredAt: true, courierFeeSom: true, deliveryLat: true, deliveryLng: true,
   restaurantDeadlineAt: true, acceptedAt: true, paymentVerifiedAt: true, preparingStartedAt: true, readyAt: true,
@@ -261,7 +261,9 @@ export function orderView(o: Row, extras: Extras = NO_EXTRAS, now = new Date()) 
     shortage: shortageView(o.shortages),
     canAskShortage: canAskShortage({ ...o, refundOpen: refund !== null && OPEN_REFUND.includes(refund.status) }),
     payment: o.payment ? {
-      status: appPaymentStatus(o.payment.status), method: o.payment.method, isTest: o.payment.isTest, amountSom: som(o.payment.amountTiyin),
+      status: appPaymentStatus(o.payment.status), method: o.payment.method, isTest: o.payment.isTest,
+      // The restaurant sees its own money: the way on the platform's card is DS's and the driver's.
+      amountSom: som(o.payment.amountTiyin) - (o.fareOnCardSom ?? 0),
       cardLast4: o.payment.card?.last4 ?? null,
     } : o.isDemo
       // A demo order has no payment row; the app is shown a paid test payment so the card looks like a real paid order.

@@ -10,10 +10,10 @@ import { t } from '../i18n';
 export function OrderInfoSheet({ o, onClose, onWrite, onCancel }: { o: OrderView; onClose: () => void; onWrite: () => void; onCancel: (() => void) | null }) {
   const pickup = o.deliveryMode === 'PICKUP';
   const line = o.platformLine?.chargedSom ?? 0;
-  // A price is known for a DS courier and, by the km tariff, for a taxi. Paid at the door it stands apart from the sum of the order.
-  const fee = o.delivery.feeSom;
-  const atDoor = fee !== null && (o.delivery.note === 'TAXI_TARIFF' || o.delivery.payAtDoor === true);
-  const inTotal = fee !== null && !atDoor ? fee : 0;
+  // A price is known for a DS courier and, by the km tariff, for a taxi. Paid by card it is in the sum; paid at the door it stands apart.
+  const fee = o.delivery.feeSom, onCard = o.delivery.onCardSom, left = o.delivery.doorSom ?? 0;
+  const atDoor = onCard === undefined && fee !== null && (o.delivery.note === 'TAXI_TARIFF' || o.delivery.payAtDoor === true);
+  const inTotal = onCard ?? (fee !== null && !atDoor ? fee : 0);
   return (
     <FlowSheet title={t('Buyurtma #{code}', { code: o.code })} onClose={onClose}>
       <p className="fsheet-p" style={{ marginTop: -8 }}>{o.restaurantName}, {clock(o.createdAt)}{o.isTest ? ' • TEST' : ''}</p>
@@ -23,6 +23,7 @@ export function OrderInfoSheet({ o, onClose, onWrite, onCancel }: { o: OrderView
       <div className="fsum total"><span>{t('Jami')}</span><span className="mono">{som(o.foodTotalSom + inTotal)}</span></div>
       {fee === null && !pickup && o.deliveryMode !== 'SELF' && <p className="fsheet-p">{t('Yo‘l haqi bunga kirmaydi, uni kuryerga berasiz.')}</p>}
       {atDoor && <p className="fsheet-p">{t('Yo‘l haqi {sum}, uni kuryerga berasiz.', { sum: som(fee) })}</p>}
+      {left > 0 && <p className="fsheet-p">{t('Farqini kuryerga berasiz: {sum}', { sum: som(left) })}</p>}
       <div className="oi-line"><Icon as={pickup ? ShoppingBag : MapPin} size={20} /><span>{pickup ? (o.pickupAddress ? `${t('O‘zim olib ketaman')}: ${o.pickupAddress}` : t('O‘zim olib ketaman')) : o.address}</span></div>
       {o.phone && <div className="oi-line"><Icon as={Phone} size={20} /><span className="mono">{formatPhone(o.phone)}</span></div>}
       {o.restaurantAccepted && !o.cancel.allowed && !['DELIVERED', 'CANCELLED', 'EXPIRED', 'PAYMENT_PENDING', 'CANCELLATION_REQUESTED'].includes(o.stage) && (

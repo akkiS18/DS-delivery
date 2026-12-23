@@ -60,6 +60,7 @@
     "taxi:invite": "node --env-file=.env --import tsx src/tools/taxi-invite.ts",
     "test:removal:db": "node --env-file=.env --import tsx --test src/tests/removal.db.test.ts",
     "test:km:db": "node --env-file=.env --import tsx --test src/tests/km-tariff.db.test.ts",
+    "test:fare-card:db": "node --env-file=.env --import tsx --test src/tests/fare-on-card.db.test.ts",
     "test:address:db": "node --env-file=.env --import tsx --test src/tests/address-change.db.test.ts",
     "test:taxi:app:db": "node --env-file=.env --import tsx --test src/tests/taxi-app.db.test.ts",
     "test:today:db": "node --env-file=.env --import tsx --test src/tests/admin-today.db.test.ts",

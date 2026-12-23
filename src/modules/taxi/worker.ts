@@ -1,7 +1,7 @@
 import { Markup, type Telegraf } from 'telegraf';
 import { dangerButton, okButton } from '../../bot/buttons.js';
 import { openOrderKeyboard } from '../../bot/miniapp-launch.js';
-import { dsPaysDriver } from '../courier/door-fare.js';
+import { doorSom, dsPaysDriver } from '../courier/door-fare.js';
 import { isPaymentCleared } from '../payment/status.js';
 import { db } from '../../lib/db.js';
 import { isDelivered, notificationKey, sendOnce } from '../../lib/notify-once.js';
@@ -134,8 +134,10 @@ async function dispatchDue(bot: Bot, onlyOrderId?: string): Promise<void> {
       ...(item.order.payment?.method === 'CASH'
         ? [`💵 NAQD: restoranga ${currency.format(item.order.totalSom)} so‘m to‘lanadi — pulli haydovchi yuboring; shu summani mijozdan olasiz`]
         : ['✅ Taom puli kartadan to‘langan: restoranga to‘lash shart emas']),
-      ...(item.order.courierDeliveries.length > 0 && dsPaysDriver(item.order)
-        ? ['💳 Yo‘l haqini DS to‘laydi — mijozdan pul olmang!']
+      ...(dsPaysDriver(item.order, item.order.courierDeliveries.length > 0)
+        ? [item.order.fareOnCardSom !== null && item.order.taxiFareSom !== null && doorSom(item.order, item.order.taxiFareSom) > 0
+          ? `💳 Yo‘l haqi: ${currency.format(item.order.taxiFareSom)} so‘m. Mijozdan faqat ${currency.format(doorSom(item.order, item.order.taxiFareSom))} so‘m oling, qolganini DS to‘laydi!`
+          : `💳 Yo‘l haqini${item.order.fareOnCardSom !== null && item.order.taxiFareSom !== null ? ` (${currency.format(item.order.taxiFareSom)} so‘m)` : ''} DS to‘laydi — mijozdan pul olmang!`]
         : item.order.taxiFareSom !== null
           ? [`💰 Yo‘l haqi: ${currency.format(item.order.taxiFareSom)} so‘m, mijoz haydovchiga beradi (narx unga aytilgan)`]
           : ['Yetkazish narxini sizning taksi xizmatingiz belgilaydi.']),

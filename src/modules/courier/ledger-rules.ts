@@ -40,11 +40,13 @@ export function deliveryLedgerDeltas(input: {
     };
   }
   if (input.feeCashSom > 0) {
+    // He keeps what he took at the door. All of the fee there: he owes DS its share. A part of it (the rest is on the card): DS owes him the remainder.
+    const dueSom = input.deliveryFeeSom - input.dsShareSom - input.feeCashSom;
     return {
       kind: 'DELIVERY_CASH',
-      cardEarningDeltaSom: 0,
+      cardEarningDeltaSom: Math.max(0, dueSom),
       cashFoodDeltaSom: 0,
-      dsShareDebtDeltaSom: input.dsShareSom,
+      dsShareDebtDeltaSom: Math.max(0, -dueSom),
     };
   }
   return {

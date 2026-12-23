@@ -173,17 +173,33 @@ it('the price of the way is seen before ordering, with the reason why it is high
   for (const x of ['14 500', '+3 000', '17 500', 'narxingiz o‘zgarmaydi']) expect(sheet).toContain(x);
   tap('Tushunarli');
   tap('Kuryer olib keladi'); tap('Karta');
-  expect(document.querySelector('.co-split')!.textContent).toBe('Kartaga 30 000 so‘mKuryerga 17 500 so‘m');
+  expect(document.querySelector('.co-bill')!.textContent).toBe('Taom30 000 so‘mKuryer3,6\u00a0km17 500 so‘mJami47 500 so‘mTaom puli kartaga, kuryer puli o‘ziga beriladi');
   expect(cta().textContent).toContain('47 500');
   fireEvent.click(cta()); await wait(0);
   expect(sent()).toMatchObject({ taxiCompanyId: 'tx1', expectedTotalSom: 30_000, expectedDeliveryFeeSom: 17_500 });
+});
+
+it('where the platform collects the card money, the way goes on the card with the food; in cash everything goes to the courier', async () => {
+  mock.fare = { ...FARE, onCard: true };
+  await open();
+  tap('Kuryer olib keladi'); tap('Karta');
+  expect(document.querySelector('.co-bill')!.textContent).toContain('Hammasi bitta to‘lovda, kartaga');
+  expect(cta().textContent).toContain('47 500');
+  fireEvent.click(cta()); await wait(0);
+  expect(sent()).toMatchObject({ expectedDeliveryFeeSom: 17_500, deliveryFeeOnCard: true });
+  cleanup(); mock.createOrder.mockClear();
+  await open();
+  tap('Kuryer olib keladi'); tap('Naqd');
+  expect(document.querySelector('.co-bill')!.textContent).toContain('Hammasini kuryerga naqd berasiz');
+  fireEvent.click(cta()); await wait(0);
+  expect(sent()).not.toHaveProperty('deliveryFeeOnCard');
 });
 
 it('collecting the food costs no way: no split, no price of the way in the order', async () => {
   mock.fare = FARE;
   await open();
   tap('Ortiqcha yuklama sababli narx baland'); tap('O‘zim olib ketaman, bepul'); tap('Naqd');
-  expect(document.querySelector('.co-split')).toBeNull();
+  expect(document.querySelector('.co-bill')).toBeNull();
   expect(cta().textContent).toContain('30 000');
   fireEvent.click(cta()); await wait(0);
   expect(sent()).toMatchObject({ deliveryPreference: 'PICKUP' });
@@ -209,13 +225,13 @@ it('a DS courier by kilometres is paid at the door; a zone price without the tar
   mock.courier = { modeEnabled: true, available: true, priceSom: 17_500, taxiBackup: true }; mock.fare = FARE;
   await open();
   tap('Kuryer olib keladi'); tap('Karta');
-  expect(document.querySelector('.co-split')!.textContent).toContain('Kuryerga 17 500');
+  expect(document.querySelector('.co-bill')!.textContent).toContain('17 500 so‘m');
   expect(cta().textContent).toContain('47 500');
   cleanup();
   mock.courier = { modeEnabled: true, available: true, priceSom: 8_000, taxiBackup: true }; mock.fare = null;
   await open();
   expect(screen.getByText('Qat’iy narx: 8 000 so‘m')).toBeTruthy();
   tap('Kuryer olib keladi'); tap('Karta');
-  expect(document.querySelector('.co-split')).toBeNull();
+  expect(document.querySelector('.co-bill')).toBeNull();
   expect(cta().textContent).toContain('38 000');
 });

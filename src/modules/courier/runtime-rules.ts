@@ -130,7 +130,9 @@ export function summarizeCourierBalance(input: {
     }
     if (d.status === 'DELIVERED') {
       if (d.feeCashSom > 0) {
-        dsShareDebtSom += d.dsShareSom;
+        const dueSom = d.deliveryFeeSom - d.dsShareSom - d.feeCashSom; // as in ledger-rules.ts
+        cardEarningDueSom += Math.max(0, dueSom);
+        dsShareDebtSom += Math.max(0, -dueSom);
       } else {
         cardEarningDueSom += courierNet;
       }

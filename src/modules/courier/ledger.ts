@@ -132,6 +132,11 @@ export async function loadCourierBalanceFromLedger(
   return map.get(courierId)!;
 }
 
+const taxiFallbackSelect = {
+  id: true, deliveryId: true, orderId: true, customerPaidFeeSom: true, actualTaxiSom: true, dsLossSom: true, paidAt: true, note: true, createdAt: true,
+  order: { select: { code: true, restaurant: { select: { name: true } } } },
+} satisfies Prisma.CourierTaxiFallbackSelect;
+
 export async function courierMoneyOverview(adminId: string, now = new Date()) {
   assertAdmin(adminId);
   const [settings, couriers, taxiFallbacks] = await Promise.all([
@@ -140,22 +145,11 @@ export async function courierMoneyOverview(adminId: string, now = new Date()) {
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
       select: { id: true, name: true, phone: true, isActive: true, cashLimitSom: true },
     }),
-    db.courierTaxiFallback.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 30,
-      select: {
-        id: true,
-        deliveryId: true,
-        orderId: true,
-        customerPaidFeeSom: true,
-        actualTaxiSom: true,
-        dsLossSom: true,
-        paidAt: true,
-        note: true,
-        createdAt: true,
-        order: { select: { code: true, restaurant: { select: { name: true } } } },
-      },
-    }),
+    // What is still to be paid to a taxi must never fall off the end of the list.
+    Promise.all([
+      db.courierTaxiFallback.findMany({ where: { paidAt: null }, orderBy: { createdAt: 'desc' }, take: 300, select: taxiFallbackSelect }),
+      db.courierTaxiFallback.findMany({ where: { paidAt: { not: null } }, orderBy: { createdAt: 'desc' }, take: 30, select: taxiFallbackSelect }),
+    ]).then(([open, paid]) => [...open, ...paid]),
   ]);
 
   const balances = await loadBalancesForCouriers(
@@ -178,7 +172,7 @@ export async function courierMoneyOverview(adminId: string, now = new Date()) {
 
   const fallbacks = taxiFallbacks.map(f => ({
     id: f.id,
-    deliveryId: f.deliveryId,
+    deliveryId: f.deliveryId ?? '', // the installed admin app expects a text
     orderCode: f.order.code,
     restaurantName: f.order.restaurant.name,
     customerPaidFeeSom: f.customerPaidFeeSom,
@@ -352,7 +346,7 @@ export async function recordTaxiFallbackExpenseTx(
   tx: Prisma.TransactionClient,
   input: { deliveryId: string; orderId: string; customerPaidFeeSom: number },
 ): Promise<void> {
-  const existing = await tx.courierTaxiFallback.findUnique({ where: { deliveryId: input.deliveryId }, select: { id: true } });
+  const existing = await tx.courierTaxiFallback.findFirst({ where: { OR: [{ deliveryId: input.deliveryId }, { orderId: input.orderId }] }, select: { id: true } });
   if (existing) return;
   await tx.courierTaxiFallback.create({
     data: {

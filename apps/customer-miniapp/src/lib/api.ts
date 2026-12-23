@@ -80,6 +80,8 @@ export interface CheckoutBody {
    *  COURIER = fixed-price DS Kuryer delivery inside mapped zones. */
   deliveryPreference?: 'WALK_OK' | 'PICKUP' | 'COURIER';
   expectedDeliveryFeeSom?: number;
+  /** The customer saw one card sum, food + way (`fare.onCard`). */
+  deliveryFeeOnCard?: true;
 }
 
 export interface ReservationBody {

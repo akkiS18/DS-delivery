@@ -6,6 +6,8 @@ import { isPaymentCleared } from '../payment/status.js';
 import { WHOLE_REFUND } from '../refunds/workflow.js';
 import { isSupportAdmin } from '../support/service.js';
 import { mapLinks } from '../taxi/map-links.js';
+import { ADDRESS_CHANGED } from './address-event.js';
+import { doorSom } from './door-fare.js';
 import { isValidPoint, type LatLng } from './geo.js';
 import { dsShareSom } from './pricing.js';
 import { kmFare, kmLeg } from './quote.js';
@@ -16,9 +18,10 @@ import { loadCourierSettings } from './settings.js';
  * administrator) only marks the place; the server names the price:
  *  - nobody reached the old address yet: restaurant -> new address, like a new order;
  *  - the old address was reached: what was already owed + the road from there to the new address (no second minimum).
- * Only for a price the customer pays at the door. A price already paid by card, or a place without a known road, is refused, never guessed.
+ * A price already on the card stays there: the customer hands over only the difference (nothing when the new way is cheaper; the administrator is
+ * told how much was paid too much). A zone price on the card (no tariff) or a place without a known road is refused, never guessed.
  */
-export const ADDRESS_CHANGED = 'ADDRESS_CHANGED';
+export { ADDRESS_CHANGED };
 export type AddressActor = { kind: 'COURIER'; courierId: string; deliveryId: string } | { kind: 'ADMIN'; adminTelegramId: string; code: string };
 export interface AddressChangeInput {
   actor: AddressActor;
@@ -27,7 +30,9 @@ export interface AddressChangeInput {
   /** Administrator only: the driver already stood at the old address (a taxi operator does not always report it). Default: what the system knows. */
   arrived?: boolean | undefined;
 }
-export interface AddressPrice { oldSom: number | null; newSom: number; arrived: boolean; roadM: number; collectSom: number }
+export interface AddressPrice { oldSom: number | null; newSom: number; arrived: boolean; roadM: number; collectSom: number;
+  /** Already paid by card for the way; null = nothing, the whole price is paid at the door. */
+  onCardSom: number | null }
 
 export class AddressChangeError extends Error {
   constructor(code: string, readonly currentSom?: number) { super(code); }
@@ -40,7 +45,7 @@ const OPEN_TAXI = ['SCHEDULED', 'SENDING', 'REQUESTED', 'ACCEPTED', 'NEEDS_HELP'
 
 const orderSelect = {
   id: true, code: true, status: true, isDemo: true, deliveryMode: true, deliveryPreference: true, totalSom: true,
-  addressText: true, deliveryLat: true, deliveryLng: true, taxiFareSom: true, courierFeeSom: true, courierDsShareSom: true, customerReceivedAt: true,
+  addressText: true, deliveryLat: true, deliveryLng: true, taxiFareSom: true, fareOnCardSom: true, courierFeeSom: true, courierDsShareSom: true, customerReceivedAt: true,
   restaurant: { select: { name: true, pickupLat: true, pickupLng: true } },
   payment: { select: { method: true, status: true } },
   refundRequests: { where: WHOLE_REFUND, select: { status: true } },
@@ -97,13 +102,13 @@ async function loadAllowed(tx: Tx, orderId: string, actor: AddressActor): Promis
   const d = o.courierDeliveries[0] ?? null;
   if (actor.kind === 'COURIER' && (d?.id !== actor.deliveryId || d.courierId !== actor.courierId || !['ASSIGNED', 'PICKED_UP'].includes(d.status))) throw new Error('YETKAZISH_ESKIRGAN');
   if (o.isDemo || !canChangeAddress({ ...o, taxi: o.taxiDispatches[0] ?? null })) throw new AddressChangeError('MANZIL_OZGARMAYDI');
-  const onCard = d ? d.deliveryFeeSom > 0 && d.feeCashSom === 0 : o.payment?.method !== 'CASH' && o.taxiFareSom === null && (o.courierFeeSom ?? 0) > 0;
+  const onCard = o.fareOnCardSom !== null ? false : d ? d.deliveryFeeSom > 0 && d.feeCashSom === 0 : o.payment?.method !== 'CASH' && o.taxiFareSom === null && (o.courierFeeSom ?? 0) > 0;
   if (onCard) throw new AddressChangeError('HAQ_KARTADA_TOLANGAN');
   return o;
 }
 
 const currentSom = (o: OrderRow): number | null => o.courierDeliveries[0]?.deliveryFeeSom ?? o.courierFeeSom ?? o.taxiFareSom;
-const collectOf = (o: OrderRow, waySom: number): number => (o.courierDeliveries[0]?.foodCashSom ?? (o.payment?.method === 'CASH' ? o.totalSom : 0)) + waySom;
+const collectOf = (o: OrderRow, waySom: number): number => (o.courierDeliveries[0]?.foodCashSom ?? (o.payment?.method === 'CASH' ? o.totalSom : 0)) + doorSom(o, waySom);
 
 async function priceOf(tx: Tx, o: OrderRow, input: AddressChangeInput): Promise<AddressPrice & { shareSom: number; oldShareSom: number }> {
   const to: LatLng = [input.lat, input.lng];
@@ -122,12 +127,12 @@ async function priceOf(tx: Tx, o: OrderRow, input: AddressChangeInput): Promise<
   if (!fare) throw new AddressChangeError('YANGI_NARX_YOQ');
   const newSom = (turn?.som ?? 0) + fare.som;
   return {
-    oldSom, newSom, arrived, roadM: fare.roadM, collectSom: collectOf(o, newSom), oldShareSom,
+    oldSom, newSom, arrived, roadM: fare.roadM, collectSom: collectOf(o, newSom), onCardSom: o.fareOnCardSom, oldShareSom,
     shareSom: (turn?.shareSom ?? 0) + dsShareSom(fare.baseSom, sharePercent),
   };
 }
 
-const publicPrice = (p: AddressPrice): AddressPrice => ({ oldSom: p.oldSom, newSom: p.newSom, arrived: p.arrived, roadM: p.roadM, collectSom: p.collectSom });
+const publicPrice = (p: AddressPrice): AddressPrice => ({ oldSom: p.oldSom, newSom: p.newSom, arrived: p.arrived, roadM: p.roadM, collectSom: p.collectSom, onCardSom: p.onCardSom });
 
 /** What the new place would cost. Changes nothing. */
 export async function previewAddressChange(input: AddressChangeInput): Promise<AddressPrice> {
@@ -159,11 +164,11 @@ export async function changeAddress(input: AddressChangeInput & { expectedSom: n
       ...(o.deliveryMode === 'COURIER' || o.courierFeeSom !== null ? { courierFeeSom: p.newSom, courierDsShareSom: p.shareSom } : {}),
     } });
     // He is on the way again: "Manzilga yetdim", the 10 minutes of waiting and the customer's "at the door" screen start over at the new place.
-    if (d) await tx.courierDelivery.update({ where: { id: d.id }, data: { deliveryFeeSom: p.newSom, dsShareSom: p.shareSom, feeCashSom: p.newSom, arrivedAt: null, arrivedLat: null, arrivedLng: null } });
+    if (d) await tx.courierDelivery.update({ where: { id: d.id }, data: { deliveryFeeSom: p.newSom, dsShareSom: p.shareSom, feeCashSom: doorSom(o, p.newSom), arrivedAt: null, arrivedLat: null, arrivedLng: null } });
     if (o.deliveryMode === 'TAXI' && taxi?.arrivedAt) await tx.taxiDispatch.update({ where: { id: taxi.id }, data: { arrivedAt: null, arrivedBy: null } });
 
     const details = {
-      arrived: p.arrived, roadM: p.roadM,
+      arrived: p.arrived, roadM: p.roadM, onCardSom: o.fareOnCardSom,
       from: { address: o.addressText, lat: o.deliveryLat, lng: o.deliveryLng, som: p.oldSom, shareSom: p.oldShareSom },
       to: { address: addressText, lat: input.lat, lng: input.lng, som: p.newSom, shareSom: p.shareSom },
     };
@@ -181,17 +186,19 @@ export async function changeAddress(input: AddressChangeInput & { expectedSom: n
 }
 
 const som = (n: number | null): string => (n === null ? 'narxsiz' : `${String(n).replace(/\B(?=(\d{3})+$)/g, ' ')} so‘m`);
-interface Told { code: string; restaurant: string; who: string; details: { arrived: boolean; from: { address: string; lat: number | null; lng: number | null; som: number | null }; to: { address: string; lat: number; lng: number; som: number } } }
+interface Told { code: string; restaurant: string; who: string; details: { arrived: boolean; onCardSom: number | null; from: { address: string; lat: number | null; lng: number | null; som: number | null }; to: { address: string; lat: number; lng: number; som: number } } }
 function adminText(t: Told): string {
   const place = (x: { address: string; lat: number | null; lng: number | null }): string => {
     const link = mapLinks(x.lat, x.lng)?.yandex;
     return escapeHtml(x.address) + (link ? ` (<a href="${escapeHtml(link)}">xarita</a>)` : '');
   };
-  const { from, to, arrived } = t.details;
+  const { from, to, arrived, onCardSom } = t.details;
   return [
     `📍 <b>Manzil o‘zgardi</b> #${escapeHtml(t.code)}, ${escapeHtml(t.restaurant)}`,
     `Kim o‘zgartirdi: ${escapeHtml(t.who)}`,
     `Eski: ${place(from)}`, `Yangi: ${place(to)}`,
     `Yo‘l haqi: ${som(from.som)} → <b>${som(to.som)}</b>${arrived ? ' (eski manzilga borib bo‘lgan)' : ''}`,
+    ...(onCardSom === null ? [] : to.som > onCardSom ? [`Kartada to‘langan: ${som(onCardSom)}. Eshik oldida olinadi: <b>${som(to.som - onCardSom)}</b>`]
+      : to.som < onCardSom ? [`Kartada ${som(onCardSom)} to‘langan, ${som(onCardSom - to.som)} ortiqcha: mijozga qaytarish kerak bo‘lishi mumkin.`] : ['Yo‘l haqi kartada to‘langan.']),
   ].join('\n');
 }

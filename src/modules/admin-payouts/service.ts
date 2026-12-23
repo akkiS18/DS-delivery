@@ -64,10 +64,15 @@ export interface InProgress { restaurantId: string; name: string; orders: number
 export interface PayoutReport { days: PayoutDay[]; inProgress: InProgress[]; generatedAt: string }
 
 const som = (tiyin: bigint): number => Number(tiyin / 100n);
+/** What a refund takes from the restaurant: of a payment with the way on it, never more than the food (the way was never the restaurant's money). */
+const refundOfFoodSom = (f: { approvedAmountTiyin: bigint | null; paidAmountTiyin: bigint; order: { fareOnCardSom: number | null; totalSom: number } }): number => {
+  const back = som(f.approvedAmountTiyin ?? f.paidAmountTiyin);
+  return f.order.fareOnCardSom === null ? back : Math.min(back, f.order.totalSom);
+};
 /** The food money of one order, with what was paid extra for a changed order; what was given back stands among the refunds. */
-const collectedFoodSom = (o: { totalSom: number; courierFeeSom: number | null; payment: { amountTiyin: bigint } | null; shortages: Array<{ extraSom: number }> }): number =>
+const collectedFoodSom = (o: { totalSom: number; courierFeeSom: number | null; fareOnCardSom: number | null; payment: { amountTiyin: bigint } | null; shortages: Array<{ extraSom: number }> }): number =>
   o.shortages.reduce((s, x) => s + x.extraSom, 0) + (
-    o.courierFeeSom !== null ? o.totalSom : (o.payment ? som(o.payment.amountTiyin) : 0));
+    o.courierFeeSom !== null || o.fareOnCardSom !== null ? o.totalSom : (o.payment ? som(o.payment.amountTiyin) : 0));
 
 import { DateRangeError, MAX_RANGE_DAYS, dateRangeDays } from '../admin-today/history-query.js';
 
@@ -107,7 +112,7 @@ export async function payoutReport(days = 7, now = new Date(), restaurantId?: st
         orderId: true, createdAt: true,
         order: {
           select: {
-            totalSom: true, courierFeeSom: true, shortages: { where: { status: 'KEPT', extraSom: { gt: 0 } }, select: { extraSom: true } },
+            totalSom: true, courierFeeSom: true, fareOnCardSom: true, shortages: { where: { status: 'KEPT', extraSom: { gt: 0 } }, select: { extraSom: true } },
             restaurantId: true, restaurant: { select: { name: true } }, commission: { select: { amountSom: true, waiver: { select: { id: true } } } },
             payment: { select: { status: true, amountTiyin: true } },
             supportTickets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, ...CUSTOMER_SPOKE }, select: { id: true }, take: 1 },
@@ -120,11 +125,11 @@ export async function payoutReport(days = 7, now = new Date(), restaurantId?: st
         status: { in: ['SENT', 'DISPUTED', 'CONFIRMED'] }, sentAt: { gte: from, lt: to },
         order: { ...only, status: 'COMPLETED', ...DS_COLLECTED_ORDER },
       },
-      select: { sentAt: true, approvedAmountTiyin: true, paidAmountTiyin: true, order: { select: { restaurantId: true, restaurant: { select: { name: true } } } } },
+      select: { sentAt: true, approvedAmountTiyin: true, paidAmountTiyin: true, order: { select: { restaurantId: true, totalSom: true, fareOnCardSom: true, restaurant: { select: { name: true } } } } },
     }),
     db.order.findMany({
       where: { ...only, status: { in: [...IN_PROGRESS] }, ...DS_COLLECTED_CLEARED },
-      select: { totalSom: true, courierFeeSom: true, shortages: { where: { status: 'KEPT', extraSom: { gt: 0 } }, select: { extraSom: true } }, restaurantId: true, restaurant: { select: { name: true } }, payment: { select: { amountTiyin: true } } },
+      select: { totalSom: true, courierFeeSom: true, fareOnCardSom: true, shortages: { where: { status: 'KEPT', extraSom: { gt: 0 } }, select: { extraSom: true } }, restaurantId: true, restaurant: { select: { name: true } }, payment: { select: { amountTiyin: true } } },
     }),
     db.payoutMark.findMany({ where: { ...only, revokedAt: null, day: { gte: fromKey, lte: toKey } }, select: { restaurantId: true, day: true, amountSom: true, createdAt: true } }),
   ]);
@@ -153,7 +158,7 @@ export async function payoutReport(days = 7, now = new Date(), restaurantId?: st
   }
   for (const f of refunds) {
     if (!f.sentAt) continue;
-    slot(dateKey(f.sentAt), f.order.restaurantId, f.order.restaurant.name).refundsSom += som(f.approvedAmountTiyin ?? f.paidAmountTiyin);
+    slot(dateKey(f.sentAt), f.order.restaurantId, f.order.restaurant.name).refundsSom += refundOfFoodSom(f);
   }
 
   const outDays: PayoutDay[] = [];
@@ -194,7 +199,7 @@ export async function payoutDayDetail(date: string, restaurantId: string): Promi
         orderId: true, createdAt: true,
         order: {
           select: {
-            code: true, totalSom: true, courierFeeSom: true, shortages: { where: { status: 'KEPT', extraSom: { gt: 0 } }, select: { extraSom: true } }, restaurant: { select: { name: true } }, commission: { select: { amountSom: true, waiver: { select: { id: true } } } },
+            code: true, totalSom: true, courierFeeSom: true, fareOnCardSom: true, shortages: { where: { status: 'KEPT', extraSom: { gt: 0 } }, select: { extraSom: true } }, restaurant: { select: { name: true } }, commission: { select: { amountSom: true, waiver: { select: { id: true } } } },
             payment: { select: { status: true, amountTiyin: true } },
             supportTickets: { where: { status: { in: ['OPEN', 'IN_PROGRESS'] }, ...CUSTOMER_SPOKE }, select: { id: true }, take: 1 },
           },
@@ -207,7 +212,7 @@ export async function payoutDayDetail(date: string, restaurantId: string): Promi
         order: { restaurantId, status: 'COMPLETED', ...DS_COLLECTED_ORDER },
       },
       orderBy: { sentAt: 'asc' },
-      select: { number: true, status: true, sentAt: true, approvedAmountTiyin: true, paidAmountTiyin: true, order: { select: { code: true, restaurant: { select: { name: true } } } } },
+      select: { number: true, status: true, sentAt: true, approvedAmountTiyin: true, paidAmountTiyin: true, order: { select: { code: true, totalSom: true, fareOnCardSom: true, restaurant: { select: { name: true } } } } },
     }),
   ]);
   const seen = new Set<string>();
@@ -222,7 +227,7 @@ export async function payoutDayDetail(date: string, restaurantId: string): Promi
   }
   const refundLines: DayDetail['refunds'] = refunds
     .filter(f => f.sentAt !== null)
-    .map(f => ({ number: f.number, orderCode: f.order.code, at: f.sentAt!.toISOString(), amountSom: som(f.approvedAmountTiyin ?? f.paidAmountTiyin), status: f.status }));
+    .map(f => ({ number: f.number, orderCode: f.order.code, at: f.sentAt!.toISOString(), amountSom: refundOfFoodSom(f), status: f.status }));
   if (!orders.length && !refundLines.length) return null;
   const name = events[0]?.order.restaurant.name ?? refunds[0]!.order.restaurant.name;
   const collectedSom = orders.reduce((s, o) => s + o.collectedSom, 0);

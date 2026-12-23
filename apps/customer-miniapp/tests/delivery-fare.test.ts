@@ -24,9 +24,11 @@ describe('the price of the way at checkout', () => {
     expect(surgeTexts({ ...fare, reason: 'NEW' as never })!.short).toContain('Ortiqcha yuklama');
   });
   it('the way is never on the card', () => {
-    expect(moneySplit({ carrier: true, cash: false, foodSom: 94_000, fare })).toEqual({ food: 'Kartaga 94 000 so‘m', way: 'Kuryerga 17 500 so‘m' });
-    expect(moneySplit({ carrier: true, cash: true, foodSom: 94_000, fare })).toEqual({ food: 'Taom 94 000 so‘m', way: 'Yo‘l haqi 17 500 so‘m' });
-    expect(moneySplit({ carrier: true, cash: false, foodSom: 94_000, fare: null })!.way).toBe('Yo‘l haqi alohida');
+    expect(moneySplit({ carrier: true, cash: false, foodSom: 94_000, fare })).toEqual({ food: '94 000 so‘m', km: '3,6\u00a0km', wayPrice: '17 500 so‘m', total: '111 500 so‘m', note: 'Taom puli kartaga, kuryer puli o‘ziga beriladi' });
+    expect(moneySplit({ carrier: true, cash: true, foodSom: 94_000, fare })!.note).toBe('Hammasini kuryerga naqd berasiz');
+    expect(moneySplit({ carrier: true, cash: false, foodSom: 94_000, fare: { ...fare, onCard: true } })).toMatchObject({ total: '111 500 so‘m', note: 'Hammasi bitta to‘lovda, kartaga' });
+    expect(moneySplit({ carrier: true, cash: true, foodSom: 94_000, fare: { ...fare, onCard: true } })!.note).toBe('Hammasini kuryerga naqd berasiz');
+    expect(moneySplit({ carrier: true, cash: false, foodSom: 94_000, fare: null })).toMatchObject({ wayPrice: null, total: null });
     expect(moneySplit({ carrier: false, cash: true, foodSom: 94_000, fare })).toBeNull();
   });
   it('asks again only when nothing but the price of the way moved', () => {
@@ -44,6 +46,13 @@ describe('what the customer hands over at the door', () => {
     expect(doorPay(o('CARD', { feeSom: 17_500, note: 'TAXI_TARIFF', payAtDoor: true }), 0)).toEqual(['Unga 17 500 so‘m berasiz']);
     expect(doorPay(o('CASH', { feeSom: 17_500, note: 'TAXI_TARIFF', payAtDoor: true }), 94_000)).toEqual(['Unga taom uchun 94 000 so‘m, yo‘l uchun 17 500 so‘m berasiz']);
     expect(doorPay(o('CARD', { feeSom: 17_500, note: 'DS_COURIER', payAtDoor: true }), 0)).toEqual(['Unga 17 500 so‘m berasiz']);
+  });
+  it('a way paid by card asks for nothing, or only for the difference after a changed address', () => {
+    const paid = { feeSom: 17_500, note: 'TAXI_TARIFF' as const, payAtDoor: false, onCardSom: 17_500, doorSom: 0 };
+    expect(doorPay(o('CARD', paid), 0)).toEqual([]);
+    const more = { ...paid, feeSom: 22_000, payAtDoor: true, doorSom: 4_500 };
+    expect(doorPay(o('CARD', more), 0)).toEqual(['Unga yana 4 500 so‘m berasiz']);
+    expect(addressChangeText({ delivery: more, addressChange: { at: '', oldFeeSom: 17_500 } })).toBe('Yo‘l haqi: 22 000 so‘m (avval 17 500 so‘m). Farqini kuryerga berasiz: 4 500 so‘m');
   });
   it('older orders keep their words; a fee already paid by card is not asked again', () => {
     expect(doorPay(o('CARD', { feeSom: null, note: 'TAXI_TARIFF' }), 0)).toEqual(['Yo‘l haqini o‘ziga berasiz']);

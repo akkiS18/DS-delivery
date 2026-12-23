@@ -35,7 +35,7 @@ export interface CardOrder {
   code: string; status: string; deliveryMode: string; prepChosenMinutes: number | null;
   rejectReason: string | null; cancelReason: string | null;
   shortages?: Array<{ status: string; refundSom: number; extraSom: number }>;
-  totalSom: number; feeRuleCode: string | null; serviceFeeSom: number | null; courierFeeSom: number | null; taxiFareSom?: number | null; deliveryPreference?: string;
+  totalSom: number; feeRuleCode: string | null; serviceFeeSom: number | null; courierFeeSom: number | null; taxiFareSom?: number | null; fareOnCardSom?: number | null; deliveryPreference?: string;
   restaurant: { name: string; pickupAddress: string | null };
   payment: { status: string; method: string } | null;
   taxiDispatches: Array<{ status: string }>;
@@ -96,7 +96,9 @@ export function renderOrderCard(o: CardOrder, news?: string): string {
   const steps = progress(o, state);
   // Nothing is promised while the restaurant may still bring it on foot, for free.
   const atDoor = o.deliveryPreference === 'WALK_OK' && o.deliveryMode === 'TAXI' && !o.taxiDispatches.length ? null : o.taxiFareSom ?? null; // the price of the way, handed over at the door: never a part of the sum
-  const courier = o.deliveryMode === 'COURIER' && o.courierFeeSom !== null && atDoor === null;
+  const onCard = o.payment?.method === 'CASH' ? null : o.fareOnCardSom ?? null; // paid by card with the food
+  const way = o.deliveryMode === 'COURIER' && o.courierFeeSom !== null && atDoor === null ? o.courierFeeSom : onCard;
+  const door = atDoor === null || onCard === null ? atDoor : atDoor > onCard ? atDoor - onCard : null;
   return [
     escapeHtml(news ?? headline(o, state)),
     '',
@@ -104,17 +106,17 @@ export function renderOrderCard(o: CardOrder, news?: string): string {
     ...shown.map(i => `${i.quantity} × ${escapeHtml(i.name.slice(0, 80))} — ${i.subtotalSom > 0 ? som(i.subtotalSom) : 'bepul'}`),
     ...(o.items.length > shown.length ? [`… yana ${o.items.length - shown.length} xil`] : []),
     ...(platform && platform.chargedSom > 0 ? [`Platforma xizmati — ${som(platform.chargedSom)}`] : []),
-    ...(courier ? [`Yetkazish — ${som(o.courierFeeSom!)}`] : []),
-    `<b>Jami: ${som(effectiveTotalSom(o) + (courier ? o.courierFeeSom! : 0))}</b>`,
+    ...(way !== null ? [`Yetkazish — ${som(way)}`] : []),
+    `<b>Jami: ${som(effectiveTotalSom(o) + (way ?? 0))}</b>`,
     ...(o.payment?.method === 'CASH' && state !== 'DONE' && state !== 'CANCELLED' ? [`💵 Naqd: ${o.deliveryMode === 'PICKUP' ? 'restoran kassasiga' : o.deliveryMode === 'COURIER' ? 'kuryerga' : o.deliveryMode === 'SELF' ? 'restoran xodimiga' : 'haydovchiga'} berasiz.`] : []),
-    ...(atDoor !== null && (o.deliveryMode === 'TAXI' || o.deliveryMode === 'COURIER') ? [`Yo‘l haqi ${som(atDoor)}, uni kuryerga berasiz.`] : o.deliveryMode === 'TAXI' ? ['Taksi haqi bunga kirmaydi.'] : []),
+    ...(door !== null && (o.deliveryMode === 'TAXI' || o.deliveryMode === 'COURIER') ? [onCard === null ? `Yo‘l haqi ${som(door)}, uni kuryerga berasiz.` : `Manzil o‘zgargani uchun kuryerga yana ${som(door)} berasiz.`] : o.deliveryMode === 'TAXI' && way === null ? ['Taksi haqi bunga kirmaydi.'] : []),
     ...(steps.length ? ['', ...steps] : []),
   ].join('\n');
 }
 
 const stateSelect = {
   id: true, code: true, status: true, deliveryMode: true, prepChosenMinutes: true, rejectReason: true, cancelReason: true,
-  totalSom: true, feeRuleCode: true, serviceFeeSom: true, courierFeeSom: true, taxiFareSom: true, deliveryPreference: true,
+  totalSom: true, feeRuleCode: true, serviceFeeSom: true, courierFeeSom: true, taxiFareSom: true, fareOnCardSom: true, deliveryPreference: true,
   restaurant: { select: { name: true, pickupAddress: true } },
   customer: { select: { telegramUserId: true } },
   shortages: { select: { status: true, refundSom: true, extraSom: true } },

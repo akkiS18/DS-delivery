@@ -1,6 +1,7 @@
 import { isPaymentCleared } from '../payment/status.js';
 import { db } from '../../lib/db.js';
 import { isSupportAdmin } from '../support/service.js';
+import { recordTaxiDebtTx } from './ds-debt.js';
 import { createNextAttempt, nextEligibleCompany, reassignableCompanies } from './assignment.js';
 
 /**
@@ -59,6 +60,7 @@ export async function adminRecoverDispatch(input: {
           customerNotifiedAt: null, staffNotifiedAt: null, adminNotifiedAt: null },
       });
       if (moved.count !== 1) return { result: 'STALE', status: 'CHANGED' };
+      await recordTaxiDebtTx(tx, d.orderId);
       await audit('TAXI_ADMIN_DRIVER_SENT', {});
       return { result: 'DONE', action: input.action, nextDispatchId: null, companyName: d.taxiCompany.name };
     }

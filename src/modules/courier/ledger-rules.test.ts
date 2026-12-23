@@ -51,3 +51,10 @@ test('summarizeCourierLedger + planCashHandover + planCourierPayout reconcile ev
   const empty = planCourierPayout({ cardEarningDueSom: 0, dsShareDebtSom: 0, expectedSom: 1 });
   assert.deepEqual(empty, { ok: false, reason: 'NOTHING_DUE', payoutSom: 0 });
 });
+
+test('a part of the way at the door: DS owes the courier the remainder, or he owes DS what is over his own part', () => {
+  const at = (feeCashSom: number) => deliveryLedgerDeltas({ status: 'DELIVERED', deliveryFeeSom: 20_000, dsShareSom: 2_000, foodCashSom: 0, feeCashSom });
+  assert.deepEqual(at(5_500), { kind: 'DELIVERY_CASH', cardEarningDeltaSom: 12_500, cashFoodDeltaSom: 0, dsShareDebtDeltaSom: 0 });
+  assert.deepEqual(at(19_000), { kind: 'DELIVERY_CASH', cardEarningDeltaSom: 0, cashFoodDeltaSom: 0, dsShareDebtDeltaSom: 1_000 });
+  assert.deepEqual(at(20_000), { kind: 'DELIVERY_CASH', cardEarningDeltaSom: 0, cashFoodDeltaSom: 0, dsShareDebtDeltaSom: 2_000 });
+});

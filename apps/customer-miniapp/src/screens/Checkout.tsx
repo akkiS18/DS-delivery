@@ -210,6 +210,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
           : courierState.useCourier && courierState.courierPrice !== null
             ? { deliveryPreference: 'COURIER' as const, expectedDeliveryFeeSom: fee ?? courierState.courierPrice }
             : fee !== undefined ? { expectedDeliveryFeeSom: fee } : {}),
+      ...(method === 'CARD' && carrierChosen && known?.onCard && fee !== undefined ? { deliveryFeeOnCard: true as const } : {}),
     };
     try {
       const { order } = await api.createOrder(body);
@@ -383,7 +384,14 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
               : problem.kind === 'NETWORK' ? t('Internet yo‘q. Qayta bosing, buyurtma ikki marta ketmaydi.') : problem.message}
           </div></div>
         )}
-        {split && <p className="co-split"><span>{split.food}</span><span>{split.way}</span></p>}
+        {split && (
+          <dl className="co-bill">
+            <div><dt>{t('Taom')}</dt><dd>{split.food}</dd></div>
+            <div><dt>{t('Kuryer')}{split.km && <small>{split.km}</small>}</dt><dd>{split.wayPrice ?? t('alohida')}</dd></div>
+            {split.total && <div className="total"><dt>{t('Jami')}</dt><dd>{split.total}</dd></div>}
+            <p>{split.note}</p>
+          </dl>
+        )}
         <button type="button" className={`co-phone ${phone ? '' : 'ask'}`} onClick={() => { haptic.tap(); setSheet('phone'); }}>
           <Icon as={Phone} size={19} />
           <span className="mono">{phone ? formatPhone(phone) : t('Telefon raqamini kiriting')}</span>

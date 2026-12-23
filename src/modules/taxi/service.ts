@@ -4,6 +4,7 @@ import { isPaymentCleared } from '../payment/status.js';
 import { db } from '../../lib/db.js';
 import { isSupportAdmin } from '../support/service.js';
 import { accrueCommissionTx, type AccrueResult } from '../commission/ledger.js';
+import { recordTaxiDebtTx } from './ds-debt.js';
 import { createNextAttempt, eligibleCompanyWhere, nextEligibleCompany } from './assignment.js';
 import { TAXI_HOLD_MS, loadTaxiMode } from './mode.js';
 import { calculateTaxiDueAt, canFallback, operatorTransition, type OperatorAction } from './workflow.js';
@@ -167,6 +168,7 @@ export async function respondToTaxi(input: {
         details: { companyId: dispatch.taxiCompanyId, companyName: dispatch.taxiCompany.name, attemptNo: dispatch.attemptNo },
       },
     });
+    if (to === 'ASSIGNED') await recordTaxiDebtTx(tx, dispatch.orderId);
     if (to !== 'DECLINED' || !canFallback(dispatch.order.allowTaxiFallback, input.action === 'NO_TAXI')) {
       return { changed: true, finalStatus: to, fallbackCompany: null, nextDispatchId: null };
     }

@@ -1,4 +1,5 @@
-import { ADDRESS_CHANGED } from '../courier/address-change.js';
+import { ADDRESS_CHANGED } from '../courier/address-event.js';
+import { doorSom } from '../courier/door-fare.js';
 import { WHOLE_REFUND } from '../refunds/workflow.js';
 import { shortageSelect, shortageView } from '../order-shortage/state.js';
 import { effectiveTotalSom } from '../order-shortage/state.js';
@@ -357,7 +358,11 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
     platformLine: platformLineOf(o.feeRuleCode ?? null, o.serviceFeeSom ?? null),
     /** Menu value of the free units given by a 1+1 promotion (the lines priced 0 above); 0 = none. */
     promoDiscountSom: o.promoDiscountSom,
-    delivery: isCourier && deliveryFeeSom !== null
+    // onCardSom = the way was paid by card with the food; doorSom = what is still handed over at the door (a changed address). Both absent otherwise.
+    delivery: !cash && o.fareOnCardSom !== null && (deliveryFeeSom ?? taxiFeeSom) !== null
+      ? { feeSom: deliveryFeeSom ?? taxiFeeSom, note: isCourier ? 'DS_COURIER' as const : 'TAXI_TARIFF' as const,
+        payAtDoor: doorSom(o, (deliveryFeeSom ?? taxiFeeSom)!) > 0, onCardSom: o.fareOnCardSom, doorSom: doorSom(o, (deliveryFeeSom ?? taxiFeeSom)!) }
+      : isCourier && deliveryFeeSom !== null
       ? { feeSom: deliveryFeeSom, note: 'DS_COURIER' as const, payAtDoor: o.taxiFareSom !== null || (!cash && (courierActive?.feeCashSom ?? 0) > 0) }
       : { feeSom: taxiFeeSom, note: 'TAXI_TARIFF' as const, ...(taxiFeeSom !== null ? { payAtDoor: true } : {}) },
     address: o.addressText, phone: o.phoneSnapshot,

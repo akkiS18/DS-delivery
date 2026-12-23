@@ -10,7 +10,7 @@ import {
   shouldEscalateSearch,
   type DispatchCandidate,
 } from './dispatch-rules.js';
-import { dsPaysDriver } from './door-fare.js';
+import { doorSom, dsPaysDriver } from './door-fare.js';
 import type { LatLng } from './geo.js';
 import { loadBalancesForCouriers, recordTaxiFallbackExpenseTx } from './ledger.js';
 import { priceDelivery } from './quote.js';
@@ -70,6 +70,8 @@ export interface ScheduleCourierOrderInput {
   courierDsShareSom: number | null;
   /** The price of the way the customer pays at the door (door-fare.ts); null = none. */
   taxiFareSom: number | null;
+  /** The part of it already paid by card. */
+  fareOnCardSom: number | null;
   deliveryLat: number | null;
   deliveryLng: number | null;
   payment: { method: string } | null;
@@ -110,7 +112,7 @@ export async function scheduleCourierForOrder(
         deliveryFeeSom: feeSom,
         dsShareSom,
         foodCashSom: isCash ? order.totalSom : 0,
-        feeCashSom: isCash || order.taxiFareSom !== null ? feeSom : 0,
+        feeCashSom: isCash || order.taxiFareSom !== null ? doorSom(order, feeSom) : 0,
         searchStartedAt: now,
       },
     });
@@ -289,6 +291,7 @@ export async function runCourierDispatchCycle(
               createdViaBot: true,
               paymentIsTest: true,
               taxiFareSom: true,
+              fareOnCardSom: true,
               payment: { select: { method: true, status: true } },
               restaurant: { select: { name: true, pickupLat: true, pickupLng: true } },
             },
@@ -405,13 +408,13 @@ export async function runCourierDispatchCycle(
 
       // No eligible untried courier left in this round.
       if (settings.taxiBackup && !ord.paymentIsTest) {
-        const dsPaysTaxi = dsPaysDriver(ord);
+        const dsPaysTaxi = dsPaysDriver(ord, true);
         await tx.courierDelivery.update({ where: { id: delivery.id }, data: { status: 'FALLBACK_TAXI', courierId: null } });
         if (dsPaysTaxi) {
           await recordTaxiFallbackExpenseTx(tx, {
             deliveryId: delivery.id,
             orderId: ord.id,
-            customerPaidFeeSom: delivery.deliveryFeeSom,
+            customerPaidFeeSom: ord.fareOnCardSom ?? delivery.deliveryFeeSom,
           });
         }
         await tx.order.update({ where: { id: ord.id }, data: { deliveryMode: 'TAXI' } });

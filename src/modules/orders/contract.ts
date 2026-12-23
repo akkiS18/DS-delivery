@@ -65,6 +65,8 @@ export const checkoutRequestSchema = z.object({
   deliveryPreference: z.enum(['TAXI', 'WALK_OK', 'PICKUP', 'COURIER']).optional(),
   /** Client-seen courier delivery fee (checked server-side on COURIER checkout). */
   expectedDeliveryFeeSom: z.number().int().min(0).max(10_000_000).optional(),
+  /** true = the app showed one card sum, food + way (`fare.onCard` of the quote). Omitted (older apps): the way is paid at the door. */
+  deliveryFeeOnCard: z.boolean().optional(),
 }).strict().refine(x => x.deliveryPreference === 'PICKUP'
   ? x.addressId === undefined && x.address === undefined && x.taxiCompanyId === undefined
   : (x.addressId === undefined) !== (x.address === undefined), { message: 'addressId yoki address' })
@@ -84,7 +86,7 @@ export type QuoteResponse =
     pickupAvailable: boolean; pickupAddress: string | null; pickupPoint: { lat: number; lng: number } | null; courier?: CourierQuote;
     /** The customer is a short walk from the restaurant (along the streets): the app then offers only walking and pickup. null = far, or not known. */
     nearby: Nearby | null;
-    /** The price of the way by the km tariff, handed to the driver or courier at the door: never a part of any total. null = the tariff is off. */
+    /** The price of the way by the km tariff, on the card with the food when `onCard`, otherwise handed over at the door; never a part of totalSom. null = the tariff is off. */
     fare: PublicFare | null }
   | { ok: false; issues: CheckoutIssue[]; lines: CheckoutLine[]; totalSom: number; baseTotalSom: number; pricing: PublicPricing };
 
@@ -113,7 +115,7 @@ export async function quoteCheckout(input: z.infer<typeof quoteRequestSchema>, o
   if (!r.ok) return { ok: false, issues: r.issues, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing };
   const courier = await buildCourierQuote(input, r.restaurant);
   const fare = await publicFare(db, r.restaurant, input);
-  const cardTotalSom = courier.modeEnabled && courier.available && !fare?.ok ? r.totalSom + courier.priceSom : r.totalSom;
+  const cardTotalSom = courier.modeEnabled && courier.available && !fare?.ok ? r.totalSom + courier.priceSom : r.totalSom + (fare?.ok && fare.onCard ? fare.som : 0);
   return {
     ok: true, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing,
     paymentOptions: await paymentOptions({ restaurantId: input.restaurantId, totalSom: r.totalSom, cardTotalSom, isTest: opts.isTest ?? false }),
@@ -133,7 +135,7 @@ export function toPlaceOrderInput(
   req: Pick<z.infer<typeof checkoutRequestSchema>, 'checkoutKey' | 'restaurantId' | 'items' | 'expectedTotalSom' | 'expectedUnitPrices'> & {
     taxiCompanyId?: string | undefined; paymentMethod?: 'CARD' | 'CASH' | undefined;
     deliveryPreference?: 'TAXI' | 'WALK_OK' | 'PICKUP' | 'COURIER' | undefined;
-    expectedDeliveryFeeSom?: number | undefined;
+    expectedDeliveryFeeSom?: number | undefined; deliveryFeeOnCard?: boolean | undefined;
   },
   paymentMode: 'MOCK' | 'REAL',
 ): PlaceOrderInput {
@@ -145,6 +147,7 @@ export function toPlaceOrderInput(
     ...(!pickup && resolved.lat != null && resolved.lng != null ? { deliveryLat: resolved.lat, deliveryLng: resolved.lng } : {}),
     checkoutKey: req.checkoutKey, createdViaBot: true, paymentMode, paymentMethod: req.paymentMethod ?? 'CARD', ...(req.deliveryPreference ? { deliveryPreference: req.deliveryPreference } : {}), items: req.items, expectedTotalSom: req.expectedTotalSom,
     ...(req.expectedDeliveryFeeSom !== undefined ? { expectedDeliveryFeeSom: req.expectedDeliveryFeeSom } : {}),
+    ...(req.deliveryFeeOnCard ? { deliveryFeeOnCard: true } : {}),
     ...(pickup || courier ? {} : req.taxiCompanyId ? { taxiCompanyId: req.taxiCompanyId } : { autoTaxi: true }),
     ...(req.expectedUnitPrices ? { expectedUnitPrices: req.expectedUnitPrices } : {}),
   };

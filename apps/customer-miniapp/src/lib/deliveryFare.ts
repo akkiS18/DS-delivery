@@ -3,8 +3,8 @@ import { som } from './format';
 import type { DeliveryFare, FareReason, KnownFare, OrderView } from './types';
 
 /**
- * The price of the way, shown before ordering (owner 2026-12-23). It comes from the server, by car-road kilometres, and is always handed to the
- * courier at the door: it is never a part of a card transfer.
+ * The price of the way, shown before ordering (owner 2026-12-23). It comes from the server, by car-road kilometres. Paid by card it goes onto the
+ * card together with the food (`onCard`, the server decides); in cash it is handed to the courier with the rest.
  */
 export const knownFare = (f: DeliveryFare | null | undefined): KnownFare | null => (f?.ok ? f : null);
 
@@ -31,13 +31,17 @@ export function surgeTexts(f: KnownFare | null): SurgeTexts | null {
   return { short: t(r.short), name: t(r.name), why: t(r.why) };
 }
 
-export interface MoneySplit { food: string; way: string }
-/** The line over the button: what goes to the card, what to the courier. null = nobody is paid for the way (pickup, on foot). */
+/** wayPrice/total are null while the price of the way is not known: the bill then promises no total. */
+export interface MoneySplit { food: string; km: string | null; wayPrice: string | null; total: string | null; note: string }
+/** The bill over the button: the food, the courier, the total, and who gets which money. null = nobody is paid for the way (pickup, on foot). */
 export function moneySplit(x: { carrier: boolean; cash: boolean; foodSom: number; fare: KnownFare | null }): MoneySplit | null {
   if (!x.carrier) return null;
   return {
-    food: x.cash ? t('Taom {sum}', { sum: som(x.foodSom) }) : t('Kartaga {sum}', { sum: som(x.foodSom) }),
-    way: !x.fare ? t('Yo‘l haqi alohida') : x.cash ? t('Yo‘l haqi {sum}', { sum: som(x.fare.som) }) : t('Kuryerga {sum}', { sum: som(x.fare.som) }),
+    food: som(x.foodSom),
+    km: x.fare ? kmText(x.fare.roadM) : null,
+    wayPrice: x.fare ? som(x.fare.som) : null,
+    total: x.fare ? som(x.foodSom + x.fare.som) : null,
+    note: x.cash ? t('Hammasini kuryerga naqd berasiz') : x.fare?.onCard ? t('Hammasi bitta to‘lovda, kartaga') : t('Taom puli kartaga, kuryer puli o‘ziga beriladi'),
   };
 }
 
@@ -52,6 +56,7 @@ export function fareChange(x: { seen: KnownFare | null; foodSom: number; current
 export function doorPay(o: Pick<OrderView, 'delivery' | 'payment' | 'foodTotalSom'>, dueSom: number): string[] {
   const cash = o.payment?.method === 'CASH';
   const way = o.delivery.feeSom;
+  if (o.delivery.onCardSom !== undefined) return o.delivery.doorSom ? [t('Unga yana {sum} berasiz', { sum: som(o.delivery.doorSom) })] : [];
   if (o.delivery.note === 'DS_COURIER' && !o.delivery.payAtDoor) return cash ? [t('Taomga {sum} naqd berasiz', { sum: som(dueSom) })] : [];
   if (way === null) return cash ? [t('Taomga {sum} naqd berasiz', { sum: som(dueSom) }), t('Yo‘l haqi alohida')] : [t('Yo‘l haqini o‘ziga berasiz')];
   return cash ? [t('Unga taom uchun {food}, yo‘l uchun {way} berasiz', { food: som(o.foodTotalSom), way: som(way) })] : [t('Unga {sum} berasiz', { sum: som(way) })];
@@ -61,5 +66,6 @@ export function doorPay(o: Pick<OrderView, 'delivery' | 'payment' | 'foodTotalSo
 export function addressChangeText(o: Pick<OrderView, 'delivery' | 'addressChange'>): string | null {
   const now = o.delivery.feeSom, old = o.addressChange?.oldFeeSom ?? null;
   if (now === null) return null;
-  return old === null || old === now ? t('Yo‘l haqi: {sum}', { sum: som(now) }) : t('Yo‘l haqi: {sum} (avval {old})', { sum: som(now), old: som(old) });
+  const price = old === null || old === now ? t('Yo‘l haqi: {sum}', { sum: som(now) }) : t('Yo‘l haqi: {sum} (avval {old})', { sum: som(now), old: som(old) });
+  return o.delivery.onCardSom !== undefined && o.delivery.doorSom ? `${price}. ${t('Farqini kuryerga berasiz: {sum}', { sum: som(o.delivery.doorSom) })}` : price;
 }

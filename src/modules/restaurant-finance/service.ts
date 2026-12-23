@@ -79,7 +79,7 @@ export async function payoutSummary(restaurantId: string, from: Date, to: Date, 
 export async function financeSummary(restaurantId: string, q: { from?: string; to?: string }) {
   const { from, to } = range(q);
   const orderWhere: Prisma.OrderWhereInput = { restaurantId, paymentIsTest: false, createdAt: { gte: from, lt: to } };
-  const [orderGroups, payGroups, platformPayGroups, refundRows, openRefunds, accruedPeriod, outstanding, missing, withRefund, netted, payout] = await Promise.all([
+  const [orderGroups, payGroups, platformPayGroups, refundRows, openRefunds, accruedPeriod, outstanding, missing, withRefund, netted, payout, ways] = await Promise.all([
     db.order.groupBy({ by: ['status'], where: orderWhere, _count: { _all: true }, _sum: { totalSom: true } }),
     db.payment.groupBy({ by: ['status'], where: { isTest: false, order: { is: orderWhere } }, _count: { _all: true }, _sum: { amountTiyin: true } }),
     // Paid onto the PLATFORM's own cards: the money is with the platform until the daily payout, so it is not "received" by the restaurant.
@@ -99,6 +99,8 @@ export async function financeSummary(restaurantId: string, q: { from?: string; t
     db.commissionEntry.count({ where: { restaurantId, order: { refundRequests: { some: { ...WHOLE_REFUND, status: { not: 'REJECTED' } } } } } }),
     db.commissionEntry.aggregate({ where: { restaurantId, waiver: null, ...PLATFORM_COLLECTED }, _count: { _all: true }, _sum: { amountSom: true } }),
     payoutSummary(restaurantId, from, to),
+    // The way paid by card together with the food is not the restaurant's money: taken out of the sums below.
+    db.order.findMany({ where: { ...orderWhere, fareOnCardSom: { gt: 0 } }, select: { fareOnCardSom: true, payment: { select: { status: true } } } }),
   ]);
 
   const orders = { completed: { count: 0, totalSom: 0 }, cancelled: { count: 0, totalSom: 0 }, inProgress: { count: 0, totalSom: 0 } };
@@ -109,6 +111,7 @@ export async function financeSummary(restaurantId: string, q: { from?: string; t
   const sumOf = (groups: typeof payGroups, statuses: string[]) => {
     let count = 0; let tiyin = 0n;
     for (const g of groups) if (statuses.includes(g.status)) { count += g._count._all; tiyin += g._sum.amountTiyin ?? 0n; }
+    for (const w of ways) if (w.payment && statuses.includes(w.payment.status)) tiyin -= BigInt(w.fareOnCardSom!) * 100n;
     return { count, tiyin };
   };
   const pay = (statuses: string[]) => { const s = sumOf(payGroups, statuses); return { count: s.count, som: tiyinToSom(s.tiyin) }; };
@@ -181,7 +184,7 @@ export async function financeOrders(restaurantId: string, q: { from?: string; to
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: q.limit + 1,
     select: {
-      id: true, code: true, status: true, totalSom: true, createdAt: true,
+      id: true, code: true, status: true, totalSom: true, fareOnCardSom: true, createdAt: true,
       payment: { select: { status: true, isTest: true, amountTiyin: true } },
       commission: { select: { amountSom: true, accruedAt: true } },
       refundRequests: { where: WHOLE_REFUND, orderBy: { requestedAt: 'desc' }, take: 1, select: { status: true, confirmedByType: true } },
@@ -196,7 +199,7 @@ export async function financeOrders(restaurantId: string, q: { from?: string; to
       const refund = o.refundRequests[0];
       return {
         code: o.code, status: o.status, bucket, totalSom: o.totalSom, createdAt: iso(o.createdAt),
-        payment: { state: paymentState(o.payment), receivedSom: received ? tiyinToSom(o.payment!.amountTiyin) : 0 },
+        payment: { state: paymentState(o.payment), receivedSom: received ? tiyinToSom(o.payment!.amountTiyin) - (o.fareOnCardSom ?? 0) : 0 },
         commission: o.commission
           ? { state: 'ACCRUED', amountSom: o.commission.amountSom, accruedAt: iso(o.commission.accruedAt) }
           : { state: bucket === 'cancelled' ? 'NOT_APPLICABLE' : bucket === 'completed' ? 'NEEDS_REVIEW' : 'PENDING_DELIVERY_CONFIRMATION', amountSom: 0 },

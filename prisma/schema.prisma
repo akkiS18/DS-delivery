@@ -378,6 +378,8 @@ model Order {
   pickedUpAt                 DateTime?            @db.Timestamptz(3)
   /// What the customer pays the taxi driver (km tariff), frozen at checkout; never part of totalSom. NULL = no price known.
   taxiFareSom                Int?
+  /// The part of the card payment that is the price of the way (platform card; DS pays the driver), frozen at checkout. NULL = paid at the door.
+  fareOnCardSom              Int?
   courierFeeSom              Int?
   courierDsShareSom          Int?
   courierFromZoneId          String?
@@ -1729,8 +1731,9 @@ model CourierTrackPoint {
 /// DS Kuryer K5: records card orders that fell back to taxi where DS covers the taxi fare (Decision 24).
 model CourierTaxiFallback {
   id                 String          @id @default(cuid())
-  deliveryId         String          @unique
-  delivery           CourierDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  /// NULL = the order went straight to a taxi (the way was paid by card).
+  deliveryId         String?         @unique
+  delivery           CourierDelivery? @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
   orderId            String
   order              Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
   customerPaidFeeSom Int

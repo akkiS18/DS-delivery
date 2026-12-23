@@ -376,7 +376,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
           text: assigned || o.stage === 'TAXI_ACCEPTED' ? t('Kuryer {name}ga kelyapti', { name }) : o.stage === 'TAXI_REQUESTED' ? t('Kuryer chaqirildi') : t('Kuryer chaqirilyapti'), extra: courier, foot: quick };
       }
       case 'ROAD':
-        return { art: way(false), title: t('Kuryer yo‘lda'), text: o.delivery.note === 'DS_COURIER' ? t('{name}dan chiqdi', { name }) : t('{name}dan chiqdi. Yo‘l haqini o‘ziga berasiz.', { name }), extra: courier, foot: quick };
+        return { art: way(false), title: t('Kuryer yo‘lda'), text: o.delivery.note === 'DS_COURIER' || o.delivery.onCardSom !== undefined ? t('{name}dan chiqdi', { name }) : t('{name}dan chiqdi. Yo‘l haqini o‘ziga berasiz.', { name }), extra: courier, foot: quick };
       case 'WALKING':
         return { art: way(true), title: t('{name} olib kelyapti', { name }), text: t('Piyoda yo‘lda, yo‘l haqi yo‘q'), foot: quick };
       case 'SEARCHING':
