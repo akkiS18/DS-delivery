@@ -38,6 +38,7 @@ export interface TodayOrderView {
   restaurantId: string;
   restaurantName: string;
   restaurantPhone: string | null;
+  restaurantPhone2: string | null;
   totalSom: number;
   /** "A dish ran out": what the restaurant asked and what became of it. */
   shortage: ReturnType<typeof shortageView>;
@@ -101,7 +102,7 @@ export const ORDER_SELECT = {
   addressText: true, deliveryLat: true, deliveryLng: true, deliveryMode: true, deliveryPreference: true,
   acceptedAt: true, paymentVerifiedAt: true, readyAt: true, selfDeliveredAt: true, pickedUpAt: true, customerReceivedAt: true,
   cancelledAt: true, cancelReason: true, rejectedAt: true, rejectReason: true,
-  restaurant: { select: { name: true, pickupPhone: true, pickupLat: true, pickupLng: true } },
+  restaurant: { select: { name: true, pickupPhone: true, pickupPhone2: true, pickupLat: true, pickupLng: true } },
   taxiCompany: { select: { name: true } },
   payment: { select: { method: true, status: true } },
   items: { where: { supersededAt: null }, orderBy: { id: 'asc' }, select: { name: true, quantity: true, subtotalSom: true } },
@@ -238,6 +239,7 @@ export async function mapOrderRows(rows: Row[]): Promise<TodayOrderView[]> {
       restaurantId: o.restaurantId,
       restaurantName: o.restaurant.name,
       restaurantPhone: o.restaurant.pickupPhone,
+      restaurantPhone2: o.restaurant.pickupPhone2,
       totalSom: effectiveTotalSom(o),
       shortage: shortageView(o.shortages),
       paid: isPaid(o),

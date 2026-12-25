@@ -16,7 +16,7 @@ const createSchema = z.object({
   pickupAddress: z.string().max(400),
   pickupPhone: z.string().max(30).optional(),
 }).strict();
-const contactSchema = z.object({ pickupAddress: z.string().max(400), pickupPhone: z.string().max(30) }).strict();
+const contactSchema = z.object({ pickupAddress: z.string().max(400), pickupPhone: z.string().max(30), pickupPhone2: z.string().max(30).optional() }).strict();
 const staffSchema = z.object({ telegramId: z.string().regex(/^\d{1,20}$/) }).strict();
 const removeSchema = z.object({ expected: z.enum(['DELETE', 'ARCHIVE']) }).strict();
 
@@ -67,8 +67,8 @@ export async function adminProvisionRoutes(app: FastifyInstance): Promise<void> 
     try {
       const r = await updateRestaurantContactByAdmin({ adminId: s.telegramUserId, restaurantId: id, ...body });
       if (r.result === 'NOT_FOUND') return reply.code(404).send({ error: 'NOT_FOUND' });
-      if (r.result === 'CHANGED') await notifyAdmins(`📞 ${r.name}: telefon ${r.phone ?? 'yo‘q'}, manzil: ${r.address} — DS Admin ilovasi.`);
-      return { ok: true, result: r.result, name: r.name, phone: r.phone, address: r.address };
+      if (r.result === 'CHANGED') await notifyAdmins(`📞 ${r.name}: telefon ${r.phone ?? 'yo‘q'}${r.phone2 ? `, 2-telefon ${r.phone2}` : ''}, manzil: ${r.address} — DS Admin ilovasi.`);
+      return { ok: true, result: r.result, name: r.name, phone: r.phone, phone2: r.phone2, address: r.address };
     } catch (e) {
       const code = e instanceof Error ? INPUT_ERRORS[e.message] : undefined;
       if (code) return reply.code(400).send({ error: code });

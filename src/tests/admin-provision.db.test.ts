@@ -144,6 +144,19 @@ test('phone and address: shown in the list, edited, cleaned, audited with the ol
   assert.equal((await put('Yangi manzil 5', '')).json().phone, null, 'an empty phone removes it');
 });
 
+test('second phone: saved for the administrator, kept when an older app does not send it, moves up when the first is removed', async () => {
+  const r = await create(`Contact2 ${tag}`);
+  const phones = async () => { const x = (await api('GET', '/restaurants')).json().restaurants.find((v: { id: string }) => v.id === r.id); return [x.phone, x.phone2]; };
+  const put = (body: Record<string, string>) => api('PUT', `/restaurants/${r.id}/contact`, { pickupAddress: 'Manzil 1', ...body });
+  assert.deepEqual(await phones(), ['+998901234567', null]);
+  assert.equal((await put({ pickupPhone: '901234567', pickupPhone2: '97 030-00-00' })).json().phone2, '+998970300000');
+  assert.equal((await put({ pickupPhone: '901234567', pickupPhone2: 'telefon' })).json().error, 'PHONE_INVALID');
+  await put({ pickupPhone: '901234568' });
+  assert.deepEqual(await phones(), ['+998901234568', '+998970300000'], 'an older app keeps the second phone');
+  await put({ pickupPhone: '', pickupPhone2: '970300000' });
+  assert.deepEqual(await phones(), ['+998970300000', null]);
+});
+
 test('password reset: a new password, old sessions signed out, unknown id is 404', async () => {
   const r = await create(`Parol ${tag}`);
   await db.restaurantSession.create({ data: { restaurantId: r.id, passwordVersion: 1, tokenHash: hashToken(randomBytes(32).toString('base64url')), expiresAt: new Date(Date.now() + 3_600_000) } });

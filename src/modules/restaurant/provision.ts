@@ -3,6 +3,7 @@ import { db } from '../../lib/db.js';
 import { isSupportAdmin } from '../support/service.js';
 import { setRestaurantPassword } from '../restaurant-auth/service.js';
 import { assertPasswordPolicy } from '../restaurant-auth/password.js';
+import { orderPhones } from './contact-phones.js';
 import { setRestaurantImage, validateRestaurantImage } from './image.js';
 
 /**
@@ -83,28 +84,32 @@ export async function createRestaurantByAdmin(input: ProvisionInput): Promise<{ 
   return { slug: restaurant.slug, name, password, hasImage: Boolean(input.image) };
 }
 
-export type UpdateContactResult = { result: 'CHANGED' | 'UNCHANGED'; name: string; phone: string | null; address: string } | { result: 'NOT_FOUND' };
+export type UpdateContactResult = { result: 'CHANGED' | 'UNCHANGED'; name: string; phone: string | null; phone2: string | null; address: string } | { result: 'NOT_FOUND' };
 
 /**
  * The phone and pick-up address of an existing restaurant (owner request 2026-12-20: they could only be typed while adding it). The same phone is what the
  * taxi driver, the courier and the customer's order screen show. An empty phone removes it. The audit row keeps the old and the new values.
+ * [pickupPhone2] is a second number for the administrator only; undefined (an older app) keeps the stored one.
  */
-export async function updateRestaurantContactByAdmin(input: { adminId: string; restaurantId: string; pickupAddress: string; pickupPhone: string }): Promise<UpdateContactResult> {
+export async function updateRestaurantContactByAdmin(input: { adminId: string; restaurantId: string; pickupAddress: string; pickupPhone: string; pickupPhone2?: string | undefined }): Promise<UpdateContactResult> {
   requireAdmin(input.adminId);
   const address = input.pickupAddress.trim().slice(0, 200);
   if (address.length < 3) throw new Error('MANZIL_QISQA');
-  const phone = cleanRestaurantPhone(input.pickupPhone);
+  const typed = cleanRestaurantPhone(input.pickupPhone);
+  const typed2 = input.pickupPhone2 === undefined ? undefined : cleanRestaurantPhone(input.pickupPhone2);
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "Restaurant" WHERE "id" = ${input.restaurantId} FOR UPDATE`;
-    const before = await tx.restaurant.findUnique({ where: { id: input.restaurantId }, select: { name: true, pickupPhone: true, pickupAddress: true } });
+    const before = await tx.restaurant.findUnique({ where: { id: input.restaurantId }, select: { name: true, pickupPhone: true, pickupPhone2: true, pickupAddress: true } });
     if (!before) return { result: 'NOT_FOUND' } as const;
-    if (before.pickupPhone === phone && before.pickupAddress === address) return { result: 'UNCHANGED', name: before.name, phone, address } as const;
-    await tx.restaurant.update({ where: { id: input.restaurantId }, data: { pickupPhone: phone, pickupAddress: address } });
+    const { phone, phone2 } = orderPhones(typed, typed2 === undefined ? before.pickupPhone2 : typed2);
+    if (before.pickupPhone === phone && before.pickupPhone2 === phone2 && before.pickupAddress === address) return { result: 'UNCHANGED', name: before.name, phone, phone2, address } as const;
+    await tx.restaurant.update({ where: { id: input.restaurantId }, data: { pickupPhone: phone, pickupPhone2: phone2, pickupAddress: address } });
+    const second = before.pickupPhone2 !== null || phone2 !== null; // the second phone is in the audit row only where there is one
     await tx.adminAuditEvent.create({ data: {
       actorId: input.adminId, action: 'RESTAURANT_CONTACT_UPDATED', targetType: 'Restaurant', targetId: input.restaurantId,
-      details: { from: { phone: before.pickupPhone, address: before.pickupAddress }, to: { phone, address } },
+      details: { from: { phone: before.pickupPhone, ...(second ? { phone2: before.pickupPhone2 } : {}), address: before.pickupAddress }, to: { phone, ...(second ? { phone2 } : {}), address } },
     } });
-    return { result: 'CHANGED', name: before.name, phone, address } as const;
+    return { result: 'CHANGED', name: before.name, phone, phone2, address } as const;
   });
 }
 

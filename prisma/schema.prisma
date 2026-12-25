@@ -42,6 +42,8 @@ model Restaurant {
   pickupLat           Float?
   pickupLng           Float?
   pickupPhone         String?
+  /// A second phone for the administrator only (owner request 2026-12-25); customers, taxi and couriers get pickupPhone.
+  pickupPhone2        String?
   createdAt           DateTime              @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
   categories          Category[]
