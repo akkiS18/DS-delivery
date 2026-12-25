@@ -414,11 +414,11 @@ h1, h2, h3, p { margin: 0; }
 .bub-sun { position: absolute; left: 20%; top: 10%; width: 92%; aspect-ratio: 1; border-radius: 50%; background: currentColor; opacity: 0.1; }
 .bub-dish { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
 /* The picture is centred on the dish point and fits its box, whatever its proportions. */
-.bub-dish img { position: absolute; left: 0; top: 0; width: var(--dw); height: var(--dh); transform: translate(-50%, -50%); object-fit: contain; filter: drop-shadow(0 14px 12px rgba(0, 0, 0, 0.28)); -webkit-user-drag: none; }
+.bub-dish > img { position: absolute; left: 0; top: 0; width: var(--dw); height: var(--dh); transform: translate(-50%, -50%); object-fit: contain; filter: drop-shadow(0 14px 12px rgba(0, 0, 0, 0.28)); -webkit-user-drag: none; }
 .bub-slide.flat { --bb: #08392b; --bi: #ffffff; }
-.bub-slide.flat .bub-dish img { width: 100%; height: auto; aspect-ratio: 2 / 1; object-fit: cover; filter: none; }
-.bub-slide.on .bub-dish img { animation: bub-float 4.4s ease-in-out infinite; }
-.bub-slide.flat .bub-dish img { animation: none; }
+.bub-slide.flat .bub-dish > img { width: 100%; height: auto; aspect-ratio: 2 / 1; object-fit: cover; filter: none; }
+.bub-slide.on .bub-dish > img { animation: bub-float 4.4s ease-in-out infinite; }
+.bub-slide.flat .bub-dish > img { animation: none; }
 @keyframes bub-float { 0%, 100% { transform: translate(-50%, -50%); } 50% { transform: translate(-50%, calc(-50% - 7px)) rotate(-0.8deg); } }
 .bub-text { position: absolute; inset: 0; width: 100%; padding: 20px; border: 0; background: none; color: inherit; font: inherit; text-align: left; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; -webkit-tap-highlight-color: transparent; }
 .bub-top { display: flex; flex-direction: column; gap: 2px; max-width: 100%; }
@@ -432,6 +432,34 @@ h1, h2, h3, p { margin: 0; }
 .bub-old i { position: absolute; left: 5px; right: 5px; top: 52%; height: 2px; border-radius: 2px; background: currentColor; transform-origin: 0 50%; }
 .bub-sum { font-size: clamp(26px, calc(20vw - 38px), 44px); font-weight: 900; letter-spacing: -0.04em; line-height: 1; color: var(--bp); white-space: nowrap; }
 .bub-sum small { font-size: 17px; font-weight: 700; letter-spacing: 0; }
+/* "Get the new app" slides (AppSlides.tsx): the icon, the notification, the courier price. Their colours are fixed, like the other slides'. */
+.tone-app-store { --bb: #0a7f5a; --bi: #ffffff; --cb: #ffffff; --ci: #05553c; }
+.tone-app-push { --bb: #e6eaed; --bi: #14201c; --cb: #087f5b; --ci: #ffffff; }
+.tone-app-price { --bb: #d3e85f; --bi: #17230a; --cb: #17230a; --ci: #ffffff; }
+.bub-app .bub-title { max-width: 318px; font-size: clamp(25px, 8.9vw, 33px); font-weight: 800; line-height: 1.06; white-space: normal; text-wrap: balance; }
+.tone-app-store .bub-title { width: 100%; max-width: none; font-size: clamp(18px, 6.7vw, 27px); text-align: center; white-space: nowrap; }
+.tone-app-price .bub-title { font-size: clamp(23px, 8vw, 30px); }
+.app-mark { position: absolute; left: -10%; top: 28%; width: 131%; opacity: 0.13; }
+.app-art { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); }
+.bub-slide.on .app-icon, .bub-slide.on .app-push { animation: bub-float 4.4s ease-in-out infinite; }
+.app-icon img { display: block; width: clamp(100px, 34vw, 126px); height: auto; border-radius: 25%; box-shadow: 0 20px 40px rgba(0, 45, 30, 0.35); }
+.app-push { width: calc(100% - 40px); max-width: 380px; }
+.app-push::before { content: ''; position: absolute; left: 14px; right: 14px; bottom: -10px; height: 40px; border-radius: 22px; background: #f6f8f9; }
+.app-push-card { position: relative; display: flex; align-items: center; gap: 11px; padding: 13px 14px; border-radius: 22px; background: white; color: #3d4a45; box-shadow: 0 14px 34px rgba(20, 32, 28, 0.14); font-size: clamp(12px, 3.7vw, 14px); line-height: 1.28; }
+.app-push-card img { flex: none; width: clamp(34px, 11vw, 42px); height: clamp(34px, 11vw, 42px); border-radius: 10px; border: 1px solid #e4e9e6; }
+.app-push-card > div { flex: 1; min-width: 0; }
+.app-push-card p:first-child { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 2px; font-size: clamp(13px, 4vw, 15px); white-space: nowrap; color: #14201c; }
+.app-push-card p:first-child span { flex: none; font-size: 12px; color: #66716c; }
+.app-price { width: calc(100% - 40px); color: var(--bi); }
+.app-sum { white-space: nowrap; font-size: clamp(17px, 5.6vw, 22px); font-weight: 700; }
+.app-sum b { margin-left: -3px; font-size: clamp(58px, 20vw, 74px); font-weight: 900; letter-spacing: -0.06em; line-height: 1; }
+.app-sum.long b { font-size: clamp(46px, 16vw, 62px); }
+.app-way { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.app-way i { flex: 1; min-width: 14px; border-top: 3px dotted currentColor; opacity: 0.55; }
+.app-from { overflow: hidden; text-overflow: ellipsis; }
+.bub-app .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bub-cta { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px 0 16px; border-radius: 999px; background: var(--cb); color: var(--ci); font-size: 16px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+.bub-text:active .bub-cta { transform: scale(0.97); }
 .bub-ring { position: absolute; z-index: 20; right: 7px; bottom: 9px; width: 92px; height: 92px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--bi, #fff); -webkit-tap-highlight-color: transparent; }
 .bub-ring svg { display: block; }
 .bub-text:focus-visible, .bub-ring:focus-visible { outline: 3px solid var(--bi, #fff); outline-offset: -5px; border-radius: 32px; }
@@ -1064,6 +1092,6 @@ h1, h2, h3, p { margin: 0; }
 .sk-chat-bubble.out { align-self: flex-end; background: var(--mint-soft); }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton, .img-shimmer, .sk-bar, .sk-rest-head, .sk-cat-card, .bub-slide.on .bub-dish img, .tabbar button.on .ti, .tabbar button.on .ti-cut [pathLength] { animation: none; }
+  .skeleton, .img-shimmer, .sk-bar, .sk-rest-head, .sk-cat-card, .bub-slide.on .bub-dish > img, .bub-slide.on .app-art, .tabbar button.on .ti, .tabbar button.on .ti-cut [pathLength] { animation: none; }
   .img-fade { transition: none; }
 }

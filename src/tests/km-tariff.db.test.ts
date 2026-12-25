@@ -16,6 +16,7 @@ import { placeOrder } from '../modules/orders/service.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { renderOrderCard, type CardOrder } from '../bot/order-card.js';
 import { customerOrderView, loadCustomerOrder } from '../modules/miniapp/views.js';
+import { homeFare } from '../modules/miniapp/home-fare.js';
 import { getRequest } from '../modules/taxi-app/service.js';
 
 // Delivery price by kilometres on the real road map; ds_delivery_test only, MOCK payments. Settings are put back at the end.
@@ -72,6 +73,8 @@ test('switched off: nothing changes for the taxi; it cannot be switched on witho
   assert.equal((await loadKmTariff()).minSom, 10_000, 'one wrong value: nothing is written');
 });
 
+test('home banner: no tariff, no promise', async () => { assert.equal(await homeFare(FAR), null); });
+
 test('the admin endpoint saves, audits once and refuses strangers', async () => {
   zoneId = (await db.deliveryZone.create({ data: { name: `Km ${nonce}`, polygon: CENTRE, createdBy: ADMIN } })).id;
   const app = buildApp(engine);
@@ -87,6 +90,19 @@ test('the admin endpoint saves, audits once and refuses strangers', async () => 
   assert.ok(look.quote.ok && look.quote.priceSom === 10_000 && look.inside === true && look.roadM > 1000, JSON.stringify(look));
   assert.equal(await db.adminAuditEvent.count({ where: { actorId: ADMIN, action: 'KM_TARIFF_CHANGED' } }), 1);
   await app.close();
+});
+
+test('home banner: the checkout price from the nearest restaurant; from the minimum without an address', async () => {
+  // Only this test's restaurant counts: the others in the test database are put aside and brought back.
+  const others = (await db.restaurant.findMany({ where: { isActive: true, id: { not: restaurantId } }, select: { id: true } })).map(r => r.id);
+  await db.restaurant.updateMany({ where: { id: { in: others } }, data: { isActive: false } });
+  try {
+    const f = await homeFare(FAR);
+    assert.ok(f?.exact, JSON.stringify(f));
+    assert.equal(f.som, await taxiFareSom(db, REST, FAR));
+    assert.equal(f.restaurant, `Km ${nonce}`);
+    for (const nowhere of [null, { lat: null, lng: null }, NOWHERE, { lat: REST.pickupLat, lng: REST.pickupLng }]) assert.deepEqual(await homeFare(nowhere), { som: 10_000, exact: false });
+  } finally { await db.restaurant.updateMany({ where: { id: { in: others } }, data: { isActive: true } }); }
 });
 
 test('checkout tells the fare, the order keeps it, the taxi reads it; it is in no total', async () => {

@@ -7,6 +7,7 @@ import { CottonPattern } from '../components/CottonPattern';
 import { HomeScreenStrip } from '../components/HomeScreenStrip';
 import { PlayStrip } from '../components/PlayStrip';
 import { UpdateStrip } from '../components/UpdateStrip';
+import { useApp } from '../state';
 import { PriceTag } from '../components/FeeProgress';
 import { RestaurantPhoto } from '../components/RestaurantPhoto';
 import { HomeRestaurantsSkeleton, SearchResultsSkeleton } from '../components/Skeletons';
@@ -130,6 +131,7 @@ const DishRow = memo(function DishRow({ d, q, pricing, go }: { d: SearchDish; q:
 });
 
 export function Home({ go }: { go: (r: Route) => void }) {
+  const { config } = useApp();
   const [text, setText] = useState(rememberedSearch);
   const [q, setQ] = useState(rememberedSearch.trim());
   // The search takes the whole screen (the mockup's search view): from the moment the field is tapped until the back arrow.
@@ -175,7 +177,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
       </header>
       <div className="page">
       {!active && <ActiveOrderStrip go={go} />}
-      {!active && <BannerCarousel go={go} />}
+      {!active && <BannerCarousel go={go} config={config} />}
 
       {!active && (
         <>

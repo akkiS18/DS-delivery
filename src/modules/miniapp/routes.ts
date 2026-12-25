@@ -38,6 +38,7 @@ import {
 } from './profile.js';
 import { eligibleCompanyWhere } from '../taxi/assignment.js';
 import { activeLandmarks } from '../landmarks/service.js';
+import { homeFare } from './home-fare.js';
 import { searchCatalog } from './search.js';
 import { customerOrderView, listCustomerOrders, listRestaurants, listTaxiOptions, loadCustomerOrder, restaurantMenu } from './views.js';
 import { notifyAdmins } from '../admin-platform/service.js';
@@ -340,6 +341,12 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
   });
   // The taxi services the customer can choose between at checkout (names only).
   app.get('/taxi-companies', async () => ({ companies: await listTaxiOptions() }));
+  // The courier price for the home banner, to the caller's own saved default address (never a point from the request).
+  app.get('/home-fare', async request => {
+    strict(request, 'homefare', 30);
+    const p = await getProfile(owner(request));
+    return { fare: await homeFare(p.addresses.find(a => a.isDefault) ?? null) };
+  });
   app.post('/quote', async request => {
     strict(request, 'quote', 60);
     return quoteCheckout(quoteRequestSchema.parse(request.body), { isTest: paymentMode() === 'MOCK' });

@@ -131,6 +131,9 @@ export type FareReason = 'LOAD' | 'FUEL' | 'WEATHER';
 export interface KnownFare { ok: true; som: number; baseSom: number; surchargeSom: number; roadM: number; reason: FareReason | null; onCard?: boolean }
 export type DeliveryFare = KnownFare | { ok: false; reason: 'NO_POINT' | 'NO_ROAD' };
 
+/** The home banner's courier price: to the customer's own address from the nearest restaurant, or (exact: false) the lowest a way costs now. */
+export type HomeFare = { som: number; exact: true; roadM: number; restaurant: string } | { som: number; exact: false };
+
 export interface Nearby { meters: number; walkMinutes: number }
 
 export type QuoteResponse =

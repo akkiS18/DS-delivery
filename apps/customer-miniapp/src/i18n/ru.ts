@@ -539,6 +539,15 @@ export const RU: Record<string, string> = {
   'Ilovani yangilang': 'Обновите приложение',
   'Bu versiya eskirgan. Buyurtma berish uchun Play Marketdan yangi versiyani o‘rnating.': 'Эта версия устарела. Чтобы сделать заказ, установите новую версию из Play Market.',
   'Yangilash': 'Обновить',
+  // First slides of the home slider: get the new app (2026-12-25)
+  '{app} yangilandi': '{app} обновилась',
+  'Taom tayyor. Telefon aytadi.': 'Еда готова. Телефон сообщит.',
+  'Kuryer narxi oldindan ko‘rinadi': 'Цена курьера видна заранее',
+  'Restoran buyurtmani tayyorladi. Kuryer olib boradi.': 'Ресторан приготовил заказ. Его привезёт курьер.',
+  'hozir': 'сейчас',
+  'so‘mdan': 'сум мин.',
+  'Sizgacha': 'До вас',
+  'Yuklab olish': 'Скачать',
   // DS Kuryer (K4, 2026-12-04)
   'Kuryer qidirilmoqda': 'Ищем курьера',
   'Kuryer tayinlandi': 'Курьер назначен',

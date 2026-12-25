@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { api } from '../lib/api';
+import { useAppSlide } from '../lib/appSlide';
 import { bubbleAt, countPrice, DRAG_PX, dishBox, HOLD_S, releaseTarget, slideFrame, springStep, wrap } from '../lib/bubble';
 import { FLAT_PRICING, referenceUnitPrice } from '../lib/fee';
 import { groups } from '../lib/format';
 import { mediaUrl } from '../lib/platform';
 import type { Route } from '../lib/router';
-import type { Banner, PublicPricing } from '../lib/types';
+import { haptic } from '../lib/telegram';
+import type { AppConfig, Banner, HomeFare, PublicPricing } from '../lib/types';
 import { PROMO_CATEGORY } from '../screens/Menu';
+import { AppSlideArt, AppSlideGround, AppSlideText, appRest, appSlides, type Slide } from './AppSlides';
 import { BannerCarouselSkeleton } from './Skeletons';
 import { t } from '../i18n';
 
@@ -19,33 +22,48 @@ const RING = 2 * Math.PI * 41;
 export const bannerRoute = (b: Banner): Route | null =>
   b.target ? { name: 'menu', id: b.target.restaurantId, ...(b.target.promo ? { cat: PROMO_CATEGORY } : b.target.categoryId ? { cat: b.target.categoryId } : {}) } : null;
 
+/** The price of the way is only one slide's business: it never holds the others back for longer than this. */
+const FARE_WAIT_MS = 1500;
+const homeFare = (signal: AbortSignal): Promise<HomeFare | null> => Promise.race([
+  api.homeFare(signal).then(r => r.fare, () => null),
+  new Promise<null>(done => { window.setTimeout(() => done(null), FARE_WAIT_MS); }),
+]);
+
 /**
  * News and offers above the restaurant list (owner decision 2026-11-01; bubble slider since 2026-12-23). Nothing is shown (no gap either) when there
- * are no slides or they cannot be loaded: the page simply starts with the restaurants.
+ * are no slides or they cannot be loaded: the page simply starts with the restaurants. The "new app version" slides come first (AppSlides.tsx), even alone.
  */
-export function BannerCarousel({ go }: { go: (r: Route) => void }) {
+export function BannerCarousel({ go, config = null }: { go: (r: Route) => void; config?: AppConfig | null }) {
   const [feed, setFeed] = useState<{ banners: Banner[]; pricing?: PublicPricing | null } | null>(null);
   const [loading, setLoading] = useState(true);
+  const { kind, open } = useAppSlide(config);
+  const [fare, setFare] = useState<HomeFare | null>(null);
+  const slides = useMemo<Slide[]>(() => [...(kind ? appSlides(kind, fare) : []), ...(feed?.banners ?? [])], [kind, fare, feed]);
 
   useEffect(() => {
     const ac = new AbortController();
     setLoading(true);
-    api.banners(ac.signal).then(
-      r => { setFeed(r); setLoading(false); },
-      () => { if (!ac.signal.aborted) setLoading(false); },
-    );
+    // Together, so the slides do not change under the customer's finger.
+    void Promise.all([api.banners(ac.signal).catch(() => null), kind ? homeFare(ac.signal) : null]).then(([r, f]) => {
+      if (ac.signal.aborted) return;
+      if (r) setFeed(r);
+      setFare(f); setLoading(false);
+    });
     return () => ac.abort();
-  }, []);
+  }, [kind]);
 
   if (loading && !feed) return <BannerCarouselSkeleton />;
-  if (!feed || feed.banners.length === 0) return null;
-  return <BubbleSlider banners={feed.banners} pricing={feed.pricing ?? FLAT_PRICING} go={go} />;
+  if (slides.length === 0) return null;
+  // The key starts the slider from its first slide again when the app's slide comes or goes.
+  return <BubbleSlider key={kind ?? 'offers'} banners={slides} pricing={feed?.pricing ?? FLAT_PRICING} go={go} openApp={open} />;
 }
+
+const toneOf = (b: Slide | undefined, scene: Banner['scene']): string => (b?.app ? `tone-app-${b.app.art.toLowerCase()}` : scene ? `tone-${scene.tone.toLowerCase()}` : 'flat');
 
 /** The moving parts of one slide, written to directly on every frame (React only renders when the current slide changes). */
 interface Parts { slide: HTMLElement; dish: HTMLElement; text: HTMLElement | null; price: HTMLElement | null; line: HTMLElement | null }
 
-function BubbleSlider({ banners, pricing, go }: { banners: Banner[]; pricing: PublicPricing; go: (r: Route) => void }) {
+function BubbleSlider({ banners, pricing, go, openApp }: { banners: Slide[]; pricing: PublicPricing; go: (r: Route) => void; openApp: () => void }) {
   const count = banners.length;
   // Two slides are shown twice: the slide on its way out must also be the one waiting in the next bubble.
   const slides = useMemo(() => (count === 2 ? [...banners, ...banners] : banners), [banners, count]);
@@ -83,7 +101,7 @@ function BubbleSlider({ banners, pricing, go }: { banners: Banner[]; pricing: Pu
       const b = bubbleAt(w, h);
       const p = pos - Math.floor(pos + 1e-6);
       parts.forEach((x, i) => {
-        const f = slideFrame(i, n, pos, w, h, dishBox(w, h, Boolean(slides[i]!.scene?.subline)));
+        const f = slideFrame(i, n, pos, w, h, slides[i]!.app ? appRest(slides[i]!.app!.art, w, h) : dishBox(w, h, Boolean(slides[i]!.scene?.subline)));
         x.slide.style.visibility = f.visible ? 'visible' : 'hidden';
         if (!f.visible) return;
         x.slide.style.zIndex = String(f.z);
@@ -186,17 +204,19 @@ function BubbleSlider({ banners, pricing, go }: { banners: Banner[]; pricing: Pu
         const scene = b.scene && !broken.has(b.id) ? b.scene : null;
         const price = prices[i];
         const current = i === index;
-        const src = i <= near ? mediaUrl(scene ? scene.cutoutUrl : b.imageUrl, scene ? undefined : 1024) ?? undefined : undefined;
+        const tap = b.app ? () => { haptic.tap(); openApp(); } : route ? () => go(route) : null;
+        const src = i > near ? undefined : mediaUrl(scene ? scene.cutoutUrl : b.imageUrl, scene ? undefined : 1024) ?? undefined;
         const box = dishBox(100, 100, Boolean(scene?.subline));
         return (
-          <div key={`${b.id}-${i}`} className={`bub-slide ${scene ? `tone-${scene.tone.toLowerCase()}` : 'flat'} ${current ? 'on' : ''}`} aria-hidden={!current} style={{ visibility: 'hidden' }}>
-            <span className="bub-sun" aria-hidden />
+          <div key={`${b.id}-${i}`} className={`bub-slide ${toneOf(b, scene)} ${b.app ? 'bub-app' : ''} ${current ? 'on' : ''}`} aria-hidden={!current} style={{ visibility: 'hidden' }}>
+            {b.app ? <AppSlideGround art={b.app.art} /> : <span className="bub-sun" aria-hidden />}
             <div className="bub-dish">
-              <img src={src} alt="" decoding="async" draggable={false} referrerPolicy="no-referrer"
+              {b.app ? <AppSlideArt art={b.app.art} fare={b.app.fare} /> : <img src={src} alt="" decoding="async" draggable={false} referrerPolicy="no-referrer"
                 style={scene ? { '--dw': `${box.w}%`, '--dh': `${box.h}%` } as CSSProperties : undefined}
-                onError={() => { if (scene) setBroken(s => new Set(s).add(b.id)); }} />
+                onError={() => { if (scene) setBroken(s => new Set(s).add(b.id)); }} />}
             </div>
-            <button type="button" className="bub-text" tabIndex={current && route ? 0 : -1} disabled={!route} aria-label={scene ? undefined : b.title} onClick={() => { if (route) go(route); }}>
+            <button type="button" className="bub-text" tabIndex={current && tap ? 0 : -1} disabled={!tap} aria-label={scene || b.app ? undefined : b.title} onClick={() => tap?.()}>
+              {b.app && <AppSlideText {...b.app} />}
               {scene && (
                 <>
                   <span className="bub-top">
@@ -217,7 +237,7 @@ function BubbleSlider({ banners, pricing, go }: { banners: Banner[]; pricing: Pu
         );
       })}
       {n > 1 && (
-        <button type="button" className={`bub-ring ${slides[index]?.scene ? `tone-${slides[index]!.scene!.tone.toLowerCase()}` : 'flat'}`} aria-label={t('Keyingi taklif')} onClick={() => nextRef.current(1)}>
+        <button type="button" className={`bub-ring ${toneOf(slides[index], slides[index]?.scene)}`} aria-label={t('Keyingi taklif')} onClick={() => nextRef.current(1)}>
           <svg width="92" height="92" viewBox="0 0 92 92" aria-hidden>
             <circle cx="46" cy="46" r="41" fill="none" stroke="currentColor" strokeOpacity=".32" strokeWidth="4" />
             <circle className="bub-arc" cx="46" cy="46" r="41" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeDasharray={`0 ${RING.toFixed(1)}`} transform="rotate(-90 46 46)" />

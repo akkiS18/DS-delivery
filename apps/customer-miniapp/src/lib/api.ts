@@ -2,7 +2,7 @@ import { ApiError } from './apiError';
 import { apiOrigin, isAndroidApp } from './platform';
 import { dropGuestToken, getGuestToken } from './session';
 import { getInitData } from './telegram';
-import type { PublicPricing, FeedbackChat, FeedbackOptions, FeedbackThread, Address, AppConfig, Banner, LinkStatus, MenuResponse, OrderSummary, OrderView, ShortageChange, ShortageQuote, Profile, QuoteResponse, ReservationView, Restaurant, ReviewsResponse, SearchResponse, TaxiOption, TicketSummary, TicketThread } from './types';
+import type { HomeFare, PublicPricing, FeedbackChat, FeedbackOptions, FeedbackThread, Address, AppConfig, Banner, LinkStatus, MenuResponse, OrderSummary, OrderView, ShortageChange, ShortageQuote, Profile, QuoteResponse, ReservationView, Restaurant, ReviewsResponse, SearchResponse, TaxiOption, TicketSummary, TicketThread } from './types';
 import type { Landmark } from './landmarks';
 
 export { ApiError };
@@ -107,6 +107,8 @@ export const api = {
   landmarks: (signal?: AbortSignal) => request<{ landmarks: Landmark[] }>('/landmarks', { signal }),
   restaurants: (q: string, signal?: AbortSignal) => request<{ restaurants: Restaurant[] }>(`/restaurants${q ? `?q=${encodeURIComponent(q)}` : ''}`, { signal }),
   banners: (signal?: AbortSignal) => request<{ banners: Banner[]; pricing?: PublicPricing | null }>('/banners', { signal }),
+  /** null = no km tariff; an older server answers 404. */
+  homeFare: (signal?: AbortSignal) => request<{ fare: HomeFare | null }>('/home-fare', { signal }),
   search: (q: string, signal?: AbortSignal) => request<SearchResponse>(`/search?q=${encodeURIComponent(q)}`, { signal }),
   menu: (id: string, signal?: AbortSignal) => request<MenuResponse>(`/restaurants/${encodeURIComponent(id)}/menu`, { signal }),
   quote: (
