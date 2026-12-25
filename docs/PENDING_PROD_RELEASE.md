@@ -83,3 +83,13 @@ Commit 928afaf (feat/stage7c-staging, whole tree), local tag `prod-73083175ac2a`
 - New and ON: Telegram backup alert to restaurant staff when their app is silent for 2 minutes with an order waiting (`RESTAURANT_OFFLINE_ALERT_SECONDS`).
 - Not set: `SUPPORT_PHONE` (no call button in the restaurant app).
 - Still to build: DS Admin (next code 40), DS Kuryer (next code 6), customer AAB (shortage + feedback screens).
+
+---
+
+## Pending (local, not deployed): "Nega bekor qilyapsiz?" sheet (2026-12-25)
+An unpaid order asks why it is cancelled and offers a way out: cash, pickup, call the restaurant, dishes back to the basket. Mockup approved by the owner.
+- **No migration.** The answer is in `OrderEvent.details` (`CANCEL_UNPAID`: `reasonCode`, `note`); `Order.cancelReason` stays `CUSTOMER_UNPAID`.
+- **Server**: `src/modules/orders/replace.ts` (`GET /orders/:id/cancel-offers`, `POST /orders/:id/replace {to: CASH|PICKUP}`): the unpaid order is closed (`ORDER_REPLACED`) and the same dishes are ordered again in one transaction, so the order gets a NEW code. DS Admin shows the answer in the order and in Hisobot without a new APK.
+- **Order of release**: server first, then the apps (an older server refuses the new reason codes with 400). The Mini App ships with the server; the Play app needs its next AAB.
+- **Known**: DS Admin "Bugun" still counts a replaced order among the cancelled ones (labelled); Hisobot leaves it out.
+- **Tests**: `node --env-file=.env --import tsx --test src/tests/cancel-offers.db.test.ts`, `npm run test:miniapp:db`, `npx vitest run tests/cancel-sheet.test.tsx` (in `apps/customer-miniapp`).

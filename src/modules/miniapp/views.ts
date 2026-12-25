@@ -1,3 +1,4 @@
+import { ORDER_REPLACED } from '../orders/cancel-event.js';
 import { ADDRESS_CHANGED } from '../courier/address-event.js';
 import { doorSom } from '../courier/door-fare.js';
 import { COURIER_FOR_OLD_APP, oldAppStage } from '../courier/old-app.js';
@@ -459,7 +460,8 @@ export type CustomerOrderView = ReturnType<typeof customerOrderView>;
 
 export async function listCustomerOrders(owner: CustomerOwner, limit = 20) {
   const rows = await db.order.findMany({
-    where: { createdViaBot: true, customer: customerWhere(owner) }, orderBy: { createdAt: 'desc' }, take: limit, include: orderInclude,
+    // An order whose dishes went on in a new one (cash or pickup instead) is not a second order to the customer.
+    where: { createdViaBot: true, customer: customerWhere(owner), events: { none: { action: ORDER_REPLACED } } }, orderBy: { createdAt: 'desc' }, take: limit, include: orderInclude,
   });
   return rows.map(r => {
     const v = customerOrderView(r);

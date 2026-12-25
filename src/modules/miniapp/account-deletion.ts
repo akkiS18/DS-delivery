@@ -1,3 +1,4 @@
+import { UNPAID_CANCELLED } from '../orders/cancel-event.js';
 import { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 
@@ -70,6 +71,7 @@ export async function deleteCustomerAccount(customerId: string, actor: string, n
     await tx.telegramLinkAttempt.updateMany({ where: { guestCustomerId: { in: ids } }, data: { telegramUserId: null, telegramName: null, telegramUsername: null } });
 
     const orders = (await tx.order.updateMany({ where: { customerId: { in: ids } }, data: { phoneSnapshot: null, addressText: DELETED_TEXT, deliveryLat: null, deliveryLng: null } })).count;
+    await tx.$executeRaw`UPDATE "OrderEvent" SET "details" = "details" - 'note' WHERE "action" = ${UNPAID_CANCELLED} AND "orderId" IN (SELECT "id" FROM "Order" WHERE "customerId" = ANY(${ids}))`; // the customer's own words about a cancellation
     const reservations = (await tx.reservation.updateMany({ where: { customerId: { in: ids } }, data: { phoneSnapshot: '-', nameSnapshot: null, note: null } })).count;
     await tx.orderRating.updateMany({ where: { customerId: { in: ids }, note: { not: null } }, data: { note: null } });
     await tx.restaurantReview.updateMany({ where: { customerId: { in: ids }, note: { not: null } }, data: { note: null } });

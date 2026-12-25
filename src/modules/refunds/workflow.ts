@@ -2,6 +2,9 @@
  *  the restaurant refunds from its own account and the platform only records who said what. */
 
 export const CUSTOMER_REASONS = ['CHANGED_MIND', 'TOO_SLOW', 'WRONG_ORDER', 'OTHER'] as const;
+/** Why an order that is NOT paid yet is given up (owner 2026-12-25, the "Nega bekor qilyapsiz?" sheet). Statistics only: they never decide anything. */
+export const UNPAID_REASONS = ['CARD_PROBLEM', 'COURIER_PRICE', 'RESTAURANT_SILENT', 'CHANGE_DISHES', 'CHANGED_MIND', 'OTHER'] as const;
+export type UnpaidReason = (typeof UNPAID_REASONS)[number];
 export const RESTAURANT_REASONS = ['OUT_OF_STOCK', 'CANNOT_FULFIL', 'CLOSED', 'OTHER'] as const;
 export const REJECT_REASONS = ['MONEY_NOT_RECEIVED', 'ALREADY_PREPARED', 'POLICY', 'OTHER'] as const;
 

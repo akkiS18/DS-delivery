@@ -5,6 +5,8 @@ import { DishPic, FlowButton, FlowHead, FlowLink, FlowQuick, FlowSheet, GreenScr
 import { OrderDone } from '../components/OrderDone';
 import { ShortageEdit } from '../components/ShortageEdit';
 import { OrderInfoSheet } from '../components/OrderInfoSheet';
+import { CancelSheet, type CancelWay } from '../components/CancelSheet';
+import type { CancelAnswer } from '../lib/cancelReasons';
 import { OrderDetailSkeleton } from '../components/Skeletons';
 import { groupCard } from '../components/PayCard';
 import { api, ApiError } from '../lib/api';
@@ -42,13 +44,15 @@ const Bag = () => (
   <svg className="obag" aria-hidden viewBox="0 0 250 270"><path d="M84 64c0-60 82-60 82 0" fill="none" stroke="#8a5f2c" strokeWidth="9" strokeLinecap="round" /><path d="M34 62h182l16 190a14 14 0 0 1-14 15H32a14 14 0 0 1-14-15z" fill="#d6a765" /><path d="M34 62h182l4 44H30z" fill="#c4924e" /><path d="M216 62l16 190a14 14 0 0 1-14 15h-22L184 62z" fill="#b98644" /><circle cx="112" cy="180" r="44" fill="#087f5b" /><text x="112" y="195" textAnchor="middle" fontWeight="800" fontSize="40" fill="#ffffff">DS</text></svg>
 );
 
-export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) {
+export function OrderScreen({ id, go }: { id: string; go: (r: Route, o?: { replace?: boolean }) => void }) {
   const { config, toast } = useApp();
   const [order, setOrder] = useState<OrderView | null>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState<'pay' | 'cancel' | 'back' | 'received' | 'notReceived' | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [way, setWay] = useState<CancelWay | null>(null); // the customer keeps the order another way: what is being done now
+  const [cancelled, setCancelled] = useState<'ANSWERED' | 'SILENT' | null>(null); // cancelled just now, on this screen
   const [info, setInfo] = useState(false);
   const [editing, setEditing] = useState(false); // a dish ran out: the page where the order is changed
   const [saidPaid, setSaidPaid] = useState(false); // "I have sent it": only what this screen shows, the server hears about money from the bank
@@ -143,7 +147,35 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
   const payCash = () => void act('pay', () => api.payCash(o.id), e => describeCheckoutError(e).message, t('Naqd to‘lov: restoran tasdiqlashini kuting'));
   const received = () => void act('received', () => api.confirmReceived(o.id), notSaved);
   const notReceived = () => void act('notReceived', () => api.reportNotReceived(o.id), notSaved);
-  const cancel = () => { setConfirmCancel(false); void act('cancel', () => (asked ? api.shortageCancel(o.id) : api.cancelOrder(o.id, 'CHANGED_MIND')), () => t('Bekor qilib bo‘lmadi')); };
+  const cancel = () => { setConfirmCancel(false); void act('cancel', () => (asked ? api.shortageCancel(o.id) : api.cancelOrder(o.id, { reasonCode: 'CHANGED_MIND' })), () => t('Bekor qilib bo‘lmadi')); };
+  // "Nega bekor qilyapsiz?": an unpaid order is cancelled with the answer, or goes on in cash / as a pickup / from the basket.
+  const cancelWith = (answer: CancelAnswer) => {
+    setConfirmCancel(false);
+    void act('cancel', async () => { const r = await api.cancelOrder(o.id, answer); setCancelled(answer ? 'ANSWERED' : 'SILENT'); return r; }, () => { void refresh(); return t('Bekor qilib bo‘lmadi'); });
+  };
+  const goOn = async (w: CancelWay) => {
+    if (busy || way) return;
+    setWay(w);
+    try {
+      if (w === 'BASKET') {
+        const closed = (await api.cancelOrder(o.id, { reasonCode: 'CHANGE_DISHES' })).order;
+        setConfirmCancel(false);
+        adopt(closed); setCancelled('ANSWERED'); // what is left here when the basket cannot be filled (closed, or the customer keeps another basket)
+        if (closed.status !== 'CANCELLED') return; // the money arrived a moment earlier: a refund is being asked for, nothing to order again yet
+        await reorder(closed);
+      } else {
+        const next = (await api.replaceOrder(o.id, w)).order;
+        haptic.success();
+        toast(w === 'CASH' ? t('Naqd to‘lov: restoran tasdiqlashini kuting') : t('O‘zingiz olib ketasiz, yo‘l haqi yo‘q'));
+        go({ name: 'order', id: next.id }, { replace: true });
+      }
+    } catch (e) {
+      haptic.error();
+      const code = e instanceof ApiError ? e.code : '';
+      toast(w === 'BASKET' ? t('Bekor qilib bo‘lmadi') : code === 'NARX_OZGARGAN' || code === 'MAHSULOT_MAVJUD_EMAS' ? t('Narx yoki menyu o‘zgargan, almashtirib bo‘lmadi. Buyurtmangiz joyida turibdi.') : describeCheckoutError(e).message);
+      void refresh();
+    } finally { if (alive.current) setWay(null); }
+  };
   const copy = async (text: string) => {
     haptic.tap();
     try { await navigator.clipboard.writeText(text.replace(/\D/g, '')); toast(t('Nusxalandi')); } catch { toast(t('Nusxalab bo‘lmadi')); }
@@ -173,14 +205,15 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
         </div>
       </FlowSheet>
     )}
-    {confirmCancel && !asked && (
-      <FlowSheet title={o.cancel.kind === 'REFUND_REQUEST' ? t('Bekor qilishni so‘raymizmi?') : t('Buyurtmani bekor qilamizmi?')} onClose={() => setConfirmCancel(false)}>
-        <p className="fsheet-p">{o.cancel.kind === 'REFUND_REQUEST'
-          ? t('Pul to‘langan, shuning uchun so‘rov {name}ga boradi. Pulni qaytarishni restoran hal qiladi.', { name })
-          : cash ? t('Taom hali tayyorlanmadi, hech narsa to‘lamaysiz.') : t('Taom hali tayyorlanmadi. Pul o‘tkazgan bo‘lsangiz, bekor qilmang.')}</p>
+    {confirmCancel && !asked && o.cancel.kind === 'UNPAID' && (
+      <CancelSheet o={o} busy={way ?? (busy === 'cancel' ? 'cancel' : null)} canBasket={repeat !== null} onClose={() => { if (!way) setConfirmCancel(false); }} onCancel={cancelWith} onWay={w => void goOn(w)} />
+    )}
+    {confirmCancel && !asked && o.cancel.kind === 'REFUND_REQUEST' && (
+      <FlowSheet title={t('Bekor qilishni so‘raymizmi?')} onClose={() => setConfirmCancel(false)}>
+        <p className="fsheet-p">{t('Pul to‘langan, shuning uchun so‘rov {name}ga boradi. Pulni qaytarishni restoran hal qiladi.', { name })}</p>
         <div className="fsheet-acts">
           <FlowButton label={t('Yo‘q, kutaman')} onClick={() => setConfirmCancel(false)} />
-          <FlowLink bad label={o.cancel.kind === 'REFUND_REQUEST' ? t('Ha, so‘rov yuborish') : t('Ha, bekor qilish')} onClick={cancel} />
+          <FlowLink bad label={t('Ha, so‘rov yuborish')} onClick={cancel} />
         </div>
       </FlowSheet>
     )}
@@ -245,7 +278,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
             : hurry
               ? <button type="button" className="gfoot" onClick={() => { haptic.tap(); setSaidPaid(true); }}>{t('Vaqt tugayapti')}<u>{t('Pulni o‘tkazib bo‘ldim')}</u></button>
               : <p className="gfoot">{ins?.manualCheck ? t('O‘tkazgach shu yerga qayting. {name} pulni ko‘rib, buyurtmani o‘zi tasdiqlaydi.', { name }) : t('O‘tkazgach shu yerga qayting. Pul tushganini o‘zimiz ko‘ramiz.')}</p>}
-          {otherWay}
+          {otherWay ?? (askCancel && o.cancel.kind === 'UNPAID' ? <FlowLink label={t('To‘lay olmayapman yoki bekor qilaman')} busy={busy === 'cancel'} onClick={askCancel} /> : null)}
         </div>
       </GreenScreen>
       {sheets}
@@ -397,6 +430,10 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route) => void }) 
         const why = closeReasonText(o);
         const owed = o.refund ? o.refund.status !== 'REJECTED' : false;
         const paid = !cash && Boolean(o.paidAt);
+        if (cancelled && !why && !owed && !paid) {
+          return { art: <IconArt icon={Check} />, title: t('Buyurtma bekor qilindi'), text: cancelled === 'ANSWERED' ? t('Hech narsa to‘lamaysiz. Javobingiz uchun rahmat.') : t('Hech narsa to‘lamaysiz.'),
+            foot: <><FlowButton label={t('Restoranlarni ko‘rish')} onClick={home} />{repeatLink}</> };
+        }
         return { art: <IconArt icon={Ban} tone={why ? 'bad' : 'soft'} />, title: why ? t('{name} qabul qila olmadi', { name }) : t('Bekor qilindi'),
           text: [why, owed ? t('{sum} kartangizga qaytariladi, chekini shu yerda ko‘rasiz.', { sum: som(pay?.amountSom ?? o.foodTotalSom) }) : paid ? t('Pul haqida savolingiz bo‘lsa, yozing.') : t('Taom tayyorlanmaydi, hech narsa to‘lamaysiz.')].filter(Boolean).join(' '),
           foot: <><FlowButton label={why ? t('Boshqa restoran tanlash') : t('Restoranlarni ko‘rish')} onClick={home} />{owed || paid ? <FlowLink label={t('Yordamga yozish')} onClick={writeAbout} /> : repeatLink}</> };

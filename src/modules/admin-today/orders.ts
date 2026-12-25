@@ -88,6 +88,7 @@ export const stageOf = (status: Row['status']): OrderStage => DELIVERED.has(stat
 
 import { ADDRESS_CHANGED, canChangeAddress } from '../courier/address-change.js';
 import { closeReasonOf, reasonText } from './close-reason.js';
+import { ORDER_REPLACED, UNPAID_CANCELLED } from '../orders/cancel-event.js';
 export { closeReasonOf };
 
 const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() : null);
@@ -98,7 +99,7 @@ export const ORDER_SELECT = {
   refundRequests: { where: WHOLE_REFUND, orderBy: { number: 'desc' as const }, take: 1, select: { status: true } },
   prepChosenMinutes: true, prepChosenAt: true, courierDeliveredAt: true,
   shortages: shortageSelect,
-  events: { where: { action: ADDRESS_CHANGED }, orderBy: { createdAt: 'asc' as const }, select: { createdAt: true, actorType: true } },
+  events: { where: { action: { in: [ADDRESS_CHANGED, UNPAID_CANCELLED, ORDER_REPLACED] as string[] } }, orderBy: { createdAt: 'asc' as const }, select: { action: true, createdAt: true, actorType: true, details: true } },
   addressText: true, deliveryLat: true, deliveryLng: true, deliveryMode: true, deliveryPreference: true,
   acceptedAt: true, paymentVerifiedAt: true, readyAt: true, selfDeliveredAt: true, pickedUpAt: true, customerReceivedAt: true,
   cancelledAt: true, cancelReason: true, rejectedAt: true, rejectReason: true,
@@ -207,7 +208,7 @@ export function stepsOf(o: Pick<Row, 'createdAt' | 'acceptedAt' | 'paymentVerifi
     add(d.pickedUpAt, `${who}: taomni oldi`);
     add(d.deliveredAt, `${who}: yetkazdi`);
   }
-  for (const e of o.events) add(e.createdAt, `Manzil özgardi (${e.actorType === 'COURIER' ? 'kuryer' : 'admin'} belgiladi)`);
+  for (const e of o.events) if (e.action === ADDRESS_CHANGED) add(e.createdAt, `Manzil özgardi (${e.actorType === 'COURIER' ? 'kuryer' : 'admin'} belgiladi)`);
   add(o.selfDeliveredAt, 'Restoran özi yetkazdi');
   add(o.pickedUpAt, 'Mijoz restorandan olib ketdi');
   add(o.customerReceivedAt, 'Mijoz «Oldim» bosdi');

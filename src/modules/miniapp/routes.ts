@@ -5,8 +5,10 @@ import { messageBody as chatBody, respondChat } from '../restaurant-chat/routes.
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
 import { RateLimiter } from '../../lib/rate-limit.js';
-import { checkoutRequestSchema, customerCancelRequestSchema, quoteCheckout, quoteRequestSchema, toPlaceOrderInput } from '../orders/contract.js';
+import { checkoutRequestSchema, customerCancelRequestSchema, quoteCheckout, quoteRequestSchema, replaceRequestSchema, toPlaceOrderInput } from '../orders/contract.js';
 import { switchOrderToCash } from '../orders/cash.js';
+import { cancelOffers, replaceUnpaidOrder } from '../orders/replace.js';
+import { CUSTOMER_REASONS } from '../refunds/workflow.js';
 import { cancelForShortage, keepRest, keepSchema, leaveTopUp, quoteChange, quoteSchema, ShortageError, sweepShortages } from '../order-shortage/service.js';
 import { placeOrder } from '../orders/service.js';
 import type { PaymentEngineV3 } from '../payment/engine.js';
@@ -448,17 +450,19 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
   app.post<{ Params: { id: string } }>('/orders/:id/cancel', async request => {
     strict(request, 'cancel', 10);
     const id = idParam.parse(request.params.id);
-    const body = customerCancelRequestSchema.parse(request.body ?? {}); // reason code only: no bank data is ever accepted
+    const body = customerCancelRequestSchema.parse(request.body ?? {}); // a reason code and the customer's own words: no bank data is ever accepted
     const order = await loadCustomerOrder(owner(request), id);
     if (!order) throw httpError(404, 'NOT_FOUND');
     const view = customerOrderView(order);
     if (view.shortage?.state === 'ASKED') await shortageStep(() => cancelForShortage(id, answerer(request)));
     else if (view.cancel.kind === 'UNPAID') {
-      const r = await cancelUnpaidOrder(engine, { telegramUserId: audit(request), orderId: id, ...(request.principal!.kind === 'guest' ? { customerId: await customerId(request) } : {}) });
+      const r = await cancelUnpaidOrder(engine, { telegramUserId: audit(request), orderId: id, reasonCode: body.reasonCode, note: body.note, ...(request.principal!.kind === 'guest' ? { customerId: await customerId(request) } : {}) });
       if (r.result === 'NOT_FOUND') throw httpError(404, 'NOT_FOUND');
       if (r.result !== 'CANCELLED') throw httpError(409, 'NOT_CANCELLABLE');
     } else if (view.cancel.kind === 'REFUND_REQUEST') {
-      const r = await requestCancellation({ actorType: 'CUSTOMER', actorTelegramId: audit(request), orderId: id, reasonCode: body.reasonCode ?? 'OTHER', ...(request.principal!.kind === 'guest' ? { customerId: await customerId(request) } : {}) });
+      // The money may arrive while the "why?" sheet is open: a reason that only an unpaid order knows becomes OTHER.
+      const reasonCode = CUSTOMER_REASONS.find(c => c === body.reasonCode) ?? 'OTHER';
+      const r = await requestCancellation({ actorType: 'CUSTOMER', actorTelegramId: audit(request), orderId: id, reasonCode, ...(body.note ? { note: body.note } : {}), ...(request.principal!.kind === 'guest' ? { customerId: await customerId(request) } : {}) });
       if (r.result === 'NOT_FOUND') throw httpError(404, 'NOT_FOUND');
       if (!['REQUESTED', 'ALREADY_REQUESTED'].includes(r.result)) throw httpError(409, 'NOT_CANCELLABLE');
     } else if (view.status === 'CANCELLED' || view.status === 'CUSTOMER_CANCELLED') {
@@ -467,6 +471,22 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
       throw httpError(409, 'NOT_CANCELLABLE');
     }
     return { order: await ownedView(request, id) };
+  });
+
+  // What can be offered instead of cancelling (asked once, when the "Nega bekor qilyapsiz?" sheet opens).
+  app.get<{ Params: { id: string } }>('/orders/:id/cancel-offers', async request => {
+    const offers = await cancelOffers(owner(request), idParam.parse(request.params.id));
+    if (!offers) throw httpError(404, 'NOT_FOUND');
+    return offers;
+  });
+  // "Naqd to‘layman" / "O‘zim olib ketaman": the unpaid order is closed and the same dishes are ordered again, in one transaction. Returns the NEW order. Idempotent.
+  app.post<{ Params: { id: string } }>('/orders/:id/replace', async request => {
+    strict(request, 'order', Number(process.env.MINIAPP_ORDER_RATE_PER_MINUTE ?? 10)); // it creates an order: the same limit as a checkout
+    const id = idParam.parse(request.params.id);
+    const { to } = replaceRequestSchema.parse(request.body);
+    const newId = await replaceUnpaidOrder(engine, { owner: owner(request), actorLabel: audit(request), orderId: id, to });
+    if (!newId) throw httpError(404, 'NOT_FOUND');
+    return { order: await ownedView(request, newId) };
   });
 
   // ------------------------------------------------------------------ "a dish ran out": change the order, pay the difference, or cancel

@@ -548,6 +548,29 @@ test('refund receipt photo: only the order owner can see it, and only once the r
   assert.ok(!JSON.stringify(view).includes(stored.key));
 });
 
+test('"why are you cancelling?": offers, the reason with its words, and a replacement only for the order\'s own customer', async () => {
+  const id = (await checkout(userA, {}, await product(20_000))).res.json().order.id as string; // under the cash limit
+  assert.deepEqual((await call('GET', `/orders/${id}/cancel-offers`, userA)).json(), { cash: { dueSom: (await row(id)).totalSom }, pickup: null }, 'no price of the way: nothing to save by collecting');
+  for (const who of [userB, userC]) {
+    assert.equal((await call('GET', `/orders/${id}/cancel-offers`, who)).statusCode, 404);
+    assert.equal((await call('POST', `/orders/${id}/replace`, who, { to: 'CASH' })).statusCode, 404);
+  }
+  assert.equal((await call('POST', `/orders/${id}/replace`, null, { to: 'CASH' })).statusCode, 401);
+  assert.equal((await call('POST', `/orders/${id}/replace`, userA, { to: 'CASH', totalSom: 1 })).statusCode, 400, 'no sum is taken from the client');
+  assert.equal((await call('POST', `/orders/${id}/replace`, userA, { to: 'TAXI' })).statusCode, 400);
+  const made = await call('POST', `/orders/${id}/replace`, userA, { to: 'CASH' });
+  assert.equal(made.statusCode, 200, made.body);
+  const next = made.json().order;
+  assert.notEqual(next.id, id);
+  assert.deepEqual([next.payment.method, next.stage], ['CASH', 'PAYMENT_PENDING']);
+  assert.equal((await call('POST', `/orders/${id}/replace`, userA, { to: 'CASH' })).json().order.id, next.id, 'a repeat returns the same order');
+  assert.equal((await call('POST', `/orders/${id}/replace`, userA, { to: 'PICKUP' })).statusCode, 409, 'the old order is closed');
+  assert.equal((await call('POST', `/orders/${next.id}/cancel`, userA, { reasonCode: 'NONSENSE' })).statusCode, 400);
+  assert.equal((await call('POST', `/orders/${next.id}/cancel`, userA, { reasonCode: 'OTHER', note: 'x'.repeat(201) })).statusCode, 400);
+  assert.equal((await call('POST', `/orders/${next.id}/cancel`, userA, { reasonCode: 'RESTAURANT_SILENT' })).json().order.stage, 'CANCELLED');
+  assert.deepEqual((await db.orderEvent.findFirstOrThrow({ where: { orderId: next.id, action: 'CANCEL_UNPAID' } })).details, { paymentStatus: 'CANCELLED', reasonCode: 'RESTAURANT_SILENT' });
+});
+
 test('unpaid cancellation needs no refund and is idempotent', async () => {
   const { res } = await checkout(userA);
   const id = res.json().order.id as string;

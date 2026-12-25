@@ -4,7 +4,8 @@ import { priceDelivery, publicFare, type PublicFare } from '../courier/quote.js'
 import { hasOnlineCourier } from '../courier/dispatch.js';
 import type { CourierQuote as PricingCourierQuote } from '../courier/pricing.js';
 import { loadCourierSettings } from '../courier/settings.js';
-import { CUSTOMER_REASONS } from '../refunds/workflow.js';
+import { CUSTOMER_REASONS, UNPAID_REASONS } from '../refunds/workflow.js';
+import { CANCEL_NOTE_MAX } from './cancel-event.js';
 import { paymentOptions, type PaymentOptions } from '../payment/options.js';
 import { loadFeeConfig } from '../pricing/config.js';
 import { publicPricing, type PublicPricing } from '../pricing/fee.js';
@@ -73,7 +74,10 @@ export const checkoutRequestSchema = z.object({
   .refine(x => x.deliveryPreference !== 'COURIER' || x.taxiCompanyId === undefined, { message: 'Kuryer buyurtmasida taksi tanlanmaydi' });
 // A chosen company is the customer's decision (the delivery price is the taxi service's own): no silent fallback to another one.
 
-export const customerCancelRequestSchema = z.object({ reasonCode: z.enum(CUSTOMER_REASONS).optional() }).strict();
+/** Both lists: an unpaid order answers with UNPAID_REASONS, a paid one with CUSTOMER_REASONS. `note` = the customer's own words under "Boshqa sabab". */
+export const customerCancelRequestSchema = z.object({ reasonCode: z.enum([...CUSTOMER_REASONS, ...UNPAID_REASONS]).optional(), note: z.string().trim().max(CANCEL_NOTE_MAX).optional() }).strict();
+/** The customer keeps the dishes but pays in cash, or collects them (orders/replace.ts). */
+export const replaceRequestSchema = z.object({ to: z.enum(['CASH', 'PICKUP']) }).strict();
 
 export type CourierQuote =
   | { modeEnabled: false }

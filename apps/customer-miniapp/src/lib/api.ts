@@ -1,3 +1,4 @@
+import type { CancelOffers } from './cancelReasons';
 import { ApiError } from './apiError';
 import { apiOrigin, isAndroidApp } from './platform';
 import { dropGuestToken, getGuestToken } from './session';
@@ -130,7 +131,12 @@ export const api = {
   createOrder: (body: CheckoutBody) => request<{ order: OrderView; replayed: boolean }>('/orders', { method: 'POST', body }),
   orders: (signal?: AbortSignal) => request<{ orders: OrderSummary[] }>('/orders', { signal }),
   order: (id: string, signal?: AbortSignal) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}`, { signal }),
-  cancelOrder: (id: string, reasonCode?: string) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: reasonCode ? { reasonCode } : {} }),
+  /** answer = why (optional); `note` only for an unpaid order's "Boshqa sabab". */
+  cancelOrder: (id: string, answer?: { reasonCode: string; note?: string } | null) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: answer ?? {} }),
+  /** What the server can do instead of cancelling an unpaid order. */
+  cancelOffers: (id: string, signal?: AbortSignal) => request<CancelOffers>(`/orders/${encodeURIComponent(id)}/cancel-offers`, { signal }),
+  /** The unpaid order is closed and its dishes are ordered again, in cash or as a pickup: the answer is the NEW order. Safe to repeat. */
+  replaceOrder: (id: string, to: 'CASH' | 'PICKUP') => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/replace`, { method: 'POST', body: { to } }),
   /** A dish ran out: what a change costs, make it (or start paying the difference), leave that payment, or cancel the order. */
   shortageQuote: (id: string, change: ShortageChange, signal?: AbortSignal) => request<ShortageQuote>(`/orders/${encodeURIComponent(id)}/shortage/quote`, { method: 'POST', body: change, signal }),
   shortageKeep: (id: string, change: ShortageChange, expectedTotalSom: number) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}/shortage/keep`, { method: 'POST', body: { ...change, expectedTotalSom } }),

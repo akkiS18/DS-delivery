@@ -1,4 +1,5 @@
-import { closeReasonOf } from '../admin-today/close-reason.js';
+import { UNPAID_CANCELLED } from '../orders/cancel-event.js';
+import { closeReasonOf, customerAnswer } from '../admin-today/close-reason.js';
 import {
   deltaPct,
   shiftDateKey,
@@ -52,6 +53,8 @@ export interface ReportOrderRow {
   items: Array<{ name: string; quantity: number; subtotalSom: number }>;
   taxiDispatches: Array<{ deliveredAt: Date | null }>;
   courierDeliveries: Array<{ deliveredAt: Date | null }>;
+  /** The customer's answer to "why are you cancelling?" (close-reason.ts). */
+  events?: Array<{ action: string; details?: unknown }>;
 }
 
 export interface ReportRestaurantOption {
@@ -239,8 +242,10 @@ export function buildAdminReport(input: {
   const reasonMap = new Map<string, { label: string; count: number }>();
   for (const o of currentRows) {
     if (!CANCELLED.has(o.status)) continue;
-    const label = closeReasonOf(o) ?? 'Bekor qilindi';
-    const key = `${o.status}:${o.rejectReason ?? o.cancelReason ?? ''}`;
+    // Grouped by the customer's answer; their own words would make a group of one, so they are left to the order itself.
+    const answer = o.cancelReason === 'CUSTOMER_UNPAID' ? customerAnswer(o.events)?.code : undefined;
+    const label = closeReasonOf({ ...o, events: answer ? [{ action: UNPAID_CANCELLED, details: { reasonCode: answer } }] : [] }) ?? 'Bekor qilindi';
+    const key = `${o.status}:${o.rejectReason ?? o.cancelReason ?? ''}${answer ? `:${answer}` : ''}`;
     const cur = reasonMap.get(key);
     if (cur) cur.count += 1;
     else reasonMap.set(key, { label, count: 1 });

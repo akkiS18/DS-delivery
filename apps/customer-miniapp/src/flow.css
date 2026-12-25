@@ -197,6 +197,22 @@
 .fsum span:last-child { white-space: nowrap; }
 .fsum.soft { color: var(--f-soft); }
 
+/* "Nega bekor qilyapsiz?": the answers, the chosen one opens its way out */
+.cwhy-sub { margin-top: -6px; }
+.cwhy { display: flex; flex-direction: column; gap: 6px; }
+.cwhy > div { border-radius: 22px; background: var(--f-bg); }
+.cwhy > .on { background: var(--f-tint); }
+.fsheet .cwhy-row { width: 100%; min-height: 52px; padding: 8px 16px; font-size: 16px; font-weight: 600; line-height: 1.3; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.cwhy-dot { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--f-s1); border: 2px solid var(--f-soft); }
+.on > .cwhy-row .cwhy-dot { background: #fff; border: 8px solid var(--f-pri); }
+.fsheet .cwhy + .fsheet-acts .fbtn { min-height: 56px; border-radius: 28px; font-size: 17px; color: var(--f-acc); }
+.cwhy-offer { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 12px; }
+.cwhy-offer p { padding: 0 4px; font-size: 15px; line-height: 1.4; }
+.fsheet .cwhy-offer .fbtn { min-height: 50px; border-radius: 25px; font-size: 16px; }
+.cwhy-offer textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--f-line); border-radius: 16px; outline: 0; background: var(--f-s1); color: var(--f-ink); font: inherit; font-size: 16px; resize: none; }
+.cwhy-offer textarea:focus { border-color: var(--f-acc); }
+.cwhy-offer textarea::placeholder { color: var(--f-soft); opacity: 1; }
+
 /* Map picker, search page and the page without a map (pin, labels and markers keep their rules in styles.css) */
 .map-flow { color: var(--f-ink); }
 .map-flow button { border: 0; background: none; text-align: left; }

@@ -1,3 +1,4 @@
+import { ORDER_REPLACED, UNPAID_CANCELLED } from '../orders/cancel-event.js';
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { buildAdminReport, type AdminReportResponse, type ReportOrderRow } from './aggregate.js';
@@ -40,11 +41,14 @@ const REPORT_ORDER_SELECT = {
   items: { where: { supersededAt: null }, orderBy: { id: 'asc' }, select: { name: true, quantity: true, subtotalSom: true } },
   taxiDispatches: { orderBy: { attemptNo: 'asc' }, select: { deliveredAt: true } },
   courierDeliveries: { orderBy: { createdAt: 'desc' }, take: 1, select: { deliveredAt: true } },
+  events: { where: { action: UNPAID_CANCELLED }, select: { action: true, details: true } },
 } satisfies Prisma.OrderSelect;
 
 function buildWhere(range: { from: string; to: string } | null, restaurantId: string | null): Prisma.OrderWhereInput {
   return {
     ...REAL,
+    // The customer kept the dishes and only changed how to pay or receive them: the new order is the one that counts.
+    events: { none: { action: ORDER_REPLACED } },
     ...(restaurantId ? { restaurantId } : {}),
     ...(range ? { createdAt: { gte: tashkentDateStart(range.from), lt: tashkentDateEndExclusive(range.to) } } : {}),
   };

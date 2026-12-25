@@ -9,6 +9,7 @@ import {
 } from './workflow.js';
 import type { StoredReceipt } from './receipts.js';
 import { CASH_ACCEPTED } from '../payment/method.js';
+import { ORDER_REPLACED, UNPAID_CANCELLED, cleanCancelNote } from '../orders/cancel-event.js';
 import { closeShortageForCancel, shortageMoney } from '../order-shortage/state.js';
 
 type Tx = Prisma.TransactionClient;
@@ -38,30 +39,39 @@ export type CancelUnpaidResult =
 /** Customer cancels an accepted order whose payment attempt is still open (nothing matched). Runs under the payment
  *  lock, so it is serialized with Gmail matching: either the match wins (order is then a paid order and this returns
  *  USE_REFUND_REQUEST) or the open attempt is cancelled first and a late transfer becomes a manual-review item. */
-export async function cancelUnpaidOrder(engine: PaymentEngineV3, input: { telegramUserId: string; orderId: string; customerId?: string }): Promise<CancelUnpaidResult> {
+export async function cancelUnpaidOrder(engine: PaymentEngineV3, input: { telegramUserId: string; orderId: string; customerId?: string; /** What the customer answered (statistics). */ reasonCode?: string | undefined; note?: string | undefined }): Promise<CancelUnpaidResult> {
   // For a guest session `telegramUserId` is only the audit label ("guest:<customerId>"); ownership is decided by customerId.
   const owned = await db.order.findFirst({ where: { id: input.orderId, customer: customerWhere(input.customerId ? { customerId: input.customerId } : input.telegramUserId) }, select: { id: true } });
   if (!owned) return { result: 'NOT_FOUND' };
-  return engine.runLocked(async (tx): Promise<CancelUnpaidResult> => {
-    const now = new Date();
-    const status = await lockOrder(tx, owned.id);
-    if (status === null) return { result: 'NOT_FOUND' };
-    const plan = cancellationPlan(status, 'CUSTOMER');
-    if (plan.kind === 'REFUND') return { result: 'USE_REFUND_REQUEST' };
-    if (plan.kind !== 'UNPAID') return { result: 'NOT_CANCELLABLE', status };
-    const pay = await engine.cancelOpenPayment(tx, owned.id, now, { type: 'CUSTOMER', id: input.telegramUserId });
-    if (!pay.cancelled && pay.status !== null) return { result: 'NOT_CANCELLABLE', status: pay.status };
-    const { count } = await tx.order.updateMany({
-      where: { id: owned.id, status: 'PAYMENT_PENDING' },
-      data: { status: 'CANCELLED', cancelledAt: now, cancelledBy: input.telegramUserId, cancelReason: 'CUSTOMER_UNPAID', customerLastNotifiedStatus: null },
-    });
-    if (count !== 1) return { result: 'NOT_CANCELLABLE', status };
-    await tx.orderEvent.create({ data: {
-      orderId: owned.id, actorTelegramId: input.telegramUserId, actorType: 'CUSTOMER', action: 'CANCEL_UNPAID',
-      fromStatus: 'PAYMENT_PENDING', toStatus: 'CANCELLED', details: { paymentStatus: pay.status },
-    } });
-    return { result: 'CANCELLED' };
+  return engine.runLocked(tx => cancelUnpaidWithin(engine, tx, { orderId: owned.id, actorLabel: input.telegramUserId, reasonCode: input.reasonCode, note: input.note }));
+}
+
+/** The cancellation itself. Call inside PaymentEngineV3.runLocked (or a checkout, which holds the same lock), for an order whose owner is already checked.
+ *  replacedBy: the customer did not give up, the same dishes are ordered again in this very transaction (orders/replace.ts); audited as ORDER_REPLACED. */
+export async function cancelUnpaidWithin(engine: PaymentEngineV3, tx: Tx, input: {
+  orderId: string; actorLabel: string; reasonCode?: string | undefined; note?: string | undefined; replacedBy?: 'CASH' | 'PICKUP' | undefined;
+}): Promise<CancelUnpaidResult> {
+  const now = new Date();
+  const status = await lockOrder(tx, input.orderId);
+  if (status === null) return { result: 'NOT_FOUND' };
+  const plan = cancellationPlan(status, 'CUSTOMER');
+  if (plan.kind === 'REFUND') return { result: 'USE_REFUND_REQUEST' };
+  if (plan.kind !== 'UNPAID') return { result: 'NOT_CANCELLABLE', status };
+  const pay = await engine.cancelOpenPayment(tx, input.orderId, now, { type: 'CUSTOMER', id: input.actorLabel });
+  if (!pay.cancelled && pay.status !== null) return { result: 'NOT_CANCELLABLE', status: pay.status };
+  const { count } = await tx.order.updateMany({
+    where: { id: input.orderId, status: 'PAYMENT_PENDING' },
+    // The code stays the same for every unpaid cancellation (the news and the reports rely on it); the customer's answer is in the event.
+    data: { status: 'CANCELLED', cancelledAt: now, cancelledBy: input.actorLabel, cancelReason: 'CUSTOMER_UNPAID', customerLastNotifiedStatus: null },
   });
+  if (count !== 1) return { result: 'NOT_CANCELLABLE', status };
+  const note = cleanCancelNote(input.note);
+  await tx.orderEvent.create({ data: {
+    orderId: input.orderId, actorTelegramId: input.actorLabel, actorType: 'CUSTOMER', action: input.replacedBy ? ORDER_REPLACED : UNPAID_CANCELLED,
+    fromStatus: 'PAYMENT_PENDING', toStatus: 'CANCELLED',
+    details: { paymentStatus: pay.status, ...(input.reasonCode ? { reasonCode: input.reasonCode } : {}), ...(note ? { note } : {}), ...(input.replacedBy ? { replacedBy: input.replacedBy } : {}) },
+  } });
+  return { result: 'CANCELLED' };
 }
 
 // ---------------------------------------------------------------- cancellation of a paid order -> refund request

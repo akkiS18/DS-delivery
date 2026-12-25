@@ -73,6 +73,8 @@ export function describeCheckoutError(e: unknown): Described {
       return { kind: 'OTHER', retryable: false, message: t('Hisobingiz bo‘yicha hozircha buyurtma berib bo‘lmaydi. Aniqlashtirish uchun «Yordam» bo‘limiga yozing.') };
     case 'NAQD_MUMKIN_EMAS':
       return { kind: 'CASH', retryable: false, message: t('Bu buyurtmani naqd to‘lovga o‘tkazib bo‘lmaydi.') };
+    case 'BUYURTMA_OZGARGAN':
+      return { kind: 'OTHER', retryable: false, message: t('Buyurtma holati o‘zgardi. Yangi holatini ko‘ring.') };
     case 'PHONE_REQUIRED':
       return { kind: 'PHONE', retryable: false, message: t('Telefon raqamini kiriting.') };
     case 'BUYURTMA_SUMMASI_JUDA_KATTA':

@@ -279,7 +279,9 @@ function hasUniqueConstraint(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
 
-export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput) {
+/** beforeCreate runs in the checkout's own transaction (payment lock held), before anything is checked or created: if it throws, or the checkout is
+ *  refused afterwards, all of it is undone. Used by orders/replace.ts to close the order this one takes the place of. */
+export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput, opts: { beforeCreate?: (tx: Prisma.TransactionClient) => Promise<void> } = {}) {
   const data: PlaceOrderData = orderSchema.parse(input);
   if (process.env.NODE_ENV === 'production' && data.paymentMode === 'MOCK') {
     const error = new Error('Mock payments disabled in production') as Error & { statusCode: number };
@@ -331,6 +333,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
         const found = await tx.order.findUnique({ where: { checkoutKey: data.checkoutKey } });
         if (found) throw new Error('CHECKOUT_ALREADY_CREATED');
       }
+      await opts.beforeCreate?.(tx);
       // Stage 9: in production a REAL order is taken only while an administrator has the payments door open (/payments).
       if (data.paymentMode === 'REAL' && realPaymentsGateActive() && !(await realPaymentsOpen(tx))) throw new CheckoutError('TOLOV_YOPIQ', 409);
       const courierAvail = await checkCourierCheckoutAvailability(tx, { deliveryPreference: data.deliveryPreference });

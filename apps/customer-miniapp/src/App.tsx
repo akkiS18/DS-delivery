@@ -83,7 +83,7 @@ function screen(route: Route, go: (r: Route, o?: { replace?: boolean }) => void)
     case 'menu': return <Menu id={route.id} {...(route.cat ? { cat: route.cat } : {})} go={go} />;
     case 'cart': return <Cart go={go} />;
     case 'checkout': return <Checkout go={go} />;
-    case 'order': return <OrderScreen id={route.id} go={go} />;
+    case 'order': return <OrderScreen key={route.id} id={route.id} go={go} />;
     case 'orders': return <Orders go={go} />;
     case 'history': return <History go={go} />;
     case 'reviews': return <Reviews id={route.id} go={go} />;
