@@ -252,13 +252,13 @@ fun CategoryManagementDialog(
                                 model = ImageRequest.Builder(context).data(photoUrl).crossfade(true).build(),
                                 contentDescription = "Toifa rasmi",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
+                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(24.dp))
                             )
                         }
                         OutlinedButton(
                             onClick = { photoTargetId = editingCategory!!.id; photoPicker.launch("image/*") },
                             enabled = !isLoading,
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(24.dp)
                         ) {
                             Icon(imageVector = Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))

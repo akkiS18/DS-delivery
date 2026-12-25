@@ -82,6 +82,12 @@ android {
         kotlinCompilerExtensionVersion = "1.5.11"
     }
 
+    sourceSets {
+        getByName("main") {
+            java.srcDir(file("../../shared-android/app-update")) // the app updates itself from the download site
+        }
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

@@ -12,6 +12,7 @@ import com.dsdelivery.restaurant.data.auth.SessionState
 import com.dsdelivery.restaurant.data.print.PrintCenter
 import com.dsdelivery.restaurant.data.repository.RestaurantRepository
 import com.dsdelivery.restaurant.data.repository.RestaurantRepositoryImpl
+import com.dsdelivery.update.AppUpdater
 
 class RestaurantApp : Application() {
 
@@ -42,6 +43,9 @@ class RestaurantApp : Application() {
     /** The Bluetooth receipt printer of this phone (see data/print). */
     lateinit var printer: PrintCenter
         private set
+
+    /** A newer version from the download site, installed over this one. */
+    val updater: AppUpdater by lazy { AppUpdater.get(this, "restoran") { alarm.watcher.ringing.value } }
 
     override fun onCreate() {
         super.onCreate()

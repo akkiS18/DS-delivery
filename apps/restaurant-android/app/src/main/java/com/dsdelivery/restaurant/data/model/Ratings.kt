@@ -21,8 +21,12 @@ data class RecentRating(
     val stars: Int,
     val reasons: List<String>,
     val note: String?,
-    val whenText: String
+    val whenText: String,
+    val atIso: String? = null
 ) {
+    /** 0 when the server sent no time. */
+    val atMillis: Long get() = parseIsoMillis(atIso) ?: 0L
+
     companion object {
         private val FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm")
 

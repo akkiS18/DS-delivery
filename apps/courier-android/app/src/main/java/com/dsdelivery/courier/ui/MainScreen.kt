@@ -18,16 +18,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.DeliveryDining
@@ -82,6 +79,7 @@ import com.dsdelivery.courier.core.CourierEngine
 import com.dsdelivery.courier.core.CourierUiState
 import com.dsdelivery.courier.data.ApiResult
 import com.dsdelivery.courier.data.DeliveryAction
+import com.dsdelivery.courier.data.DeliveryDto
 import com.dsdelivery.courier.service.DutyService
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
@@ -154,6 +152,29 @@ fun MainScreen(
     var satellite by remember { mutableStateOf(false) }
     var landmarksJson by remember { mutableStateOf<String?>(null) }
     val mapController = remember { CourierRouteMapController() }
+    // "Manzil o'zgardi": the delivery whose new address is being chosen, and the place under the pin.
+    var addressFor by remember { mutableStateOf<String?>(null) }
+    var pickedPoint by remember { mutableStateOf<PickedPoint?>(null) }
+
+    fun startAddress(d: DeliveryDto) {
+        if (!mapReady) return
+        selectedDeliveryId = d.id
+        pickedPoint = null
+        addressFor = d.id
+        mapController.startPick(d.delivery.lat, d.delivery.lng)
+    }
+
+    fun stopAddress() {
+        if (addressFor == null) return
+        addressFor = null
+        pickedPoint = null
+        mapController.stopPick()
+    }
+
+    // A new offer rings, the order was closed or the map died: choosing ends, the order's own screen comes back.
+    LaunchedEffect(addressFor, state.offer?.id, state.activeDeliveries, mapFailed) {
+        if (addressFor != null && (state.offer != null || mapFailed || state.activeDeliveries.none { it.id == addressFor && it.canChangeAddress })) stopAddress()
+    }
 
     LaunchedEffect(account?.id) {
         if (account != null) {
@@ -329,6 +350,7 @@ fun MainScreen(
                     onSelectDelivery = { id -> selectedDeliveryId = id },
                     onRouteStats = { stats -> routeStats = stats },
                     onFollowChanged = { following -> mapFollowing = following },
+                    onPicked = { lat, lng -> if (addressFor != null) pickedPoint = PickedPoint(lat, lng) },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -366,6 +388,10 @@ fun MainScreen(
                             satellite = satellite,
                             routeStats = routeStats,
                             selectedDeliveryId = selectedDeliveryId,
+                            addressFor = addressFor,
+                            pickedPoint = pickedPoint,
+                            onChangeAddress = ::startAddress,
+                            onAddressClosed = ::stopAddress,
                             onSheetHeightChanged = { sheetHeightPx = it },
                             onSelectDelivery = { selectedDeliveryId = it },
                             onToggleSatellite = { satellite = !satellite },
@@ -409,6 +435,10 @@ private fun OrdersMapSheet(
     satellite: Boolean,
     routeStats: RouteStats?,
     selectedDeliveryId: String?,
+    addressFor: String?,
+    pickedPoint: PickedPoint?,
+    onChangeAddress: (DeliveryDto) -> Unit,
+    onAddressClosed: () -> Unit,
     onSheetHeightChanged: (Int) -> Unit,
     onSelectDelivery: (String) -> Unit,
     onToggleSatellite: () -> Unit,
@@ -430,42 +460,53 @@ private fun OrdersMapSheet(
     }
     val hasRouteTarget = state.offer != null || state.activeDeliveries.isNotEmpty()
     var sheetExpanded by remember { mutableStateOf(false) }
+    // At least a third of the screen stays a map; the buttons are pinned, only the text above them scrolls.
+    val sheetMax = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.56f).dp
 
     LaunchedEffect(activeTarget?.id, activeTarget?.status) {
         sheetExpanded = activeTarget != null
     }
 
-    BackHandler(enabled = sheetExpanded && activeTarget != null) {
+    val changing = state.activeDeliveries.firstOrNull { it.id == addressFor }.takeIf { state.offer == null }
+    BackHandler(enabled = sheetExpanded && activeTarget != null && changing == null) {
         sheetExpanded = false
     }
+    BackHandler(enabled = changing != null) { onAddressClosed() }
 
     Box(Modifier.fillMaxSize()) {
-        // Top-left status + ETA pills (only wrap content — never block map touch/pan events)
+        // Where to go (order on the way), or the status and the offer's timer. Wide only up to the map buttons; the rest of the map stays free.
+        val navigating = state.offer == null && activeTarget != null && changing == null
         Column(
-            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+            modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 66.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            FloatingStatusPill(
-                offline = state.offline,
-                duty = duty,
-                effectiveOnline = state.effectiveOnline,
-                offerCode = state.offer?.orderCode,
-                activeStatus = activeTarget?.status,
-                s = s,
-            )
-            if (hasRouteTarget && routeStats != null) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color(0xFF0F172A),
-                    shadowElevation = 5.dp,
-                ) {
-                    Text(
-                        routeSummary(routeStats, s),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+            if (navigating) {
+                NavBarOverMap(
+                    title = if (activeTarget?.status == "ASSIGNED") s.statusAssigned else s.goToCustomer,
+                    stats = routeStats?.takeIf { it.deliveryId == null || it.deliveryId == activeTarget?.id },
+                    s = s,
+                )
+            }
+            if (!navigating || state.offline) {
+                FloatingStatusPill(
+                    offline = state.offline,
+                    duty = duty,
+                    effectiveOnline = state.effectiveOnline,
+                    offerCode = state.offer?.orderCode,
+                    s = s,
+                )
+            }
+            state.offer?.let { offer ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OfferTimer(offer.expiresAt, state.clockOffsetMs)
+                    if (routeStats != null) {
+                        Surface(shape = RoundedCornerShape(50), color = DsInk) {
+                            Text(
+                                routeSummary(routeStats, s), style = MaterialTheme.typography.labelLarge, color = Color.White, fontWeight = FontWeight.Bold,
+                                maxLines = 1, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -482,7 +523,7 @@ private fun OrdersMapSheet(
             MapIconButton(onClick = onRecenter, highlighted = !mapFollowing) {
                 Icon(Icons.Filled.MyLocation, contentDescription = s.mapRecenter, modifier = Modifier.size(20.dp))
             }
-            if (hasRouteTarget) {
+            if (hasRouteTarget && changing == null) {
                 MapIconButton(onClick = onFitRoute, highlighted = false) {
                     Icon(Icons.Filled.ZoomOutMap, contentDescription = s.mapFitRoute, modifier = Modifier.size(20.dp))
                 }
@@ -513,10 +554,9 @@ private fun OrdersMapSheet(
 
         // Mockup-faithful bottom sheet overlaid only at BottomCenter, keeping the map fully pan/zoom interactive above it.
         Surface(
-            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-            color = Color.White,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = MaterialTheme.colorScheme.surface,
             shadowElevation = 14.dp,
-            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -539,14 +579,12 @@ private fun OrdersMapSheet(
                         .padding(top = 10.dp, bottom = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.width(40.dp).height(4.dp).background(Color(0xFFCBD5E1), RoundedCornerShape(50)))
+                    Box(Modifier.width(40.dp).height(4.dp).background(MaterialTheme.colorScheme.outline, RoundedCornerShape(50)))
                 }
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 460.dp)
-                        .verticalScroll(rememberScrollState())
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -558,7 +596,7 @@ private fun OrdersMapSheet(
                         state.offer != null -> {
                             OfferSheetContent(
                                 offer = state.offer,
-                                clockOffsetMs = state.clockOffsetMs,
+                                maxHeight = sheetMax,
                                 ringing = state.ringing,
                                 busy = busyId == state.offer.id,
                                 onAccept = { onAcceptOffer(state.offer.id) },
@@ -566,16 +604,20 @@ private fun OrdersMapSheet(
                                 onSilence = onSilence,
                             )
                         }
+                        changing != null -> {
+                            AddressChangeSheet(d = changing, point = pickedPoint, maxHeight = sheetMax, onClose = onAddressClosed, onChanged = onAddressClosed)
+                        }
                         activeTarget != null -> {
                             DeliveryPeekCard(
                                 d = activeTarget,
                                 allDeliveries = state.activeDeliveries,
-                                routeStats = routeStats,
+                                maxHeight = sheetMax,
                                 clockOffsetMs = state.clockOffsetMs,
                                 expanded = sheetExpanded,
                                 busy = busyId == activeTarget.id,
                                 onSelectDelivery = onSelectDelivery,
                                 onToggleExpand = { sheetExpanded = !sheetExpanded },
+                                onChangeAddress = { onChangeAddress(activeTarget) },
                                 onAction = { action -> onDeliveryAction(activeTarget.id, action) },
                             )
                         }
@@ -590,25 +632,26 @@ private fun OrdersMapSheet(
                                         if (!state.loaded) s.loading else s.noOrdersTitle,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF0F172A),
+                                        color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
                                         if (duty) s.noOrdersOnDutyHint else s.noOrdersOffDutyHint,
                                         fontSize = 12.5.sp,
-                                        color = Color(0xFF526B6C),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Spacer(Modifier.size(12.dp))
                                 Column(horizontalAlignment = Alignment.End) {
-                                    Text(s.todayShort, fontSize = 11.5.sp, color = Color(0xFF526B6C))
+                                    Text(s.todayShort, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(
                                         som(state.balance?.earnedTodaySom ?: 0, s.somSuffix),
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF087F5B),
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
                             }
+                            courierUpdate(state)?.let { UpdateBanner(it) }
                             if (!readiness.allGood) {
                                 ReadinessBanner(readiness, s, onFix)
                             }
@@ -645,15 +688,12 @@ private fun FloatingStatusPill(
     duty: Boolean,
     effectiveOnline: Boolean,
     offerCode: String?,
-    activeStatus: String?,
     s: CourierStrings,
 ) {
     val (text, color) = when {
         offline -> s.statusOffline to UrgentColor
         !duty -> s.dutyOffShort to NeutralColor
         offerCode != null -> "${s.newOfferTitle} • #$offerCode" to OkColor
-        activeStatus == "ASSIGNED" -> s.mapRoutingToPickup to OkColor
-        activeStatus != null -> s.mapRoutingToDropoff to OkColor
         !effectiveOnline -> s.statusGpsWaiting to WarnColor
         else -> s.statusOnlineGps to OkColor
     }
@@ -691,6 +731,7 @@ private fun OrdersFallbackList(
     onDeliveryAction: (String, String) -> Unit,
 ) {
     val s = LocalStrings.current
+    val update = courierUpdate(state)
     PullRefresh(onRefresh = onRefresh, modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -704,6 +745,7 @@ private fun OrdersFallbackList(
                 }
             }
             k8Banners(state, s).forEachIndexed { i, (text, color) -> item(key = "k8_$i") { NoticeBanner(text, color) } }
+            update?.let { u -> item(key = "update") { UpdateBanner(u) } }
             if (!readiness.allGood) item { ReadinessBanner(readiness, s, onFix) }
 
             state.offer?.let { offer ->

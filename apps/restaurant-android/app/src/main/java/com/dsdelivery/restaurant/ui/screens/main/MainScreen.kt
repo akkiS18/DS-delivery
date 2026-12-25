@@ -1,25 +1,39 @@
 package com.dsdelivery.restaurant.ui.screens.main
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.dsdelivery.restaurant.ui.components.CountBadge
+import com.dsdelivery.restaurant.ui.screens.chat.ChatsScreen
+import com.dsdelivery.restaurant.ui.screens.chat.ContactViewModel
+import com.dsdelivery.restaurant.ui.screens.chat.ReviewsSeen
+import com.dsdelivery.restaurant.ui.theme.InkSoft
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalance
-import androidx.compose.material.icons.filled.EventSeat
-import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.RestaurantMenu
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,9 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dsdelivery.restaurant.data.chat.ChatCenter
 import com.dsdelivery.restaurant.ui.screens.finance.FinanceScreen
 import com.dsdelivery.restaurant.ui.screens.finance.HistoryCodeGate
@@ -62,16 +74,18 @@ import com.dsdelivery.restaurant.ui.screens.orders.OrdersScreen
 import com.dsdelivery.restaurant.ui.screens.orders.OrdersViewModel
 import com.dsdelivery.restaurant.ui.screens.products.ProductManagementScreen
 import com.dsdelivery.restaurant.ui.screens.products.ProductManagementViewModel
-import com.dsdelivery.restaurant.ui.theme.BrandMint
 import com.dsdelivery.restaurant.ui.theme.BrandPrimary
+import com.dsdelivery.update.UpdateTexts
+import com.dsdelivery.update.rememberUpdateUi
 
+/** The bottom bar shows icons only (owner 2026-12-23); [title] is what a screen reader says. */
 enum class MainTab(val title: String, val icon: ImageVector) {
-    ORDERS("Buyurtmalar", Icons.Default.Receipt),
-    RESERVATIONS("Bronlar", Icons.Default.EventSeat),
-    MENU("Menyu", Icons.Default.RestaurantMenu),
-    OPERATIONS("Sozlamalar", Icons.Default.Settings),
-    /** Not in the bar: opened by tapping Sozlamalar three times quickly. */
-    FINANCE("Moliya", Icons.Default.AccountBalance)
+    ORDERS("Buyurtmalar", Icons.AutoMirrored.Outlined.ReceiptLong),
+    CHATS("Chatlar", Icons.AutoMirrored.Outlined.Chat),
+    MENU("Menyu", Icons.Outlined.Restaurant),
+    OPERATIONS("Sozlamalar", Icons.Outlined.Settings),
+    /** Not in the bar: opened from Sozlamalar, or by tapping its icon three times quickly. */
+    FINANCE("Moliya", Icons.Outlined.Settings)
 }
 
 /** Three taps on Sozlamalar within this window open the hidden Moliya page. */
@@ -79,14 +93,19 @@ private const val FINANCE_TAP_WINDOW_MS = 900L
 
 private const val RESERVATION_POLL_MS = 30_000L
 
-/** The pages that open from Sozlamalar. */
-private enum class SettingsPage { RATINGS, MISSED, PRINTER }
+/** The new reviews are looked for every this many conversation polls (5 minutes). */
+private const val REVIEWS_EVERY = 10
+
+/** The pages that open over a tab: all from Sozlamalar, RATINGS also from Chatlar. */
+enum class SettingsPage { RESERVATIONS, HOURS, BELL, RATINGS, MISSED, PRINTER }
 
 @Composable
 fun MainScreen(
     chats: ChatCenter,
-    onOpenContact: () -> Unit,
-    onOpenChat: (chatId: String) -> Unit,
+    restaurantSlug: String,
+    contactViewModel: ContactViewModel,
+    /** null = a new conversation with DS. */
+    onOpenChat: (chatId: String?) -> Unit,
     ordersViewModel: OrdersViewModel,
     productManagementViewModel: ProductManagementViewModel,
     financeViewModel: FinanceViewModel,
@@ -125,7 +144,7 @@ fun MainScreen(
         ordersViewModel.loadOrders(silent = true)
         productManagementViewModel.loadData(silent = true)
         if (selectedTab == MainTab.FINANCE) financeViewModel.refresh()
-        ratingsViewModel.refresh()
+        ratingsViewModel.refresh(silent = true)
         reservationsViewModel.refresh(silent = true)
         operationsViewModel.loadOperations()
         operationsViewModel.loadCards()
@@ -141,7 +160,7 @@ fun MainScreen(
     }
 
     // Back from the hidden Moliya page or from Baholar goes to Sozlamalar.
-    BackHandler(enabled = selectedTab == MainTab.FINANCE || (selectedTab == MainTab.OPERATIONS && settingsPage != null)) {
+    BackHandler(enabled = selectedTab == MainTab.FINANCE || ((selectedTab == MainTab.OPERATIONS || selectedTab == MainTab.CHATS) && settingsPage != null)) {
         if (selectedTab == MainTab.FINANCE) selectedTab = MainTab.OPERATIONS else settingsPage = null
     }
 
@@ -158,8 +177,22 @@ fun MainScreen(
     val chatList by chats.chats.collectAsState()
     val chatUnread = chatList.sumOf { it.unread }
     val shortageAnswers by alarm.watcher.answers.collectAsState()
+    val ratingsState by ratingsViewModel.uiState.collectAsState()
+    val reviews = ratingsState.report?.recent.orEmpty()
+    val reviewsSeen = remember(restaurantSlug) { ReviewsSeen(context, restaurantSlug) }
+    val unreadReviews = reviewsSeen.unread(reviews)
+    val openReviews = { ratingsViewModel.refresh(); settingsPage = SettingsPage.RATINGS }
+    // The reviews are on screen: they stop counting as new.
+    LaunchedEffect(settingsPage, reviews) { if (settingsPage == SettingsPage.RATINGS) reviewsSeen.markSeen(reviews) }
     LaunchedEffect(lifecycleOwner) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { chats.refresh(); delay(RESERVATION_POLL_MS) } }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var tick = 0
+            while (true) {
+                chats.refresh()
+                delay(RESERVATION_POLL_MS)
+                if (++tick % REVIEWS_EVERY == 0) ratingsViewModel.refresh(silent = true)
+            }
+        }
     }
     var shownTab by remember { mutableStateOf(selectedTab) }
     LaunchedEffect(selectedTab) {
@@ -171,7 +204,7 @@ fun MainScreen(
         shownTab = selectedTab
         when (selectedTab) {
             MainTab.ORDERS -> ordersViewModel.loadOrders(silent = true)
-            MainTab.RESERVATIONS -> reservationsViewModel.refresh(silent = true)
+            MainTab.CHATS -> ratingsViewModel.refresh(silent = true)
             MainTab.MENU -> productManagementViewModel.loadData(silent = true)
             MainTab.FINANCE -> financeViewModel.refresh()
             MainTab.OPERATIONS -> { operationsViewModel.loadOperations(); operationsViewModel.loadCards() }
@@ -190,67 +223,38 @@ fun MainScreen(
         }
     }
 
+    val menuState by productManagementViewModel.uiState.collectAsState()
+    val photos = remember(menuState.products) { menuState.products.associate { it.name to it.imageUrl } }
+    val photoOf: (String) -> String? = remember(photos) { { dish -> photos[dish] } }
+
     Scaffold(
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 8.dp
-            ) {
-                MainTab.entries.filter { it != MainTab.FINANCE }.forEach { tab ->
-                    // The hidden Moliya page keeps Sozlamalar highlighted.
-                    val isSelected = selectedTab == tab || (tab == MainTab.OPERATIONS && selectedTab == MainTab.FINANCE)
-                    NavigationBarItem(
-                        selected = isSelected,
-                        onClick = {
-                            if (tab == MainTab.OPERATIONS) {
-                                val now = SystemClock.elapsedRealtime()
-                                val recent = (settingsTaps + now).filter { now - it <= FINANCE_TAP_WINDOW_MS }
-                                if (recent.size >= 3) {
-                                    settingsTaps = emptyList()
-                                    settingsPage = null
-                                    selectedTab = MainTab.FINANCE
-                                } else {
-                                    settingsTaps = recent
-                                    settingsPage = null
-                                    selectedTab = MainTab.OPERATIONS
-                                }
-                            } else {
-                                settingsTaps = emptyList()
-                                selectedTab = tab
-                            }
-                        },
-                        icon = {
-                            val badge = when (tab) {
-                                MainTab.ORDERS -> ordersState.newOrdersCount + ordersState.attentionOrdersCount
-                                MainTab.RESERVATIONS -> reservationsState.unseenCount + reservationsState.awaitingCount
-                                else -> 0
-                            }
-                            if (badge > 0) {
-                                BadgedBox(badge = { Badge { Text(badge.toString()) } }) {
-                                    Icon(imageVector = tab.icon, contentDescription = tab.title)
-                                }
-                            } else {
-                                Icon(imageVector = tab.icon, contentDescription = tab.title)
-                            }
-                        },
-                        label = {
-                            Text(
-                                text = tab.title,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = BrandPrimary,
-                            selectedTextColor = BrandPrimary,
-                            indicatorColor = BrandMint.copy(alpha = 0.4f),
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    )
+            val reservationsNew = reservationsState.unseenCount + reservationsState.awaitingCount
+            BottomBar(
+                // The Moliya page keeps Sozlamalar lit.
+                selected = if (selectedTab == MainTab.FINANCE) MainTab.OPERATIONS else selectedTab,
+                badge = { tab ->
+                    when (tab) {
+                        MainTab.ORDERS -> ordersState.newOrdersCount + ordersState.attentionOrdersCount
+                        MainTab.CHATS -> chatUnread + unreadReviews
+                        MainTab.OPERATIONS -> reservationsNew
+                        else -> 0
+                    }
+                },
+                onSelect = { tab ->
+                    settingsPage = null
+                    if (tab == MainTab.OPERATIONS) {
+                        val now = SystemClock.elapsedRealtime()
+                        val recent = (settingsTaps + now).filter { now - it <= FINANCE_TAP_WINDOW_MS }
+                        val hidden = recent.size >= 3
+                        settingsTaps = if (hidden) emptyList() else recent
+                        selectedTab = if (hidden) MainTab.FINANCE else MainTab.OPERATIONS
+                    } else {
+                        settingsTaps = emptyList()
+                        selectedTab = tab
+                    }
                 }
-            }
+            )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         modifier = modifier
@@ -260,6 +264,8 @@ fun MainScreen(
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
+            val page = settingsPage?.takeIf { selectedTab == MainTab.OPERATIONS || selectedTab == MainTab.CHATS }
+            val closePage = { settingsPage = null }
             when (selectedTab) {
                 MainTab.ORDERS -> {
                     OrdersScreen(
@@ -271,23 +277,25 @@ fun MainScreen(
                         dutyOff = !bellOn,
                         onDutyOn = { alarm.settings.setEnabled(true) },
                         backgroundWarning = bellOn && !readiness.allGood,
-                        onOpenBackgroundSettings = { settingsPage = null; selectedTab = MainTab.OPERATIONS },
+                        onOpenBackgroundSettings = { settingsPage = SettingsPage.BELL; selectedTab = MainTab.OPERATIONS },
                         isPaused = operationsState.isPaused,
                         timedPause = operationsState.timedPause,
                         pauseBusy = operationsState.pauseBusy,
                         pauseActions = remember(operationsViewModel) { PauseActions(operationsViewModel::pause, operationsViewModel::extendPause, operationsViewModel::resume) },
                         shortageAnswers = shortageAnswers,
                         onAnswerSeen = alarm.watcher::markAnswerSeen,
-                        printerNotice = { PrintFailureStrip((context.applicationContext as RestaurantApp).printer) },
-                        chatUnread = chatUnread,
-                        newestChat = chatList.firstOrNull { it.unread > 0 },
-                        onOpenContact = onOpenContact,
-                        onOpenChat = onOpenChat,
+                        printerNotice = {
+                            // Not while an order is ringing: the update closes the app for a moment.
+                            rememberUpdateUi((context.applicationContext as RestaurantApp).updater, UpdateTexts.UZ, hold = bellRinging)?.let { UpdateStrip(it) }
+                            PrintFailureStrip((context.applicationContext as RestaurantApp).printer)
+                        },
+                        photoOf = photoOf,
                         historyLockedContent = { HistoryCodeGate(viewModel = financeViewModel, onOpened = ordersViewModel::onHistoryUnlocked) }
                     )
                 }
-                MainTab.RESERVATIONS -> {
-                    ReservationsScreen(viewModel = reservationsViewModel)
+                MainTab.CHATS -> {
+                    if (page == SettingsPage.RATINGS) RatingsScreen(viewModel = ratingsViewModel, onBack = closePage)
+                    else ChatsScreen(viewModel = contactViewModel, center = chats, reviews = reviews, unreadReviews = unreadReviews, onOpenChat = onOpenChat, onOpenReviews = openReviews)
                 }
                 MainTab.MENU -> {
                     ProductManagementScreen(
@@ -299,29 +307,54 @@ fun MainScreen(
                     )
                 }
                 MainTab.FINANCE -> {
-                    FinanceScreen(
-                        viewModel = financeViewModel
-                    )
+                    FinanceScreen(viewModel = financeViewModel, onBack = { selectedTab = MainTab.OPERATIONS })
                 }
                 MainTab.OPERATIONS -> {
-                    if (settingsPage == SettingsPage.MISSED) {
-                        MissedOrdersScreen(repository = (context.applicationContext as RestaurantApp).repository, onBack = { settingsPage = null })
-                    } else if (settingsPage == SettingsPage.PRINTER) {
-                        PrinterScreen(printer = (context.applicationContext as RestaurantApp).printer, onBack = { settingsPage = null })
-                    } else if (settingsPage == SettingsPage.RATINGS) {
-                        RatingsScreen(viewModel = ratingsViewModel, onBack = { settingsPage = null })
-                    } else {
-                        OperationsScreen(
+                    when (page) {
+                        SettingsPage.MISSED -> MissedOrdersScreen(repository = (context.applicationContext as RestaurantApp).repository, onBack = closePage)
+                        SettingsPage.PRINTER -> PrinterScreen(printer = (context.applicationContext as RestaurantApp).printer, onBack = closePage)
+                        SettingsPage.RATINGS -> RatingsScreen(viewModel = ratingsViewModel, onBack = closePage)
+                        SettingsPage.RESERVATIONS -> ReservationsScreen(viewModel = reservationsViewModel, onBack = closePage)
+                        SettingsPage.HOURS, SettingsPage.BELL, null -> OperationsScreen(
                             viewModel = operationsViewModel,
-                            reservationsViewModel = reservationsViewModel,
+                            page = page,
+                            onOpenPage = { p ->
+                                if (p == SettingsPage.RESERVATIONS) reservationsViewModel.refresh(silent = true)
+                                if (p == SettingsPage.RATINGS) openReviews() else settingsPage = p
+                            },
+                            onClosePage = closePage,
                             onLoggedOut = onLoggedOut,
-                            chatUnread = chatUnread,
-                            onOpenContact = onOpenContact,
-                            onOpenRatings = { ratingsViewModel.refresh(); settingsPage = SettingsPage.RATINGS },
-                            onOpenMissed = { settingsPage = SettingsPage.MISSED },
-                            onOpenPrinter = { settingsPage = SettingsPage.PRINTER },
+                            ringing = bellOn,
+                            onRinging = { alarm.settings.setEnabled(it) },
+                            backgroundWarning = bellOn && !readiness.allGood,
+                            reservationsNew = reservationsState.unseenCount + reservationsState.awaitingCount,
+                            rating = ratingsState.report?.takeIf { it.count > 0 }?.average,
                             onOpenFinance = { settingsPage = null; selectedTab = MainTab.FINANCE }
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Four icons without words; the chosen one stands on a green pill. */
+@Composable
+private fun BottomBar(selected: MainTab, badge: (MainTab) -> Int, onSelect: (MainTab) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding()) {
+        HorizontalDivider(color = Color(0xFFE6ECEA))
+        Row(modifier = Modifier.fillMaxWidth().height(60.dp)) {
+            MainTab.entries.filter { it != MainTab.FINANCE }.forEach { tab ->
+                val on = tab == selected
+                val count = badge(tab)
+                Box(
+                    modifier = Modifier.weight(1f).fillMaxHeight().selectable(selected = on, role = Role.Tab, onClick = { onSelect(tab) })
+                        .semantics { contentDescription = tab.title + if (count > 0) ", $count ta yangi" else "" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(modifier = Modifier.size(width = 60.dp, height = 40.dp).background(if (on) BrandPrimary else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(tab.icon, contentDescription = null, tint = if (on) Color.White else InkSoft, modifier = Modifier.size(26.dp))
+                        CountBadge(count, Modifier.align(Alignment.TopEnd).offset(x = (-4).dp, y = (-3).dp))
                     }
                 }
             }

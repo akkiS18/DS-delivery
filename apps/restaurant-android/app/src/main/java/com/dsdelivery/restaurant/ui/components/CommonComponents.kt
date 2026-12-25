@@ -1,7 +1,6 @@
 package com.dsdelivery.restaurant.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,8 +29,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,8 +53,6 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.dsdelivery.restaurant.data.model.Category
 import com.dsdelivery.restaurant.data.model.Product
-import com.dsdelivery.restaurant.ui.theme.BrandDark
-import com.dsdelivery.restaurant.ui.theme.BrandMint
 import com.dsdelivery.restaurant.ui.theme.BrandPrimary
 import com.dsdelivery.restaurant.ui.theme.ErrorRed
 import com.dsdelivery.restaurant.ui.theme.SuccessGreen
@@ -305,38 +299,8 @@ fun CategoryChipRow(
     onCategorySelected: (String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scrollState = rememberScrollState()
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(scrollState)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // "All" / "Barchasi" Chip
-        FilterChip(
-            selected = selectedCategoryId == null,
-            onClick = { onCategorySelected(null) },
-            label = { Text("Barchasi") },
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = BrandPrimary,
-                selectedLabelColor = Color.White
-            )
-        )
-
-        categories.forEach { category ->
-            FilterChip(
-                selected = selectedCategoryId == category.id,
-                onClick = { onCategorySelected(category.id) },
-                label = { Text(category.name) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = BrandPrimary,
-                    selectedLabelColor = Color.White
-                )
-            )
-        }
-    }
+    // null = all categories
+    PillRow(listOf<Category?>(null) + categories, categories.firstOrNull { it.id == selectedCategoryId }, { it?.name ?: "Hammasi" }, { onCategorySelected(it?.id) }, modifier)
 }
 
 @Composable

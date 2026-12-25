@@ -32,13 +32,14 @@ class RatingsViewModel(
         refresh()
     }
 
-    fun refresh() {
+    /** [silent] = a background check for new reviews: no spinner, and a failure keeps what is on screen. */
+    fun refresh(silent: Boolean = false) {
         loadJob?.cancel()
-        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        if (!silent) _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         loadJob = viewModelScope.launch {
             when (val result = repository.getRatings()) {
                 is Resource.Success -> _uiState.update { it.copy(isLoading = false, report = result.data, errorMessage = null) }
-                is Resource.Error -> _uiState.update { it.copy(isLoading = false, report = null, errorMessage = result.message) }
+                is Resource.Error -> _uiState.update { if (silent && it.report != null) it.copy(isLoading = false) else it.copy(isLoading = false, report = null, errorMessage = result.message) }
                 Resource.Loading -> {}
             }
         }

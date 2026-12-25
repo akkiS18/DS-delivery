@@ -15,7 +15,7 @@ $libs = 'kotlin-compiler-embeddable-1.9.23','kotlin-stdlib-1.9.23','kotlin-scrip
 $out = Join-Path $env:TEMP 'ds-time-checks'
 Remove-Item $out -Recurse -Force -ErrorAction SilentlyContinue
 & $java -cp ($libs -join ';') org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -cp (Jar 'kotlin-stdlib-1.9.23') -d $out `
-  (Join-Path $app 'data\model\Order.kt') (Join-Path $app 'data\model\OrderTime.kt') (Join-Path $app 'data\model\Shortage.kt') (Join-Path $app 'data\model\Reservation.kt') (Join-Path $app 'data\print\Receipt.kt') (Join-Path $app 'data\print\EscPos.kt') (Join-Path $app 'data\alarm\NewOrderAttention.kt') (Join-Path $app 'data\alarm\CallQuiet.kt') (Join-Path $app 'data\net\ReconnectDetector.kt') (Join-Path $app 'data\model\FinanceFormat.kt') (Join-Path $app 'data\model\Product.kt') (Join-Path $app 'data\model\Category.kt') (Join-Path $app 'data\model\Restaurant.kt') (Join-Path $app 'data\model\SaleHours.kt') (Join-Path $here 'TimeChecks.kt') (Join-Path $here 'FinanceChecks.kt') (Join-Path $here 'ReconnectChecks.kt') (Join-Path $here 'SaleHoursChecks.kt') (Join-Path $here 'CallQuietChecks.kt') (Join-Path $here 'ReceiptChecks.kt') 2>&1 | Where-Object { $_ -notmatch "warning:" }
+  (Join-Path $app 'data\model\Order.kt') (Join-Path $app 'data\model\OrderTime.kt') (Join-Path $app 'data\model\Shortage.kt') (Join-Path $app 'data\model\Reservation.kt') (Join-Path $app 'data\print\Receipt.kt') (Join-Path $app 'data\print\EscPos.kt') (Join-Path $app 'data\alarm\NewOrderAttention.kt') (Join-Path $app 'data\alarm\CallQuiet.kt') (Join-Path $app 'data\alarm\IncomingQueue.kt') (Join-Path $app 'data\net\ReconnectDetector.kt') (Join-Path $app 'data\model\FinanceFormat.kt') (Join-Path $app 'data\model\Product.kt') (Join-Path $app 'data\model\Category.kt') (Join-Path $app 'data\model\Restaurant.kt') (Join-Path $app 'data\model\SaleHours.kt') (Join-Path $here 'TimeChecks.kt') (Join-Path $here 'FinanceChecks.kt') (Join-Path $here 'ReconnectChecks.kt') (Join-Path $here 'SaleHoursChecks.kt') (Join-Path $here 'CallQuietChecks.kt') (Join-Path $here 'IncomingQueueChecks.kt') (Join-Path $here 'ReceiptChecks.kt') 2>&1 | Where-Object { $_ -notmatch "warning:" }
 if ($LASTEXITCODE -ne 0) { throw 'compile failed' }
 & $java -cp "$out;$(Jar 'kotlin-stdlib-1.9.23')" com.dsdelivery.restaurant.unitchecks.TimeChecksKt
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -26,6 +26,8 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $java -cp "$out;$(Jar 'kotlin-stdlib-1.9.23')" com.dsdelivery.restaurant.unitchecks.SaleHoursChecksKt
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $java -cp "$out;$(Jar 'kotlin-stdlib-1.9.23')" com.dsdelivery.restaurant.unitchecks.CallQuietChecksKt
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+& $java -cp "$out;$(Jar 'kotlin-stdlib-1.9.23')" com.dsdelivery.restaurant.unitchecks.IncomingQueueChecksKt
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & $java -cp "$out;$(Jar 'kotlin-stdlib-1.9.23')" com.dsdelivery.restaurant.unitchecks.ReceiptChecksKt
 exit $LASTEXITCODE

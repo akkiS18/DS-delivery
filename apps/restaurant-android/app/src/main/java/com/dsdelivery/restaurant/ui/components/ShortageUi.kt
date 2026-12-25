@@ -56,7 +56,7 @@ import com.dsdelivery.restaurant.ui.theme.WarningText
 @Composable
 fun ShortageButton(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
     OutlinedButton(
-        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, WarningText),
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, WarningText),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = WarningText), modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
     ) { Text("Bitta taom tugagan", fontWeight = FontWeight.Bold) }
 }
@@ -107,9 +107,9 @@ fun ShortageSheet(order: Order, onAsk: (itemIds: List<String>, menu: String) -> 
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Yopish") }
+                OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(24.dp), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Yopish") }
                 Button(
-                    onClick = { onAsk(picked.toList(), if (!offInMenu) "NONE" else if (today) "TODAY" else "UNTIL_ON") }, enabled = picked.isNotEmpty(), shape = RoundedCornerShape(10.dp),
+                    onClick = { onAsk(picked.toList(), if (!offInMenu) "NONE" else if (today) "TODAY" else "UNTIL_ON") }, enabled = picked.isNotEmpty(), shape = RoundedCornerShape(24.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary), modifier = Modifier.weight(1.4f).heightIn(min = 52.dp)
                 ) { Text("Mijozdan so‘rash", fontWeight = FontWeight.Bold) }
             }
@@ -144,7 +144,7 @@ fun ShortagePanel(s: Shortage, clock: ServerClock?, nowElapsed: State<Long>, onW
                     }
                 }
                 Text(s.answerText() + if (s.state == ShortageState.PAYING) " Tayyorlashni hali boshlamang." else "", color = fg, style = MaterialTheme.typography.bodyMedium)
-                if (onSeen != null) Button(onClick = onSeen, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary), shape = RoundedCornerShape(10.dp)) { Text("Tushundim", fontWeight = FontWeight.Bold) }
+                if (onSeen != null) Button(onClick = onSeen, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary), shape = RoundedCornerShape(24.dp)) { Text("Tushundim", fontWeight = FontWeight.Bold) }
             }
         }
     }
@@ -155,7 +155,7 @@ fun ShortagePanel(s: Shortage, clock: ServerClock?, nowElapsed: State<Long>, onW
 fun ShortageAnswerStrip(a: ShortageAnswer, onOpen: () -> Unit, onSeen: () -> Unit) {
     val cancelled = a.shortage.state == ShortageState.CANCELLED
     val fg = if (cancelled) ErrorText else BrandPrimaryDark
-    Surface(onClick = onOpen, color = if (cancelled) ErrorBg else BrandMintLight, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+    Surface(onClick = onOpen, color = if (cancelled) ErrorBg else BrandMintLight, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Row(modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text("#${a.orderCode}: ${a.shortage.answerTitle()}", color = fg, fontWeight = FontWeight.Bold)

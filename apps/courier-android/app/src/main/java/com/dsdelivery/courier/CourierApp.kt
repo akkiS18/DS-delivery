@@ -9,6 +9,8 @@ import com.dsdelivery.courier.core.TrackBuffer
 import com.dsdelivery.courier.data.Repository
 import com.dsdelivery.courier.data.SessionStore
 import com.dsdelivery.courier.service.DutyService
+import com.dsdelivery.courier.ui.hasWork
+import com.dsdelivery.update.AppUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +23,7 @@ class CourierApp : Application() {
     lateinit var notifier: Notifier private set
     lateinit var location: LocationTracker private set
     lateinit var engine: CourierEngine private set
+    val updater: AppUpdater by lazy { AppUpdater.get(this, "kuryer") { hasWork(engine.state.value) } }
 
     override fun onCreate() {
         super.onCreate()

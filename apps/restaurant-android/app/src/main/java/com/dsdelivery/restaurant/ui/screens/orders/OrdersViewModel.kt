@@ -111,6 +111,8 @@ class OrdersViewModel(
                 if (fresh.isNotEmpty()) _newOrders.tryEmit(fresh)
                 // Keep the visible list current (no spinner) so status changes made elsewhere show up.
                 loadOrders(isRefresh = true, silent = true)
+                // The first page also shows what is cooking and what is ready, so those lists are kept fresh with it.
+                if (_uiState.value.selectedFilter == OrderFilter.NEW) prefetchNeighbours(OrderFilter.NEW)
             }
             is Resource.Error -> {
                 if ((result.cause as? HttpException)?.code() == 401) return false
@@ -232,7 +234,7 @@ class OrdersViewModel(
                         s.copy(prepBusyId = null, orders = s.orders.map { o -> if (o.id == orderId) result.data else o }, errorMessage = null)
                     }
                     loadOrders(isRefresh = true, silent = true) // acknowledged: the order leaves "Yangi" for "Tayyorlanmoqda"
-                    prefetchNeighbours(_uiState.value.selectedFilter) // ... so the next tab already shows it after a swipe
+                    prefetchNeighbours(_uiState.value.selectedFilter, restart = true) // ... so the next tab already shows it after a swipe
                 }
                 is Resource.Error -> {
                     _uiState.update { it.copy(prepBusyId = null, errorMessage = result.message) }
@@ -257,6 +259,7 @@ class OrdersViewModel(
                 Resource.Loading -> {}
             }
             loadOrders(isRefresh = true, silent = true)
+            prefetchNeighbours(_uiState.value.selectedFilter, restart = true)
         }
     }
 
@@ -271,7 +274,7 @@ class OrdersViewModel(
                 Resource.Loading -> {}
             }
             loadOrders(isRefresh = true, silent = true) // success: the order moves to "Tayyor"; failure: it may have changed elsewhere
-            prefetchNeighbours(_uiState.value.selectedFilter)
+            prefetchNeighbours(_uiState.value.selectedFilter, restart = true)
         }
     }
 
@@ -281,7 +284,7 @@ class OrdersViewModel(
      */
     fun markSelfDelivered(orderId: String) {
         if (_uiState.value.readyBusyId != null) return
-        val pickup = _uiState.value.orders.firstOrNull { it.id == orderId }?.pickup == true
+        val pickup = _uiState.value.findOrder(orderId)?.pickup == true
         _uiState.update { it.copy(readyBusyId = orderId) }
         viewModelScope.launch {
             val call = if (pickup) repository.setPickedUp(orderId, "READY") else repository.setSelfDelivered(orderId, "READY")
@@ -291,6 +294,7 @@ class OrdersViewModel(
                 Resource.Loading -> {}
             }
             loadOrders(isRefresh = true, silent = true)
+            prefetchNeighbours(_uiState.value.selectedFilter, restart = true)
         }
     }
 
@@ -348,11 +352,16 @@ class OrdersViewModel(
         prefetchNeighbours(filter)
     }
 
-    /** Loads the tabs left and right of [filter] in the background, so a swipe lands on a filled list. Tarix is never fetched ahead. */
-    private fun prefetchNeighbours(filter: OrderFilter) {
+    /**
+     * Loads the tabs left and right of [filter] in the background, so a swipe lands on a filled list (Yangi also shows Pishmoqda and Tayyor
+     * under its own orders). Tarix is never fetched ahead. [restart] = something just changed, an answer already on its way is too old.
+     */
+    private fun prefetchNeighbours(filter: OrderFilter, restart: Boolean = false) {
         val i = SWIPE_TABS.indexOf(filter)
         if (i < 0) return
-        listOfNotNull(SWIPE_TABS.getOrNull(i - 1), SWIPE_TABS.getOrNull(i + 1))
+        val tabs = if (filter == OrderFilter.NEW) listOf(OrderFilter.COOKING, OrderFilter.READY) else listOfNotNull(SWIPE_TABS.getOrNull(i - 1), SWIPE_TABS.getOrNull(i + 1))
+        if (restart) tabs.forEach { prefetchJobs[it]?.cancel() }
+        tabs
             .filter { it != OrderFilter.HISTORY && prefetchJobs[it]?.isActive != true }
             .forEach { tab ->
                 prefetchJobs[tab] = viewModelScope.launch {

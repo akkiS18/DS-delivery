@@ -51,8 +51,7 @@ fun BellSection() {
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshReadiness() }
 
     SettingsSection(
-        title = "Navbatchilik (faqat shu telefon)",
-        footer = "Ish vaqti tugagach shu telefonda o‘chirib qo‘ying: u jim bo‘ladi, chiqib-kirish shart emas. Boshqa telefonlarga va restoranning buyurtma qabuliga ta‘sir qilmaydi. Yoqilgan bo‘lsa, yangi to‘langan buyurtma uchun ilova yopiq yoki ekran o‘chiq bo‘lsa ham qo‘ng‘iroq chalinadi va buyurtmaga javob berilguncha takrorlanadi."
+        title = "Faqat shu telefon"
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -60,8 +59,7 @@ fun BellSection() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Shu telefon navbatchilikda", style = MaterialTheme.typography.bodyLarge)
-                if (!enabled) Text("O‘chiq: bu telefon jim, yangi buyurtmada qo‘ng‘iroq chalmaydi", style = MaterialTheme.typography.bodyMedium, color = WarningText)
+                Text("Yangi buyurtmada jiringlash", style = MaterialTheme.typography.bodyLarge)
             }
             Switch(
                 checked = enabled,
@@ -72,17 +70,12 @@ fun BellSection() {
         if (enabled) {
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text("Suhbat paytida jiringlamasin", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Telefon yoki Telegram qo‘ng‘irog‘i tugagach chaladi",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
                 Switch(
                     checked = quietInCall,
@@ -131,12 +124,6 @@ fun BellSection() {
                     BackgroundReadiness.openFullScreenIntentSettings(context)
                 }
             }
-            Text(
-                "Eski va arzon telefonlarda (Xiaomi/Redmi, Samsung, Huawei, Oppo, Vivo, Tecno) fonda o‘chib qolmasligi uchun „Avtoyuklash“ni (Autostart) yoqing va Batareyani „Cheklovsiz“ (Unrestricted) qiling.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 6.dp, bottom = 6.dp)
-            )
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { BackgroundReadiness.openOemAutostartSettings(context) }, modifier = Modifier.weight(1f)) {
                     Text("Avtoyuklash")

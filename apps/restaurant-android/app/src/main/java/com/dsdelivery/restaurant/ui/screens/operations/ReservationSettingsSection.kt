@@ -50,8 +50,7 @@ fun ReservationSettingsSection(
     var editing by remember { mutableStateOf(false) }
     SettingsSection(
         title = "Joy bron qilish",
-        modifier = modifier,
-        footer = "Mijoz bron uchun shu summani karta orqali to‘laydi. Pul tushganda ilova sizga xabar beradi. Muammo bo‘lsa, mijozga qo‘ng‘iroq qilib pulni qaytarasiz."
+        modifier = modifier
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),

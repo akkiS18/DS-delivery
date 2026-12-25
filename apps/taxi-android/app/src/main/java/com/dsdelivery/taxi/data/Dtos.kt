@@ -46,7 +46,21 @@ data class FoodInfo(
 /** How the food is paid. CASH: the driver pays the restaurant [payRestaurantSom] at pickup and collects it from the customer. CARD: already paid. */
 data class PaymentInfo(
     @SerializedName("method") val method: String,
-    @SerializedName("payRestaurantSom") val payRestaurantSom: Int
+    @SerializedName("payRestaurantSom") val payRestaurantSom: Int,
+    /** The customer's card already paid for the way: DS pays the driver. */
+    @SerializedName("dsPaysTaxi") val dsPaysTaxi: Boolean = false
+)
+
+/**
+ * The way by the km tariff. [som] null = no price is known (the operator names it). [address] is the customer's address without the price and
+ * distance lines that delivery.address carries for older apps.
+ */
+data class FareInfo(
+    @SerializedName("som") val som: Int?,
+    @SerializedName("roadM") val roadM: Int?,
+    /** CUSTOMER (to the driver, at the door) or DS. */
+    @SerializedName("paidBy") val paidBy: String,
+    @SerializedName("address") val address: String
 )
 
 /** One taxi request. [actions] is decided by the server (what this company may press now). */
@@ -70,7 +84,9 @@ data class RequestDto(
     @SerializedName("deliverBlockedReason") val deliverBlockedReason: String?,
     /** "Yetib keldi" may be pressed now (tells the customer; not a delivery). Absent from an older server. */
     @SerializedName("canArrive") val canArrive: Boolean = false,
-    @SerializedName("arrivedAt") val arrivedAt: String? = null
+    @SerializedName("arrivedAt") val arrivedAt: String? = null,
+    /** Absent from an older server. */
+    @SerializedName("fare") val fare: FareInfo? = null
 )
 
 data class RequestsResponse(

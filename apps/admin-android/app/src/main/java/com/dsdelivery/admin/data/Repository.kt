@@ -99,6 +99,8 @@ interface AdminApi {
     @POST("api/v1/admin/tickets/{id}/reply") suspend fun replyTicket(@Path("id") id: String, @Body body: ReplyRequest): Response<TicketActionResponse>
     @POST("api/v1/admin/tickets/{id}/messages/{messageId}/delete") suspend fun deleteTicketMessage(@Path("id") id: String, @Path("messageId") messageId: String): Response<TicketActionResponse>
     @POST("api/v1/admin/orders/{code}/act") suspend fun adminOrderAct(@Path("code") code: String, @Body body: AdminActRequest): Response<AdminActResponse>
+    @POST("api/v1/admin/orders/{code}/address/preview") suspend fun previewAddress(@Path("code") code: String, @Body body: PlaceRequest): Response<AddressPriceDto>
+    @POST("api/v1/admin/orders/{code}/address") suspend fun changeAddress(@Path("code") code: String, @Body body: NewAddressRequest): Response<AddressChangedDto>
     @POST("api/v1/admin/orders/{code}/chat") suspend fun orderChat(@Path("code") code: String, @Body body: ReplyRequest): Response<OrderChatResponse>
     @GET("api/v1/admin/restaurant-chats") suspend fun restaurantChats(@Query("kind") kind: String): Response<RestaurantChatsResponse>
     @GET("api/v1/admin/restaurant-chats/{id}") suspend fun restaurantChat(@Path("id") id: String): Response<RestaurantThreadDto>
@@ -160,7 +162,10 @@ interface AdminApi {
     @GET("api/v1/admin/courier-zones") suspend fun zoneBoard(): Response<ZoneBoardResponse>
     @POST("api/v1/admin/courier-zones") suspend fun createZone(@Body body: RequestBody): Response<ZoneResponse>
     @PATCH("api/v1/admin/courier-zones/{id}") suspend fun updateZone(@Path("id") id: String, @Body body: RequestBody): Response<ZoneResponse>
-    @PUT("api/v1/admin/courier-zones/prices") suspend fun setZonePrices(@Body body: RequestBody): Response<ChangedResponse>
+    @GET("api/v1/admin/delivery-surge") suspend fun surge(): Response<SurgeResponse>
+    @PUT("api/v1/admin/delivery-surge") suspend fun setSurge(@Body body: RequestBody): Response<SurgeResponse>
+    @GET("api/v1/admin/km-tariff") suspend fun kmTariff(): Response<KmTariffResponse>
+    @PUT("api/v1/admin/km-tariff") suspend fun setKmTariff(@Body body: KmTariffPatch): Response<KmTariffResponse>
     @GET("api/v1/admin/courier-zones/quote") suspend fun courierQuote(@Query("restaurantId") restaurantId: String, @Query("lat") lat: Double, @Query("lng") lng: Double): Response<CourierQuoteResponse>
     @GET("api/v1/admin/courier-points") suspend fun restaurantPoints(): Response<RestaurantPointsResponse>
     @PUT("api/v1/admin/courier-points/{id}") suspend fun setRestaurantPoint(@Path("id") id: String, @Body body: RequestBody): Response<RestaurantPointResponse>
@@ -359,8 +364,8 @@ class Repository(private val session: SessionStore) {
     suspend fun setRestaurantActive(id: String, active: Boolean): ApiResult<ActiveResponse> = call { api.setRestaurantActive(id, ActiveRequest(active)) }
     suspend fun createRestaurant(name: String, address: String, phone: String): ApiResult<CredentialResponse> =
         call { api.createRestaurant(CreateRestaurantRequest(name.trim(), address.trim(), phone.trim().ifEmpty { null })) }
-    suspend fun setRestaurantContact(id: String, address: String, phone: String): ApiResult<NameResponse> =
-        call { api.setRestaurantContact(id, RestaurantContactRequest(address.trim(), phone)) }
+    suspend fun setRestaurantContact(id: String, address: String, phone: String, phone2: String?): ApiResult<NameResponse> =
+        call { api.setRestaurantContact(id, RestaurantContactRequest(address.trim(), phone, phone2)) }
     suspend fun resetPassword(id: String): ApiResult<CredentialResponse> = call { api.resetPassword(id) }
     suspend fun issueFinancePin(id: String): ApiResult<FinancePinResponse> = call { api.issueFinancePin(id) }
     suspend fun linkStaff(id: String, telegramId: String): ApiResult<NameResponse> = call { api.linkStaff(id, StaffRequest(telegramId.trim())) }
@@ -388,6 +393,9 @@ class Repository(private val session: SessionStore) {
     suspend fun writeToRestaurant(restaurantId: String, key: String, text: String): ApiResult<RestaurantChatSentDto> = call { api.writeToRestaurant(restaurantId, ReplyRequest(key, text.trim())) }
     /** Presses a restaurant / taxi button for them ("Boşqariş"). */
     suspend fun adminOrderAct(code: String, body: AdminActRequest): ApiResult<AdminActResponse> = call { api.adminOrderAct(code, body) }
+    /** What a new address would cost; changes nothing. */
+    suspend fun previewAddress(code: String, body: PlaceRequest): ApiResult<AddressPriceDto> = call { api.previewAddress(code, body) }
+    suspend fun changeAddress(code: String, body: NewAddressRequest): ApiResult<AddressChangedDto> = call { api.changeAddress(code, body) }
     suspend fun taxiProblems(): ApiResult<ProblemsResponse> = call { api.taxiProblems() }
     suspend fun taxiProblem(id: String): ApiResult<ProblemDetailDto> = call { api.taxiProblem(id) }
     suspend fun taxiRecover(id: String, action: String, note: String, companyId: String? = null): ApiResult<RecoverResponse> =
@@ -495,9 +503,11 @@ class Repository(private val session: SessionStore) {
         isActive?.let { body["isActive"] = it }
         return call { api.updateZone(id, json(body)) }
     }
-    /** Each cell: a price in söm, or null to clear it. All or nothing on the server. */
-    suspend fun setZonePrices(cells: List<Triple<String, String, Long?>>): ApiResult<ChangedResponse> =
-        call { api.setZonePrices(json(mapOf("prices" to cells.map { (from, to, price) -> linkedMapOf("fromZoneId" to from, "toZoneId" to to, "priceSom" to price) }))) }
+    suspend fun surge(): ApiResult<SurgeResponse> = call { api.surge() }
+    /** null switches it off. */
+    suspend fun setSurge(choice: SurgeChoice?): ApiResult<SurgeResponse> = call { api.setSurge(json(mapOf("surge" to choice))) }
+    suspend fun kmTariff(): ApiResult<KmTariffResponse> = call { api.kmTariff() }
+    suspend fun setKmTariff(patch: KmTariffPatch): ApiResult<KmTariffResponse> = call { api.setKmTariff(patch) }
     suspend fun courierQuote(restaurantId: String, lat: Double, lng: Double): ApiResult<CourierQuoteResponse> = call { api.courierQuote(restaurantId, lat, lng) }
     suspend fun restaurantPoints(): ApiResult<RestaurantPointsResponse> = call { api.restaurantPoints() }
     /** null clears the point (the restaurant then gets no courier price). */

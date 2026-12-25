@@ -74,7 +74,9 @@ powershell -ExecutionPolicy Bypass -File scripts\build-release-apks.ps1 -ApiUrl 
 | `-OnlyCustomer` | customer APK |
 | `-OnlyRestaurant` | restaurant APK |
 | `-OnlyAdmin` | admin APK |
-| (none) | all four APKs. There is no `-OnlyTaxi`: a taxi build means a full run. |
+| `-OnlyTaxi` | taxi operator APK |
+| `-OnlyCourier` | courier APK |
+| (none) | all five APKs |
 
 Output: `C:\Users\Acer\Documents\DS-backups\apk\ds-<app>-release-<versionName>.(apk|aab)` + `.sha256`.
 
@@ -113,7 +115,7 @@ After Play shows the version as available, remind the owner to send `/appversion
 
 ## 4. Staff download site (apk.sultonxoja.uz)
 
-Restaurant and taxi APKs and the Windows setups go here; the customer app does not (it is on Play) and the admin APK is installed by hand.
+Restaurant, taxi, courier and admin APKs and the Windows setups go here; the customer app does not (it is on Play). **The restaurant, courier and admin apps read `latest.json` and offer the update by themselves** (code: `apps/shared-android/app-update`), so publishing one of them is a rollout to every phone: only on the owner's word, and only a build already tried on one phone. versionName/versionCode must be exactly those of the APK, or the apps refuse the file.
 
 ```bash
 A=/c/Users/Acer/Documents/DS-backups/apk/ds-restaurant-release-<ver>.apk
@@ -121,7 +123,7 @@ L=$(sha256sum "$A" | cut -c1-64); scp -q "$A" ds-staging:/opt/ds-prod/inbox/ \
   && R=$(ssh ds-staging "sha256sum /opt/ds-prod/inbox/$(basename "$A")" | cut -c1-64) && [ "$L" = "$R" ] \
   && ssh ds-staging "bash /opt/ds-prod/current/deploy/apk/publish.sh restoran /opt/ds-prod/inbox/$(basename "$A") <versionName> <versionCode>"
 ```
-App names: `restoran`, `taksi`, `restoran-windows`, `taksi-windows` (Windows: no versionCode). Then check `curl -s https://apk.sultonxoja.uz/latest.json` shows the new version and the file URL answers 200. The portfolio page reads `latest.json`, nothing to change there.
+App names: `restoran`, `taksi`, `kuryer`, `admin`, `restoran-windows`, `taksi-windows` (Windows: no versionCode). Then check `curl -s https://apk.sultonxoja.uz/latest.json` shows the new version and the file URL answers 200. The portfolio page reads `latest.json`, nothing to change there.
 
 ## 5. Finish
 

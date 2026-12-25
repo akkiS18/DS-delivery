@@ -40,7 +40,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.dsdelivery.restaurant.ui.components.dsBarColors
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -91,7 +91,7 @@ fun SwitchOffSheet(product: Product, onToday: () -> Unit, onUntilOn: () -> Unit,
 
 @Composable
 private fun BigChoice(icon: ImageVector, title: String, detail: String, bg: Color, border: Color, fg: Color, onClick: () -> Unit) {
-    Surface(onClick = onClick, color = bg, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, border), modifier = Modifier.fillMaxWidth()) {
+    Surface(onClick = onClick, color = bg, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, border), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(24.dp))
             Column {
@@ -129,7 +129,7 @@ fun SelectDishesScreen(
             TopAppBar(
                 title = { Text(if (selected.isEmpty()) "Taomlarni belgilang" else "${selected.size} ta taom tanlandi", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) },
                 navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Yopish") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandDark, titleContentColor = Color.White, navigationIconContentColor = Color.White)
+                colors = dsBarColors()
             )
         },
         bottomBar = {
@@ -280,7 +280,7 @@ private fun TimeField(value: String, modifier: Modifier, onClick: () -> Unit) {
 
 @Composable
 private fun Cell(text: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Surface(shape = RoundedCornerShape(10.dp), color = if (on) BrandPrimary else BrandMintLight, modifier = modifier.clickable(role = Role.Button, onClick = onClick)) {
+    Surface(shape = RoundedCornerShape(24.dp), color = if (on) BrandPrimary else BrandMintLight, modifier = modifier.clickable(role = Role.Button, onClick = onClick)) {
         Text(text, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold, color = if (on) Color.White else BrandDark, modifier = Modifier.padding(vertical = 13.dp))
     }
 }

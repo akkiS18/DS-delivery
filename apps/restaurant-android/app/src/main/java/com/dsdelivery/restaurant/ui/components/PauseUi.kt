@@ -71,9 +71,9 @@ fun PauseSheet(onPause: (PauseChoice) -> Unit, onDismiss: () -> Unit) {
                 }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Yopish") }
+                OutlinedButton(onClick = onDismiss, shape = RoundedCornerShape(24.dp), modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Yopish") }
                 Button(
-                    onClick = { onPause(choice) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    onClick = { onPause(choice) }, shape = RoundedCornerShape(24.dp), modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309), contentColor = Color.White)
                 ) { Text("To‘xtatish", fontWeight = FontWeight.Bold) }
             }
@@ -113,7 +113,7 @@ fun InfoLine(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun TimedPauseCard(pause: TimedPause, busy: Boolean, onExtend: () -> Unit, onResume: () -> Unit, modifier: Modifier = Modifier) {
     val now = rememberNowElapsed(periodMs = 5_000L)
-    Surface(color = WarningBg, shape = RoundedCornerShape(14.dp), modifier = modifier.fillMaxWidth()) {
+    Surface(color = WarningBg, shape = RoundedCornerShape(18.dp), modifier = modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column {
                 Text("Tanaffus: ${pauseLeftText(pause.leftMs(now.value))} qoldi", color = WarningText, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -122,10 +122,10 @@ fun TimedPauseCard(pause: TimedPause, busy: Boolean, onExtend: () -> Unit, onRes
             LinearProgressIndicator(progress = { pause.leftFraction(now.value) }, color = WarningOrange, trackColor = Color(0xFFF3D98B), modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
-                    onClick = onExtend, enabled = !busy, shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, WarningText),
+                    onClick = onExtend, enabled = !busy, shape = RoundedCornerShape(24.dp), border = BorderStroke(1.dp, WarningText),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = WarningText), modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) { Text("Yana 30 daqiqa", fontWeight = FontWeight.Bold) }
-                Button(onClick = onResume, enabled = !busy, shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                Button(onClick = onResume, enabled = !busy, shape = RoundedCornerShape(24.dp), colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Text("Hozir ochish", fontWeight = FontWeight.Bold)
                 }
             }

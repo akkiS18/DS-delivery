@@ -109,7 +109,7 @@ fun RestaurantsPane(onChat: (id: String, name: String) -> Unit, onMessage: (Stri
     val filtered = remember(rows, filter) {
         val list = rows ?: return@remember emptyList()
         val q = filter.trim()
-        if (q.isEmpty()) list else list.filter { it.name.contains(q, ignoreCase = true) || it.slug.contains(q, ignoreCase = true) || (typedPhone(q) ?: q).let { p -> p.length >= 3 && it.phone?.contains(p) == true } }
+        if (q.isEmpty()) list else list.filter { it.name.contains(q, ignoreCase = true) || it.slug.contains(q, ignoreCase = true) || (typedPhone(q) ?: q).let { p -> p.length >= 3 && (it.phone?.contains(p) == true || it.phone2?.contains(p) == true) } }
     }
 
     PullRefresh(
@@ -149,10 +149,11 @@ fun RestaurantsPane(onChat: (id: String, name: String) -> Unit, onMessage: (Stri
                                 val phone = r.phone
                                 if (phone.isNullOrBlank()) Text("Telefon kiritilmagan", style = MaterialTheme.typography.titleSmall, color = WarnColor)
                                 else Text(phoneText(phone), style = MaterialTheme.typography.titleSmall.merge(AmountStyle))
+                                r.phone2?.takeIf { it.isNotBlank() }?.let { Text(phoneText(it), style = MaterialTheme.typography.titleSmall.merge(AmountStyle)) }
                                 r.address?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                             }
                             if (dialable(r.phone.orEmpty()).isEmpty()) AddPhoneAction("Telefon raqamini qöşiş", enabled = !saving) { contactFor = r }
-                            else CallAction(r.phone, "Restoranga qönğiroq")
+                            else RestaurantCallAction(r.phone, r.phone2)
                             IconAction(DsIcons.ChatBubble, "Restoranga yoziş", { onChat(r.id, r.name) })
                             IconAction(DsIcons.Pen, "Telefon va manzilni özgartiriş", { contactFor = r }, enabled = !saving)
                             DotsMenu(
@@ -237,11 +238,11 @@ fun RestaurantsPane(onChat: (id: String, name: String) -> Unit, onMessage: (Stri
 
     contactFor?.let { r ->
         RestaurantContactDialog(
-            name = r.name, phone = r.phone, address = r.address, busy = saving, onDismiss = { contactFor = null },
-            onSave = { address, phone ->
+            name = r.name, phone = r.phone, phone2 = r.phone2, address = r.address, busy = saving, onDismiss = { contactFor = null },
+            onSave = { address, phone, phone2 ->
                 saving = true
                 scope.launch {
-                    val res = unwrap(app.repository.setRestaurantContact(r.id, address, phone), onMessage)
+                    val res = unwrap(app.repository.setRestaurantContact(r.id, address, phone, phone2), onMessage)
                     saving = false
                     if (res != null) { contactFor = null; onMessage("${r.name}: telefon va manzil saqlandi.") }
                     load(force = true)

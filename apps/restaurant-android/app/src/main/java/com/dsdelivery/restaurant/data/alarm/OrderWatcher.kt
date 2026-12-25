@@ -53,6 +53,10 @@ class OrderWatcher(
     /** True while orders wait silently because somebody is talking on this phone (the Orders screen says so). */
     val heldByCall: StateFlow<Boolean> = _heldByCall
 
+    private val _waiting = MutableStateFlow<List<Order>>(emptyList())
+    /** Orders the kitchen has to answer now, the oldest first (ringing or silenced); the full-screen page goes through them one by one. */
+    val waiting: StateFlow<List<Order>> = _waiting
+
     @Synchronized
     fun start() {
         if (job?.isActive == true) return
@@ -146,6 +150,7 @@ class OrderWatcher(
         notifier.shortageAlert(emptyList(), false)
         _ringing.value = false
         _heldByCall.value = false
+        _waiting.value = emptyList()
     }
 
     /** Mutes the orders waiting now for 30 s (the bell comes back if they are still unanswered). */
@@ -164,6 +169,10 @@ class OrderWatcher(
         attention.update(orders.filter { !it.waitsForCustomer }.map { it.id }, SystemClock.elapsedRealtime())
         render()
     }
+
+    /** The kitchen accepted this order a moment ago: the bell stops for it now, not after the next poll. */
+    @Synchronized
+    fun answered(orderId: String) = onOrders(lastOrders.filter { it.id != orderId })
 
     /** Gives the widget the fresh "new" list (no extra request); a failure here must never stop the bell. */
     private fun onWidget(page: OrdersPage) {
@@ -217,6 +226,7 @@ class OrderWatcher(
 
     /** [callEnded]: the notification is posted anew, so the lock-screen alert opens as it does for an order that has just arrived. */
     private fun showAlert(callEnded: Boolean) {
+        _waiting.value = lastOrders.filter { it.id in attention.pending() }.sortedBy { it.createdAtMillis ?: Long.MAX_VALUE }
         if (callEnded) notifier.clearAlert()
         val held = _heldByCall.value
         val push = pushFallback

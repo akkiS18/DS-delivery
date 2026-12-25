@@ -80,10 +80,12 @@ object ManageTexts {
 @Composable
 fun ManageOrder(o: TodayOrderDto, onChanged: () -> Unit) {
     val actions = o.adminActions.orEmpty().filter { ManageTexts.of(it) != null }
-    if (actions.isEmpty()) return
+    val canMove = o.delivery.canChangeAddress == true
+    if (actions.isEmpty() && !canMove) return
     var open by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
-        SecondaryButton("Boşqariş", onClick = { open = true }, icon = Icons.Filled.Tune)
+    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (canMove) ChangeAddress(o, onChanged)
+        if (actions.isNotEmpty()) SecondaryButton("Boşqariş", onClick = { open = true }, icon = Icons.Filled.Tune)
     }
     if (open) ManageSheet(o, actions, onClose = { open = false }, onChanged = onChanged)
 }

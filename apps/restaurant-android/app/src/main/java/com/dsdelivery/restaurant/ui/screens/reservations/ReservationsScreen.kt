@@ -27,8 +27,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +44,11 @@ import androidx.compose.ui.unit.dp
 import com.dsdelivery.restaurant.data.model.Reservation
 import com.dsdelivery.restaurant.ui.components.ActionConfirmDialog
 import com.dsdelivery.restaurant.ui.components.PullRefresh
+import com.dsdelivery.restaurant.ui.components.BackBar
+import com.dsdelivery.restaurant.ui.screens.manager.LocalManagerCode
+import com.dsdelivery.restaurant.ui.screens.manager.ManagerArea
+import com.dsdelivery.restaurant.ui.screens.manager.run
+import com.dsdelivery.restaurant.ui.screens.operations.ReservationSettingsSection
 import com.dsdelivery.restaurant.ui.theme.WarningText
 import com.dsdelivery.restaurant.ui.theme.BrandMint
 import com.dsdelivery.restaurant.ui.theme.BrandPrimary
@@ -56,9 +59,11 @@ import com.dsdelivery.restaurant.ui.theme.WarningOrange
 @Composable
 fun ReservationsScreen(
     viewModel: ReservationsViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBack: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
+    val manager = LocalManagerCode.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(state.infoMessage) {
@@ -79,6 +84,13 @@ fun ReservationsScreen(
         onRefresh = { viewModel.refresh() },
         onConfirm = viewModel::confirmPayment,
         onCancel = viewModel::cancel,
+        onBack = onBack,
+        settingsSection = {
+            ReservationSettingsSection(
+                settings = state.settings, busy = state.settingsBusy, error = state.settingsError, onSave = viewModel::saveSettings,
+                guard = { then -> manager.run(ManagerArea.RESERVATIONS, then) }, onDismissError = viewModel::dismissSettingsError
+            )
+        },
         modifier = modifier
     )
 }
@@ -91,16 +103,15 @@ fun ReservationsContent(
     onRefresh: () -> Unit,
     onConfirm: (String) -> Unit,
     onCancel: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBack: () -> Unit = {},
+    settingsSection: @Composable () -> Unit = {}
 ) {
     var cancelling by remember { mutableStateOf<Reservation?>(null) }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Bronlar", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandPrimary, titleContentColor = Color.White)
-            )
+            BackBar("Bronlar", onBack)
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         modifier = modifier
@@ -120,20 +131,7 @@ fun ReservationsContent(
                 }
                 when {
                     report != null -> {
-                        if (!report.settings.enabled) {
-                            Card(
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    "Joy bron qilish o‘chiq. Sozlamalar bo‘limidan yoqing: mijozlar menyuda “Joy bron qilish” tugmasini ko‘radi.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(16.dp)
-                                )
-                            }
-                        }
+                        settingsSection()
                         SectionTitle("Kelgusi bronlar", report.upcoming.size)
                         if (report.upcoming.isEmpty()) {
                             Text("Hozircha bron yo‘q.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -165,7 +163,7 @@ fun ReservationsContent(
                         TextButton(onClick = onRefresh) { Text("Qayta urinish") }
                     }
                 }
-                Spacer(Modifier.height(80.dp))
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
@@ -204,9 +202,9 @@ private fun ReservationCard(
 ) {
     val context = LocalContext.current
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = if (fresh || r.awaitingConfirm) BrandMint.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

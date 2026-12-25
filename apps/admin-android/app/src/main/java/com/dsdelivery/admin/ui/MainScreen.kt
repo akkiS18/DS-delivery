@@ -109,6 +109,8 @@ import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.SectionHeader
 import com.dsdelivery.admin.ui.kit.StatusChip
 import com.dsdelivery.admin.ui.kit.StripRow
+import com.dsdelivery.update.UpdateTexts
+import com.dsdelivery.update.rememberUpdateUi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -366,6 +368,7 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
                     onAck = { key, minutes -> ack(listOf(key), minutes) },
                     onChat = { chat = ChatTarget.of(it) },
                     onGo = { go(it) },
+                    onMessage = { say(it) },
                 )
                 Tab.MONEY -> MoneyScreen(moneyNav, cardWaiting = state.items.any { it.kind == "CARD_PENDING" }, onChat = { chat = it }, onMessage = { say(it) })
                 Tab.SUPPORT -> SupportPane(openId = ticket, onOpen = { ticket = it }, query = ticketSearch.orEmpty(), onMessage = { say(it) })
@@ -454,6 +457,7 @@ private fun AttentionHome(
     onAck: (key: String, minutes: Int) -> Unit,
     onChat: (TodayOrderDto) -> Unit,
     onGo: (Dest) -> Unit,
+    onMessage: (String) -> Unit,
 ) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
@@ -463,6 +467,7 @@ private fun AttentionHome(
     var healthOpen by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     val gate = remember { LoadGate() }
+    val update = rememberUpdateUi(app.updater, UpdateTexts.UZ_NEW, hold = false)
 
     suspend fun loadToday(force: Boolean = false) {
         gate.run(force) {
@@ -503,10 +508,12 @@ private fun AttentionHome(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             // "Ulangan" is a pill in the app bar; only what is wrong takes a line of the screen.
+            update?.let { u -> item(key = "update", contentType = "update") { UpdateCard(u, app.updater) } }
             if (state.offline) item(contentType = "status") { Notice("Ulaniş yöq — yangi holatlar kelmayapti", Tone.URGENT) }
             if (!duty) item(contentType = "status") { Notice("Navbatçilik öçirilgan: signal çalinmaydi", Tone.WARN) }
             if (!readiness.allGood) item(contentType = "readiness") { ReadinessNotice(readiness, onFix) }
 
+            today?.surge?.let { s -> item(key = "surge", contentType = "surge") { SurgeReminder(s, onChanged = { scope.launch { loadToday(force = true) } }, onMessage = onMessage) } }
             item(contentType = "today") { TodayGrid(today, todayFailed, onGo) }
             item(contentType = "reports_link") {
                 StripRow("Hisobotlar va statistika", Icons.Filled.BarChart, onClick = { onGo(Dest(Tab.MORE, more = MoreItem.REPORTS)) })

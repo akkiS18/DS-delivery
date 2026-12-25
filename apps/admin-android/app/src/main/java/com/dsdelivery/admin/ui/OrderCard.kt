@@ -363,7 +363,6 @@ private fun FullParts(o: TodayOrderDto, tinted: Boolean, onChat: (TodayOrderDto)
 @Composable
 private fun RestaurantLine(o: TodayOrderDto, onMessage: (String) -> Unit) {
     val app = AdminApp.instance
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
     var added by remember(o.restaurantId, o.restaurantPhone) { mutableStateOf<String?>(null) } // shown until the list is read again
@@ -377,7 +376,7 @@ private fun RestaurantLine(o: TodayOrderDto, onMessage: (String) -> Unit) {
             if (phone != null) Text(phoneText(phone), style = MaterialTheme.typography.bodySmall.merge(AmountStyle), color = colors.onSurfaceVariant, maxLines = 1)
             else Text("Raqam kiritilmagan", style = MaterialTheme.typography.bodySmall, color = WarnColor, maxLines = 1)
         }
-        if (phone != null) IconAction(Icons.Filled.Call, "Restoranga qönğiroq", { dial(context, phone) }, container = Color.Transparent, border = colors.outline)
+        if (phone != null) RestaurantCallAction(phone, o.restaurantPhone2, container = Color.Transparent, border = colors.outline)
         else if (o.restaurantId != null) AddPhoneAction("Restoran raqamini qöşiş", enabled = !busy) {
             busy = true
             scope.launch {
@@ -390,11 +389,11 @@ private fun RestaurantLine(o: TodayOrderDto, onMessage: (String) -> Unit) {
     }
     editing?.let { r ->
         RestaurantContactDialog(
-            name = r.name, phone = r.phone, address = r.address, busy = busy, onDismiss = { editing = null },
-            onSave = { address, number ->
+            name = r.name, phone = r.phone, phone2 = r.phone2, address = r.address, busy = busy, onDismiss = { editing = null },
+            onSave = { address, number, second ->
                 busy = true
                 scope.launch {
-                    val res = unwrap(app.repository.setRestaurantContact(r.id, address, number), onMessage)
+                    val res = unwrap(app.repository.setRestaurantContact(r.id, address, number, second), onMessage)
                     busy = false
                     if (res != null) { editing = null; added = number; onMessage("${r.name}: telefon saqlandi.") }
                 }

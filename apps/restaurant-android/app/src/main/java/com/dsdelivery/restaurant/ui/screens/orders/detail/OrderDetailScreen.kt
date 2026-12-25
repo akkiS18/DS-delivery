@@ -22,18 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.AlertDialog
@@ -41,7 +35,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -58,17 +51,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.dsdelivery.restaurant.ui.components.BackBar
+import com.dsdelivery.restaurant.ui.components.PayTag
+import com.dsdelivery.restaurant.ui.theme.Ink
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,6 +72,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.shape.CircleShape
+import com.dsdelivery.restaurant.ui.screens.chat.dial
+import com.dsdelivery.restaurant.ui.theme.BrandPrimaryDark
 import com.dsdelivery.restaurant.ui.screens.chat.ChatTopic
 import com.dsdelivery.restaurant.ui.screens.chat.OrderHelpSheet
 import kotlinx.coroutines.flow.StateFlow
@@ -107,28 +98,20 @@ import com.dsdelivery.restaurant.ui.components.taxiStageText
 import androidx.compose.runtime.State
 import com.dsdelivery.restaurant.data.model.PaymentStatus
 import com.dsdelivery.restaurant.data.model.ageText
-import com.dsdelivery.restaurant.data.model.display
 import com.dsdelivery.restaurant.data.model.formatClock
 import com.dsdelivery.restaurant.ui.components.ErrorView
 import com.dsdelivery.restaurant.ui.components.LoadingView
 import com.dsdelivery.restaurant.ui.components.OrderStatusBadge
-import com.dsdelivery.restaurant.ui.components.PaymentStatusBadge
 import com.dsdelivery.restaurant.ui.preview.SampleData
 import com.dsdelivery.restaurant.ui.theme.WarningText
 import com.dsdelivery.restaurant.ui.theme.BrandDark
-import com.dsdelivery.restaurant.ui.theme.BrandMint
 import com.dsdelivery.restaurant.ui.theme.BrandPrimary
 import com.dsdelivery.restaurant.ui.theme.DSRestaurantTheme
 import com.dsdelivery.restaurant.ui.theme.ErrorRed
 import com.dsdelivery.restaurant.ui.theme.SuccessGreen
 import com.dsdelivery.restaurant.ui.theme.WarningOrange
-import android.os.SystemClock
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import java.text.NumberFormat
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
@@ -196,34 +179,10 @@ fun OrderDetailContent(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = if (order != null) "Buyurtma ${order.orderNumberDisplay}" else "Buyurtma tafsiloti",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Ortga",
-                            tint = Color.White
-                        )
-                    }
-                },
-                actions = {
-                    if (order != null) PrintReceiptAction(order)
-                    if (onHelp != null && order != null) {
-                        TextButton(onClick = onHelp) { Text("Yordam", color = Color.White, fontWeight = FontWeight.Bold) }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = BrandPrimary,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White
-                )
-            )
+            BackBar(if (order != null) "Buyurtma ${order.orderNumberDisplay}" else "Buyurtma", onNavigateBack) {
+                if (order != null) PrintReceiptAction(order)
+                if (onHelp != null && order != null) TextButton(onClick = onHelp) { Text("Yordam", color = BrandPrimary, fontWeight = FontWeight.Bold) }
+            }
         },
         bottomBar = {
             // Sticky and always visible while the order is being cooked, so the kitchen never has to scroll for it.
@@ -266,6 +225,7 @@ fun OrderDetailContent(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     SummaryCard(order, nowElapsed)
+                    order.customerPhone?.takeIf { it.isNotBlank() }?.let { CallCustomerButton(it) }
                     AttentionBanner(order)
                     order.shortage?.let { s ->
                         ShortagePanel(
@@ -288,7 +248,7 @@ fun OrderDetailContent(
                                     onClick = { callbacks.showRejectDialog(true) },
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f).height(48.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(24.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed)
                                 ) {
                                     Icon(imageVector = Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -315,7 +275,7 @@ fun OrderDetailContent(
                                     onClick = { callbacks.showRefundRejectDialog(true) },
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f).height(48.dp),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(24.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed)
                                 ) { Text("Rad etish") }
                             }
@@ -458,7 +418,7 @@ fun OrderDetailContent(
                             onClick = { callbacks.showCancelDialog(true) },
                             enabled = !busy,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(24.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = ErrorRed)
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -699,7 +659,7 @@ private fun AcknowledgeCard(busy: Boolean, onConfirm: () -> Unit) {
             Button(
                 onClick = onConfirm,
                 enabled = !busy,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary),
                 modifier = Modifier.fillMaxWidth().height(52.dp)
             ) {
@@ -713,7 +673,7 @@ private fun AcknowledgeCard(busy: Boolean, onConfirm: () -> Unit) {
 @Composable
 private fun SummaryCard(order: Order, nowElapsed: State<Long>) {
     val cooking = order.status == OrderStatus.PREPARING
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                 Column {
@@ -727,7 +687,10 @@ private fun SummaryCard(order: Order, nowElapsed: State<Long>) {
             }
             Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                PaymentPill(order)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PayTag(cash = order.paymentMethod == "CASH")
+                    PaymentPill(order)
+                }
                 Text(order.formattedTotal, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = BrandPrimary)
             }
             if (order.walkOk && !ended(order)) {
@@ -851,6 +814,20 @@ private fun TimelineCard(order: Order) {
     }
 }
 
+/** Right under the summary, the same place in every order: one tap opens the phone with the number typed in. */
+@Composable
+private fun CallCustomerButton(phone: String) {
+    val context = LocalContext.current
+    Button(
+        onClick = { context.dial(phone) }, shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD7F0E3), contentColor = BrandPrimaryDark),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+    ) {
+        Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(22.dp))
+        Spacer(modifier = Modifier.width(10.dp))
+        Text("Mijozga qo‘ng‘iroq", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
 @Composable
 private fun CustomerCard(order: Order) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
@@ -892,7 +869,7 @@ private fun StickyReadyBar(text: String, busy: Boolean, onClick: () -> Unit) {
                 onClick = onClick,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth().height(60.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = SuccessGreen)
             ) {
                 if (busy) {
@@ -927,7 +904,7 @@ private fun ActionButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.height(48.dp),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color)
     ) {
         Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -941,7 +918,7 @@ private fun ActionButton(
 private fun AttentionBanner(order: Order) {
     val lines = order.attention.mapNotNull { ATTENTION_TEXT[it] }
     if (lines.isEmpty()) return
-    Surface(color = WarningOrange.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+    Surface(color = WarningOrange.copy(alpha = 0.14f), shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
             Icon(imageVector = Icons.Default.Warning, contentDescription = null, tint = WarningOrange, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -998,7 +975,7 @@ private fun PrintReceiptAction(order: Order) {
         val printer = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.dsdelivery.restaurant.RestaurantApp).printer
         val settings by printer.settings.collectAsState()
         val cooked = order.status in setOf(OrderStatus.PREPARING, OrderStatus.READY)
-        if (settings.address != null && cooked) IconButton(onClick = { printer.printOrder(order) }) { Icon(androidx.compose.material.icons.Icons.Filled.Print, contentDescription = "Chek chiqarish", tint = Color.White) }
+        if (settings.address != null && cooked) IconButton(onClick = { printer.printOrder(order) }) { Icon(androidx.compose.material.icons.Icons.Filled.Print, contentDescription = "Chek chiqarish", tint = Ink) }
     }
 }
 

@@ -10,6 +10,7 @@ import com.dsdelivery.admin.data.Repository
 import com.dsdelivery.admin.data.SessionStore
 import com.dsdelivery.admin.data.UiCache
 import com.dsdelivery.admin.service.WatchService
+import com.dsdelivery.update.AppUpdater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +31,8 @@ class AdminApp : Application() {
 
     /** Chat messages on their way; they outlive the chat screen. */
     lateinit var outbox: ChatOutbox private set
+
+    val updater: AppUpdater by lazy { AppUpdater.get(this, "admin") }
 
     /** What the tapped notification was about; the main screen goes there once it is unlocked, then clears it. */
     val openRequest = MutableStateFlow<OpenRequest?>(null)

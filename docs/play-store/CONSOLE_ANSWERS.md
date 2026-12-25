@@ -58,3 +58,18 @@ Eslatma: tekshiruvchi Data safety'ni ilova xatti-harakati bilan solishtiradi. Ag
 - [ ] Kamida 1–2 restoran **24 soat ochiq**, menyu rasmli (tekshiruvchi bo'sh ekran ko'rmasin; "yopiq" restoranga buyurtma bera olmaydi).
 - [ ] Mijoz menyusida spirtli ichimlik yo'q (`docs/play-store/PRE_SUBMIT_CHECK.sql`, faqat o'qiydi).
 - [ ] Skrinshotlar tayyor, shaxsiy ma'lumotsiz.
+
+## 9. 2.6.0 (31) uchun tekshiruv, 2026-12-23 (Play'dagi 2.2.0 (25) ga nisbatan)
+- **Data safety:** yangi narsa = push tokeni (Firebase Messaging). "Device or other IDs": Collected - Yes, App functionality belgilangan bo'lsin. Qolgan qatorlar o'zgarmagan.
+- **Content rating:** yangi narsa = restoran haqidagi ochiq fikrlar (boshqa foydalanuvchilar o'qiydi, muallif ko'rsatilmaydi, administrator yashira oladi). 3-bo'limdagi "UGC: No" javobi eskirgan: foydalanuvchilar yozgan matn boshqalarga ko'rinadi - **Yes**.
+- **O'zgarmagan:** App access, Ads, Target audience, Financial features, Advertising ID (AD_ID yo'q), joylashuv (faqat ochiq ilovada), Data deletion.
+- **Kamchilik (kodda yo'q):** fikrlar ro'yxatida "Shikoyat qilish" tugmasi va maxfiylik sahifasida ochiq fikrlar haqida band.
+
+## 10. Location permissions deklaratsiyasi (yangi, muddati Console'da 2027-01-28)
+Manba: https://support.google.com/googleplay/android-developer/answer/17033915
+- Use case: faqat **One time location sharing** ("Autofilling the user's current address").
+- Nega coarse yoki location button yetmaydi:
+```
+Used once, only when the customer taps "My location" while choosing a delivery address on the map. The app reads the position for up to 15 seconds, puts the pin on the customer's house, then stops. There is no tracking and no background access. Coarse location can be off by a kilometre or more, so the courier could not find the house. The location button needs Android 17; our app targets API 36 and supports older phones. Customers can refuse and place the pin by hand.
+```
+- targetSdk 37 ga o'tganda Android'ning "location button"i majburiy (manzil tanlash - bir martalik holat): shunda kod o'zgaradi.

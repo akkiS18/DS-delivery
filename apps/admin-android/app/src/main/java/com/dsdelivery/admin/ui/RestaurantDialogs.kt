@@ -59,12 +59,17 @@ fun NewRestaurantDialog(busy: Boolean, onDismiss: () -> Unit, onCreate: (name: S
     )
 }
 
-/** The phone and pick-up address of a restaurant that is already on the platform. */
+/** The phones and pick-up address of a restaurant that is already on the platform. [onSave] gets a null second phone when it was not changed. */
 @Composable
-fun RestaurantContactDialog(name: String, phone: String?, address: String?, busy: Boolean, onDismiss: () -> Unit, onSave: (address: String, phone: String) -> Unit) {
+fun RestaurantContactDialog(
+    name: String, phone: String?, phone2: String?, address: String?, busy: Boolean, onDismiss: () -> Unit, onSave: (address: String, phone: String, phone2: String?) -> Unit,
+) {
     var number by remember { mutableStateOf(phone?.let { phoneText(it) }.orEmpty()) }
+    val shownSecond = remember { phone2?.let { phoneText(it) }.orEmpty() }
+    var second by remember { mutableStateOf(shownSecond) }
     var addressText by remember { mutableStateOf(address.orEmpty()) }
     val cleanPhone = typedPhone(number)
+    val cleanSecond = typedPhone(second)
     val addressOk = addressText.trim().length >= 3
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -77,12 +82,17 @@ fun RestaurantContactDialog(name: String, phone: String?, address: String?, busy
                     error = if (cleanPhone == null) "Raqam notöğri, masalan +998 90 123 45 67." else null,
                 )
                 FormField(
+                    second, { if (it.length <= 20) second = it }, "2-telefon (ixtiyoriy)", keyboardType = KeyboardType.Phone, enabled = !busy,
+                    hint = "Faqat administrator köradi.",
+                    error = if (cleanSecond == null) "Raqam notöğri, masalan +998 90 123 45 67." else null,
+                )
+                FormField(
                     addressText, { if (it.length <= 200) addressText = it }, "Olib ketiş manzili", singleLine = false, enabled = !busy,
                     hint = "Taksi va kuryer şu yerga keladi.", error = if (addressOk) null else "Manzilni yozing (kamida 3 belgi).",
                 )
             }
         },
-        confirmButton = { TextButton(enabled = !busy && addressOk && cleanPhone != null, onClick = { onSave(addressText, cleanPhone.orEmpty()) }) { Text("Saqlaş") } },
+        confirmButton = { TextButton(enabled = !busy && addressOk && cleanPhone != null && cleanSecond != null, onClick = { onSave(addressText, cleanPhone.orEmpty(), if (second == shownSecond) null else cleanSecond) }) { Text("Saqlaş") } },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Bekor qiliş") } },
     )
 }

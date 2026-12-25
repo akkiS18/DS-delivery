@@ -5,7 +5,7 @@ prompt and lives only in this process's environment while Gradle runs.
   powershell -ExecutionPolicy Bypass -File scripts\build-release-apks.ps1 -ApiUrl https://api.example.uz -VersionCode 1 -VersionName 1.0.0
 
 Output: <OutDir>\ds-customer-release-<versionName>.apk, ds-restaurant-release-<versionName>.apk, ds-taxi-release-<versionName>.apk,
-ds-admin-release-<versionName>.apk and ds-courier-release-<versionName>.apk with SHA-256 files. Add -CustomerAab to build ONLY the customer app as a Google Play bundle (.aab, signed with the upload key; the other apps are skipped). Add -OnlyAdmin to build just the DS Admin app, -OnlyCourier for just the DS Courier app, -OnlyRestaurant for just the restaurant app (the restaurant app needs no Node; the admin and courier apps build their offline map pages with it), or -OnlyCustomer for just the customer APK, or -TestInstall for a customer APK with its own id (com.dsdelivery.customer.test, name "DS Test") that installs NEXT TO the Play app.
+ds-admin-release-<versionName>.apk and ds-courier-release-<versionName>.apk with SHA-256 files. Add -CustomerAab to build ONLY the customer app as a Google Play bundle (.aab, signed with the upload key; the other apps are skipped). Add -OnlyAdmin to build just the DS Admin app, -OnlyCourier for just the DS Courier app, -OnlyTaxi for just the taxi operator app, -OnlyRestaurant for just the restaurant app (the restaurant app needs no Node; the admin and courier apps build their offline map pages with it), or -OnlyCustomer for just the customer APK, or -TestInstall for a customer APK with its own id (com.dsdelivery.customer.test, name "DS Test") that installs NEXT TO the Play app.
 Needs Node (customer web build), the Android SDK and a JDK (Android Studio's is found automatically). The keystore comes from
 scripts\create-release-keystore.ps1. It does not install anything on a phone and never uses the debug key.
 #>
@@ -18,10 +18,13 @@ param(
   [string]$OutDir = (Join-Path $env:USERPROFILE 'Documents\DS-backups\apk'),
   [switch]$OnlyAdmin,
   [switch]$OnlyCourier,
+  [switch]$OnlyTaxi,
   [switch]$CustomerAab,
   [switch]$OnlyRestaurant,
   [switch]$OnlyCustomer,
-  [switch]$TestInstall
+  [switch]$TestInstall,
+  # Several apps in one go: ask once in the calling window ($p = Read-Host -AsSecureString) and pass it on. Never a plain text.
+  [securestring]$Password
 )
 $ErrorActionPreference = 'Stop'
 if ($TestInstall) { $OnlyCustomer = $true }   # a test install is the customer app only
@@ -36,7 +39,7 @@ if (-not $env:JAVA_HOME) { $env:JAVA_HOME = 'C:\Program Files\Android\Android St
 if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = Join-Path $env:LOCALAPPDATA 'Android\Sdk' }
 if (-not (Test-Path (Join-Path $env:JAVA_HOME 'bin\java.exe'))) { throw 'No JDK found (set JAVA_HOME).' }
 
-$s = Read-Host -AsSecureString "Keystore password for $Alias"
+$s = if ($Password) { $Password } else { Read-Host -AsSecureString "Keystore password for $Alias" }
 $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)
 $env:DS_KEYSTORE_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b)
 [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b)
@@ -65,7 +68,7 @@ try {
     return
   }
 
-  if (-not $OnlyAdmin -and -not $OnlyRestaurant -and -not $OnlyCourier) {
+  if (-not $OnlyAdmin -and -not $OnlyRestaurant -and -not $OnlyCourier -and -not $OnlyTaxi) {
     Write-Host '== customer: web build (release mode) + Capacitor sync'
     Push-Location (Join-Path $root 'apps\customer-miniapp')
     try { npm run android:sync:release; if ($LASTEXITCODE -ne 0) { throw 'customer web build failed' } } finally { Pop-Location }
@@ -74,7 +77,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'customer APK build failed' }
   }
 
-  if (-not $OnlyAdmin -and -not $OnlyCustomer -and -not $OnlyCourier) {
+  if (-not $OnlyAdmin -and -not $OnlyCustomer -and -not $OnlyCourier -and -not $OnlyTaxi) {
     Write-Host '== restaurant: signed release APK'
     & $gradle -p (Join-Path $root 'apps\restaurant-android') :app:assembleRelease "-PdsApiBaseUrl=$ApiUrl/" "-PdsVersionCode=$VersionCode" "-PdsVersionName=$VersionName" --console=plain -q
     if ($LASTEXITCODE -ne 0) { throw 'restaurant APK build failed' }
@@ -86,7 +89,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'taxi APK build failed' }
   }
 
-  if (-not $OnlyRestaurant -and -not $OnlyCustomer -and -not $OnlyCourier) {
+  if (-not $OnlyRestaurant -and -not $OnlyCustomer -and -not $OnlyCourier -and -not $OnlyTaxi) {
     Write-Host '== admin: map pages (bundled, so the maps open without a download)'
     Push-Location (Join-Path $root 'apps\customer-miniapp')
     try { npm run build:admin-map; if ($LASTEXITCODE -ne 0) { throw 'admin map pages build failed' } } finally { Pop-Location }
@@ -95,7 +98,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'admin APK build failed' }
   }
 
-  if (-not $OnlyAdmin -and -not $OnlyRestaurant -and -not $OnlyCustomer) {
+  if (-not $OnlyAdmin -and -not $OnlyRestaurant -and -not $OnlyCustomer -and -not $OnlyTaxi) {
     Write-Host '== courier: route map page (bundled, so the route map opens without a download)'
     Push-Location (Join-Path $root 'apps\customer-miniapp')
     try { npm run build:courier-map; if ($LASTEXITCODE -ne 0) { throw 'courier map page build failed' } } finally { Pop-Location }
@@ -112,6 +115,7 @@ try {
     @{ From = Join-Path $root 'apps\courier-android\app\build\outputs\apk\release\app-release.apk'; To = "ds-courier-release-$VersionName.apk" }
   )
   if ($OnlyAdmin) { $pairs = @($pairs | Where-Object { $_.To -like 'ds-admin-*' }) }
+  if ($OnlyTaxi) { $pairs = @($pairs | Where-Object { $_.To -like 'ds-taxi-*' }) }
   if ($OnlyCourier) { $pairs = @($pairs | Where-Object { $_.To -like 'ds-courier-*' }) }
   if ($OnlyRestaurant) { $pairs = @($pairs | Where-Object { $_.To -like 'ds-restaurant-*' }) }
   if ($OnlyCustomer) { $pairs = @($pairs | Where-Object { $_.To -like 'ds-customer-*' }) }

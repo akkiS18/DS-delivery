@@ -22,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -37,8 +36,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,8 +45,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.dsdelivery.restaurant.ui.components.BackBar
+import com.dsdelivery.restaurant.ui.components.PillRow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
@@ -65,7 +62,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dsdelivery.restaurant.data.api.dto.FinanceOverviewDto
-import com.dsdelivery.restaurant.data.api.dto.FinanceSourceDto
 import com.dsdelivery.restaurant.data.api.dto.LedgerItemDto
 import com.dsdelivery.restaurant.data.model.FinanceDateFilter
 import com.dsdelivery.restaurant.data.model.FinanceFormat
@@ -89,6 +85,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun FinanceScreen(
     viewModel: FinanceViewModel,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -99,31 +96,19 @@ fun FinanceScreen(
 
     when {
         showHistory -> FinanceHistory(state = state, viewModel = viewModel, modifier = modifier)
-        else -> FinanceMain(state = state, viewModel = viewModel, modifier = modifier)
+        else -> FinanceMain(state = state, viewModel = viewModel, onBack = onBack, modifier = modifier)
     }
 }
 
 // ------------------------------------------------------------------------------------------------ main page
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FinanceMain(state: FinanceUiState, viewModel: FinanceViewModel, modifier: Modifier) {
+private fun FinanceMain(state: FinanceUiState, viewModel: FinanceViewModel, onBack: () -> Unit, modifier: Modifier) {
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Moliya", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
-                actions = {
-                    if (state.phase == FinancePhase.OPEN) {
-                        IconButton(onClick = viewModel::lock) {
-                            Icon(Icons.Default.Lock, contentDescription = "Qulflash")
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = BrandPrimary,
-                    titleContentColor = Color.White,
-                    actionIconContentColor = Color.White
-                )
-            )
+            BackBar("Moliya", onBack) {
+                if (state.phase == FinancePhase.OPEN) IconButton(onClick = viewModel::lock) { Icon(Icons.Default.Lock, contentDescription = "Qulflash") }
+            }
         },
         modifier = modifier
     ) { innerPadding ->
@@ -300,7 +285,7 @@ private fun OverviewSections(o: FinanceOverviewDto) {
 
     if (o.openRefunds.count > 0) {
         Row(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFF4E0)).padding(14.dp),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFFFFF4E0)).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Default.Warning, contentDescription = null, tint = WarningOrange)
@@ -398,17 +383,7 @@ private fun FinanceHistory(state: FinanceUiState, viewModel: FinanceViewModel, m
     val h = state.history
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Jami", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
-                navigationIcon = {
-                    IconButton(onClick = viewModel::closeHistory) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Orqaga") }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = BrandPrimary,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White
-                )
-            )
+            BackBar("Jami", viewModel::closeHistory)
         },
         modifier = modifier
     ) { innerPadding ->
@@ -448,20 +423,8 @@ private fun FinanceHistory(state: FinanceUiState, viewModel: FinanceViewModel, m
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T> ChipRow(options: List<T>, selected: T, title: (T) -> String, onSelect: (T) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        options.forEach { o ->
-            FilterChip(
-                selected = o == selected,
-                onClick = { onSelect(o) },
-                label = { Text(title(o)) },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandPrimary, selectedLabelColor = Color.White)
-            )
-        }
-    }
-}
+private fun <T> ChipRow(options: List<T>, selected: T, title: (T) -> String, onSelect: (T) -> Unit) = PillRow(options, selected, title, onSelect, side = 0.dp)
 
 @Composable
 private fun TotalsCard(h: FinanceHistoryState) {

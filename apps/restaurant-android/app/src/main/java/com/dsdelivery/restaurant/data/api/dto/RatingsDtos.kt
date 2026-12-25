@@ -44,7 +44,8 @@ data class RatingsReportDto(
                     stars = (it.stars ?: 0).coerceIn(0, 5),
                     reasons = it.reasons.orEmpty().map(::label),
                     note = it.note?.takeIf { n -> n.isNotBlank() },
-                    whenText = RecentRating.formatTime(it.at)
+                    whenText = RecentRating.formatTime(it.at),
+                    atIso = it.at
                 )
             }
         )

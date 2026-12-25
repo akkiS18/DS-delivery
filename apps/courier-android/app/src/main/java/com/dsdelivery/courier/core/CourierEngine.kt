@@ -1,6 +1,7 @@
 package com.dsdelivery.courier.core
 
 import android.os.SystemClock
+import com.dsdelivery.courier.data.AddressPriceDto
 import com.dsdelivery.courier.data.ApiResult
 import com.dsdelivery.courier.data.BalanceDto
 import com.dsdelivery.courier.data.DeliveryDto
@@ -206,6 +207,19 @@ class CourierEngine(
         return handleResult(repo.noShow(deliveryId, fix.lat, fix.lng, fix.mock))
     }
 
+    /** The server's price for a new address, or why there is none. */
+    suspend fun previewAddress(deliveryId: String, lat: Double, lng: Double): Pair<AddressPriceDto?, String?> =
+        when (val r = repo.previewAddress(deliveryId, lat, lng)) {
+            is ApiResult.Ok -> r.data to null
+            is ApiResult.Unauthorized -> { signedOut(); null to "Sessiya tugagan. Qayta kiring." }
+            is ApiResult.Offline -> null to "Internet yöq. Qayta urinib köring."
+            is ApiResult.Locked -> null to "Biroz kuting."
+            is ApiResult.Failed -> null to formatError(r)
+        }
+
+    suspend fun changeAddress(deliveryId: String, lat: Double, lng: Double, expectedSom: Int, note: String): String? =
+        handleResult(repo.changeAddress(deliveryId, lat, lng, expectedSom, note.trim().ifEmpty { null }))
+
     private suspend fun requireFix(): Pair<GeoFix?, String?> {
         val (fix, problem) = location.freshFix()
         if (fix != null) return fix to null
@@ -242,6 +256,10 @@ class CourierEngine(
         "REFUND_OPEN" -> "Bu buyurtma böyiça pulni qaytariş jarayoni bor."
         "PAYMENT_NOT_CLEARED" -> "Buyurtma tölovi tasdiqlanmagan."
         "NOT_ARRIVED" -> "Avval mijoz manziliga yetib borib «Manzilga yetdim»ni bosing."
+        "ADDRESS_LOCKED" -> "Bu buyurtmaning manzilini endi özgartirib bölmaydi."
+        "FEE_ON_CARD" -> "Yöl haqi kartadan tölangan. Manzilni özgartiriş uçun admin bilan boğlaning."
+        "NO_PRICE" -> "Bu joyga narx hisoblab bölmadi. Yölga yaqinroq belgilang yoki admin bilan boğlaning."
+        "PRICE_CHANGED" -> "Narx özgardi. Yangi narxni mijozga ayting."
         "WAIT_NOT_OVER" -> {
             val sec = f.remainingSeconds ?: 600
             val min = (sec + 59) / 60

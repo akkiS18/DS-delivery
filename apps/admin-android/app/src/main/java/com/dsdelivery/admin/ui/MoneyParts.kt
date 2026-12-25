@@ -18,12 +18,17 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import com.dsdelivery.admin.ui.kit.AdminCard
 import com.dsdelivery.admin.ui.kit.IconAction
+import com.dsdelivery.admin.ui.kit.MenuAction
+import com.dsdelivery.admin.ui.kit.MenuLines
 import com.dsdelivery.admin.ui.kit.Notice
 import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.toneColors
@@ -105,6 +112,22 @@ fun CallAction(phone: String?, label: String) {
     val context = LocalContext.current
     val number = phone?.takeIf { dialable(it).isNotEmpty() } ?: return
     IconAction(Icons.Filled.Call, label, { dial(context, number) })
+}
+
+/** Calls a restaurant: one number opens the dialer at once, with two the administrator picks which one. */
+@Composable
+fun RestaurantCallAction(phone: String?, phone2: String?, container: Color = MaterialTheme.colorScheme.primaryContainer, border: Color? = null) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val numbers = listOfNotNull(phone, phone2).filter { dialable(it).isNotEmpty() }
+    if (numbers.isNotEmpty()) {
+        Box {
+            IconAction(Icons.Filled.Call, "Restoranga qönğiroq", { if (numbers.size == 1) dial(context, numbers[0]) else open = true }, container = container, border = border)
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                MenuLines(numbers.map { n -> MenuAction(phoneText(n), Icons.Filled.Call) { dial(context, n) } }) { open = false }
+            }
+        }
+    }
 }
 
 /** Copies the bare number ("292000"), ready to paste into the bank app. */

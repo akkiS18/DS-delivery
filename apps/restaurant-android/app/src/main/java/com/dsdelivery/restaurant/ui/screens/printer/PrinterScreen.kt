@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.ChevronRight
@@ -30,11 +29,8 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedIconButton
@@ -43,8 +39,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.dsdelivery.restaurant.ui.components.BackBar
+import com.dsdelivery.restaurant.ui.components.DsPill
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -90,11 +86,7 @@ fun PrinterScreen(printer: PrintCenter, onBack: () -> Unit, modifier: Modifier =
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Chek printeri", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)) },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Orqaga") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = BrandPrimary, titleContentColor = Color.White, navigationIconContentColor = Color.White)
-            )
+            BackBar("Chek printeri", onBack)
         },
         modifier = modifier
     ) { innerPadding ->
@@ -145,10 +137,7 @@ fun PrinterScreen(printer: PrintCenter, onBack: () -> Unit, modifier: Modifier =
                     Row(modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Qog‘oz eni", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         listOf(58, 80).forEach { mm ->
-                            FilterChip(
-                                selected = s.paperMm == mm, onClick = { printer.update { it.copy(paperMm = mm) } }, label = { Text("$mm mm") },
-                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandPrimary, selectedLabelColor = Color.White)
-                            )
+                            DsPill("$mm mm", s.paperMm == mm) { printer.update { it.copy(paperMm = mm) } }
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -217,7 +206,7 @@ fun PrintFailureStrip(printer: PrintCenter, modifier: Modifier = Modifier) {
     val failures by printer.failures.collectAsState()
     val first = failures.firstOrNull()
     if (first != null) {
-        Surface(color = WarningBg, shape = RoundedCornerShape(12.dp), modifier = modifier.fillMaxWidth()) {
+        Surface(color = WarningBg, shape = RoundedCornerShape(16.dp), modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
             Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Default.Print, contentDescription = null, tint = WarningText, modifier = Modifier.size(24.dp))
                 Column(modifier = Modifier.weight(1f)) {

@@ -85,6 +85,7 @@ android {
 
     sourceSets {
         getByName("main") {
+            java.srcDir(file("../../shared-android/app-update")) // the app updates itself from the download site
             assets.srcDir(file("../../customer-miniapp/public"))
             // The two map pages (npm run build:admin-map). Absent = the app loads them from the server instead.
             assets.srcDir(file("build/ds-map-web"))

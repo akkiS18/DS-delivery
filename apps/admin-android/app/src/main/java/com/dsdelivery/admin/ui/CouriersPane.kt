@@ -220,7 +220,7 @@ fun CouriersPane(onMessage: (String) -> Unit) {
                         CourierSection.MONEY -> CourierMoneySection(onMessage)
                         CourierSection.MANAGE -> when (manageTab) {
                             ManageTab.ZONES -> ZonesSection(b, mapOffline, refreshingMap, reload, onOpen = { openEditor(it) }, onMessage = onMessage)
-                            ManageTab.PRICES -> PricesSection(b, p, mapOffline, refreshingMap, reload, onMessage)
+                            ManageTab.PRICES -> KmTariffSection(p, onMessage)
                             ManageTab.POINTS -> PointsSection(p, mapOffline, refreshingMap, reload, onOpen = { openEditor(it) }, onMessage = onMessage)
                             ManageTab.STATS -> CourierStatsSection(onMessage)
                             ManageTab.SETTINGS -> CourierSettingsSection(onMessage)
@@ -730,115 +730,10 @@ private fun NameDialog(title: String, initial: String, confirm: String, busy: Bo
 
 // ---- Narxlar ----------------------------------------------------------------------------------------------------------------------------
 
-private fun cellKey(from: String, to: String) = "$from|$to"
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PricesSection(board: ZoneBoardResponse?, points: List<RestaurantPointDto>?, offline: Boolean, refreshing: Boolean, reload: () -> Unit, onMessage: (String) -> Unit) {
-    val app = AdminApp.instance
-    val scope = rememberCoroutineScope()
-    var saving by remember { mutableStateOf(false) }
-    var both by rememberSaveable { mutableStateOf(true) }
-    var confirmCells by remember { mutableStateOf<List<Triple<String, String, Long?>>?>(null) }
-    // The typed table, reset whenever a fresh board arrives.
-    val original = remember(board) { board?.prices?.associate { cellKey(it.fromZoneId, it.toZoneId) to it.priceSom }.orEmpty() }
-    var typed by remember(board) { mutableStateOf(original.mapValues { it.value.toString() }) }
-    val zones = remember(board) { board?.zones?.filter { it.isActive }.orEmpty() }
-    val placedPoints = remember(points) { points.orEmpty().filter { it.lat != null } }
-
-    fun bad(text: String?): Boolean {
-        val v = parseSom(text ?: "") ?: return false
-        return v < ZONE_PRICE_MIN_SOM || v > ZONE_PRICE_MAX_SOM
-    }
-    val anyBad = remember(zones, typed) { zones.any { f -> zones.any { t -> bad(typed[cellKey(f.id, t.id)]) } } }
-
-    PullRefresh(onRefresh = reload, refreshing = refreshing, modifier = Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (offline) item(contentType = "notice") { Notice("Ulaniş yöq — ma’lumot eskirgan bölişi mumkin", Tone.WARN) }
-            if (board == null) item(contentType = "placeholder") { ListPlaceholder(offline) { reload() } }
-            else if (zones.isEmpty()) item(contentType = "empty") { EmptyState("Avval zona çizing", hint = "Narx ikki faol zona orasida yoziladi: restoran zonasidan mijoz zonasiga.") }
-            else {
-                item(contentType = "intro") {
-                    AdminCard {
-                        Text("Narx restoran zonasidan mijoz zonasigaça, mijoz tölaydigan yetkaziş narxi. Böş katak = narx yöq (kuryer narxi çiqmaydi).", style = MaterialTheme.typography.bodyMedium)
-                        Row(Modifier.fillMaxWidth()) {
-                            Text("Ikki tomonga bir xil narx", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(top = 12.dp))
-                            androidx.compose.material3.Switch(checked = both, onCheckedChange = { both = it })
-                        }
-                    }
-                }
-                items(zones, key = { it.id }, contentType = { "zone_prices" }) { from ->
-                    AdminCard {
-                        Text("${from.name} zonasidan", style = MaterialTheme.typography.titleMedium)
-                        zones.forEach { to ->
-                            val key = cellKey(from.id, to.id)
-                            val text = typed[key] ?: ""
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text(
-                                    if (to.id == from.id) "${to.name} içida" else "→ ${to.name}",
-                                    style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(top = 16.dp),
-                                )
-                                androidx.compose.material3.OutlinedTextField(
-                                    value = text, singleLine = true, enabled = !saving, isError = bad(text),
-                                    onValueChange = { v ->
-                                        if (v.length <= 9) {
-                                            val next = typed.toMutableMap()
-                                            next[key] = v
-                                            if (both && from.id != to.id) next[cellKey(to.id, from.id)] = v
-                                            typed = next
-                                        }
-                                    },
-                                    placeholder = { Text("söm") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    textStyle = MaterialTheme.typography.bodyLarge.merge(AmountStyle),
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-                }
-                item(contentType = "save") {
-                    if (anyBad) Notice("Narx ${somText(ZONE_PRICE_MIN_SOM)} dan ${somText(ZONE_PRICE_MAX_SOM)} gaça bölsin.", Tone.URGENT)
-                    PrimaryButton(
-                        "Narxlarni saqlaş", enabled = !saving && !anyBad, loading = saving,
-                        onClick = {
-                            val cells = zones.flatMap { f -> zones.map { t -> f to t } }.mapNotNull { (f, t) ->
-                                val key = cellKey(f.id, t.id)
-                                val now = parseSom(typed[key] ?: "")
-                                if (now == original[key]) null else Triple(f.id, t.id, now)
-                            }
-                            if (cells.isEmpty()) onMessage("Özgariş yöq.") else confirmCells = cells
-                        },
-                    )
-                }
-                item(contentType = "quote") { QuoteCheckCard(placedPoints, onMessage) }
-            }
-        }
-    }
-
-    confirmCells?.let { cells ->
-        ConfirmDialog(
-            title = "${cells.size} ta narx saqlansinmi?",
-            message = "Yangi narx keyingi buyurtmalardan boşlab işlaydi. Böş qilingan kataklar uçun kuryer narxi çiqmaydi.",
-            confirmText = "Ha, saqlayman", busy = saving, onDismiss = { confirmCells = null },
-            onConfirm = {
-                saving = true
-                scope.launch {
-                    val res = unwrapCourier(app.repository.setZonePrices(cells), onMessage)
-                    saving = false
-                    confirmCells = null
-                    if (res != null) onMessage("Saqlandi: ${res.changed} ta narx özgardi.")
-                    reload()
-                }
-            },
-        )
-    }
-}
-
 /** "What would a customer here pay from this restaurant?" with the saved zones, prices and DS share. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun QuoteCheckCard(restaurants: List<RestaurantPointDto>, onMessage: (String) -> Unit) {
+internal fun QuoteCheckCard(restaurants: List<RestaurantPointDto>, onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
     var restaurantId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -870,7 +765,7 @@ private fun QuoteCheckCard(restaurants: List<RestaurantPointDto>, onMessage: (St
                     busy = false
                     val q = res?.quote ?: return@launch
                     result = if (q.ok && q.priceSom != null) {
-                        "Narx ${somText(q.priceSom)}: DS ${somText(q.dsShareSom ?: 0)}, kuryerga ${somText(q.courierSom ?: 0)}" to Tone.OK
+                        (fareWayText(res.roadM, res.inside) + "Narx ${somText(q.priceSom)}: DS ${somText(q.dsShareSom ?: 0)}, kuryerga ${somText(q.courierSom ?: 0)}") to Tone.OK
                     } else quoteReasonText(q.reason) to Tone.WARN
                 }
             },

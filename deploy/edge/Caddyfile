@@ -76,8 +76,8 @@
 	}
 }
 
-# ---- app downloads (restaurant / taxi APKs and Windows setup programs for staff). Static files from /srv/apk (host /opt/ds-apk, mounted read-only), nothing else is served:
-# the two APKs, the two Windows setups and latest.json (versions for the portfolio page). Files are replaced by deploy/apk/publish.sh, never edited by hand.
+# ---- app downloads (staff APKs and Windows setup programs for staff). Static files from /srv/apk (host /opt/ds-apk, mounted read-only), nothing else is served:
+# the four APKs, the two Windows setups and latest.json (versions for the portfolio page). Files are replaced by deploy/apk/publish.sh, never edited by hand.
 {$APK_DOMAIN} {
 	import common
 
@@ -91,7 +91,7 @@
 		file_server
 	}
 
-	@apks path /restoran.apk /taksi.apk
+	@apks path /restoran.apk /taksi.apk /kuryer.apk /admin.apk
 	handle @apks {
 		header Content-Type "application/vnd.android.package-archive"
 		header Content-Disposition "attachment"

@@ -12,8 +12,27 @@ fun transportLabel(code: String): String = TRANSPORTS.firstOrNull { it.first == 
 
 const val SHARE_PERCENT_MAX = 50
 const val CASH_LIMIT_MAX_SOM = 10_000_000L
-const val ZONE_PRICE_MIN_SOM = 1_000L
-const val ZONE_PRICE_MAX_SOM = 1_000_000L
+
+// The delivery price by kilometres: the same limits and the same integer math as src/modules/courier/km-tariff.ts (the server is the one that counts).
+val KM_RATE_RANGE = 500L..50_000L
+val KM_MIN_RANGE = 0L..100_000L
+
+/** Metres of road x söm per km, to the nearest 500 (half up), never below the minimum; without the surcharge. */
+fun kmFareSom(roadM: Int, perKmSom: Long, minSom: Long): Long = maxOf(minSom, (roadM * perKmSom + 250_000) / 500_000 * 500)
+
+/** The distance field: "" -> 0 (no limit), "6" or "6,5" -> metres, anything else or outside 0,5..100 km -> null. */
+fun parseKm(text: String): Int? {
+    val t = text.trim().replace(',', '.')
+    if (t.isEmpty()) return 0
+    if (!t.matches(Regex("\\d{1,3}(\\.\\d{1,2})?"))) return null
+    val m = Math.round(t.toDouble() * 1000).toInt()
+    return if (m in 500..100_000) m else null
+}
+fun kmFieldText(metres: Int): String = (metres / 1000.0).toBigDecimal().stripTrailingZeros().toPlainString().replace('.', ',')
+
+/** "Yöl 4,2 km, markaz içida. " before the price, or nothing when the server did not measure. */
+fun fareWayText(roadM: Int?, inside: Boolean?): String =
+    if (roadM == null || inside == null) "" else "Yöl ${kmFieldText((roadM + 50) / 100 * 100)} km, ${if (inside) "markaz içida" else "markazdan taşqarida"}. "
 
 /**
  * DS share of a courier price: price x percent, rounded to the NEAREST 1 000 (500 rounds up), never above the price. The same integer math as
@@ -63,7 +82,9 @@ fun quoteReasonText(reason: String?): String = when (reason) {
     "RESTAURANT_AMBIGUOUS" -> "Restoran ikki zonaning ustma-ust joyida."
     "CUSTOMER_OUTSIDE" -> "Mijoz nuqtasi heç qaysi faol zonada emas."
     "CUSTOMER_AMBIGUOUS" -> "Mijoz nuqtasi ikki zonaning ustma-ust joyida."
-    "NO_PRICE" -> "Bu ikki zona orasida narx yozilmagan."
+    "NO_PRICE" -> "Km böyiça narx öçirilgan."
+    "NO_ROAD" -> "Bu manzilga maşina yöli topilmadi."
+    "TOO_FAR" -> "Kuryer uçun juda uzoq: taksi boradi."
     else -> "Narx çiqmadi."
 }
 
@@ -88,7 +109,8 @@ fun courierFailText(f: ApiResult.Failed): String = when (f.error) {
     "ZONE_NOT_FOUND" -> "Zona topilmadi. Röyxatni yangilang."
     "PRICES_INVALID" -> "Narxlar röyxati notöğri. Ekranni yangilang."
     "PRICE_DUPLICATE" -> "Bitta yönaliş ikki marta yozilgan."
-    "PRICE_INVALID" -> "Narx ${somText(ZONE_PRICE_MIN_SOM)} dan ${somText(ZONE_PRICE_MAX_SOM)} gaça bölsin."
+    "PRICE_INVALID" -> "Narx yoki masofa ruxsat etilgan oraliqda emas."
+    "NO_CENTRE" -> "Avval «Zonalar» böliminda markazni çizing."
     "POINT_INVALID" -> "Nuqta notöğri."
     "SHARE_INVALID" -> "DS uluşi 0 dan $SHARE_PERCENT_MAX % gaça bölsin."
     "SETTING_INVALID" -> "Sozlama notöğri."

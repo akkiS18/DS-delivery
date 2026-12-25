@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DS Recorder</string>
+    <string name="subtitle">Ekranni reklamasiz yozib olish</string>
+
+    <string name="start">Yozishni boshlash</string>
+    <string name="stop">To\'xtatish</string>
+    <string name="preparing">Tayyorlanmoqda…</string>
+
+    <string name="status_idle">Video saqlanadi: Galereya → Movies/DS-Recorder</string>
+    <string name="status_armed">Hozir boshlanadi…</string>
+    <string name="status_recording">Yozilmoqda. To\'xtatish: bildirishnomadagi «To\'xtatish» yoki shu tugma.</string>
+
+    <string name="mic">Mikrofon ovozi</string>
+    <string name="mic_hint">Sizning ovozingiz ham yoziladi</string>
+    <string name="quality">Sifat</string>
+    <string name="quality_1080">1080p · 30 fps (aniq)</string>
+    <string name="quality_720">720p · 30 fps (fayl kichikroq)</string>
+    <string name="countdown">3-2-1 sanash</string>
+    <string name="countdown_hint">Boshlashdan oldin 3 soniya kutadi</string>
+
+    <string name="taps_title">Barmoq bosishlari ko\'rinsin</string>
+    <string name="taps_text">Videoda qayerga bosilgani ko\'rinishi uchun telefonning o\'zida yoqing: Sozlamalar → Dasturchilar uchun (Для разработчиков) → «Bosishlarni ko\'rsatish» / «Показывать нажатия». Ish tugagach o\'chirib qo\'yishingiz mumkin.</string>
+    <string name="taps_button">Dasturchi sozlamalarini ochish</string>
+    <string name="dev_options_off">Avval yoqing: «Telefon haqida» → «Build raqami» (Xiaomi: «MIUI/HyperOS versiyasi») ga 7 marta bosing. Keyin shu tugmani qayta bosing.</string>
+
+    <string name="channel_name">Ekran yozuvi</string>
+    <string name="notif_preparing">Tayyorlanmoqda…</string>
+    <string name="notif_recording">Ekran yozilmoqda</string>
+    <string name="notif_text">Tugatish uchun «To\'xtatish» ni bosing</string>
+
+    <string name="saved">Saqlandi: %1$s</string>
+    <string name="stopped">Yozish to\'xtatildi</string>
+    <string name="err_too_short">Video juda qisqa, saqlanmadi</string>
+    <string name="err_start">Yozishni boshlab bo\'lmadi. Qaytadan urinib ko\'ring.</string>
+    <string name="err_no_consent">Ekranni yozishga ruxsat berilmadi</string>
+    <string name="need_storage">Videoni saqlash uchun xotiraga ruxsat kerak</string>
+    <string name="mic_denied">Mikrofonga ruxsat yo\'q — ovozsiz yoziladi</string>
+    <string name="mic_failed">Mikrofon band — ovozsiz yozilmoqda</string>
+</resources>

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="uz"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Markaz va restoranlar xaritasi</title>
+<meta name="claude:search" content="Paxtachi va Ziyovuddin ko‘chalari xaritasi, belgilash uchun. Markaz chegarasi chiziladi, restoranlar joyiga qo‘yiladi, boshqa joylar belgilanadi va yetkazish narxi km bo‘yicha sinab ko‘riladi. Map editor, zone editor, delivery price calculator.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfbf4,#10201a);--panel:light-dark(#fff,#172b23);--ink:light-dark(#12281f,#e9f3ec);--mut:light-dark(#54685f,#a3b8ad);--line:light-dark(#d9dfd3,#2c443a);
+--brand:light-dark(#0c6b45,#3ecb8c);--on:light-dark(#fff,#08231a);--hot:light-dark(#c4145f,#ff6fa8);--water:light-dark(#b5dcea,#1b4454);--road:light-dark(#ffffff,#4a665a);--edge:light-dark(#b9c1b2,#0a1511);--big:light-dark(#f6cf6b,#a98a3c);--rail:light-dark(#5b5f66,#98a3a0);--house:light-dark(#e3dfd2,#22392f);--land:light-dark(#eeefe4,#14261f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Overpass,system-ui,sans-serif;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr) 372px;overflow:hidden}
+main{position:relative;overflow:hidden;background:var(--land)}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-3px}
+aside{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column}
+header{padding:16px 16px 10px}
+h1{font-size:23px;line-height:1.1;font-weight:800;margin:0 0 6px}
+#state{font-size:14px;color:var(--mut)}#state.bad{color:var(--hot);font-weight:600}
+nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-block:1px solid var(--line)}
+nav button{border:0;border-radius:0;background:none;padding:0 2px;font-size:14px;color:var(--mut);border-bottom:3px solid transparent}
+nav button[aria-pressed=true]{color:var(--brand);border-color:var(--brand)}
+section{padding:14px 16px 20px;overflow-y:auto;flex:1}section[hidden]{display:none}
+p{margin:0 0 12px}.mut{color:var(--mut);font-size:14px}
+button{font:600 15px/1.2 Overpass,system-ui,sans-serif;min-height:44px;padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.main{background:var(--brand);border-color:var(--brand);color:var(--on)}button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible{outline:3px solid var(--hot);outline-offset:1px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}.row>*{flex:1 1 auto}
+input,select{font:16px Overpass,system-ui,sans-serif;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
+label{display:block;font-size:14px;font-weight:600;margin-bottom:10px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}
+ul{list-style:none;margin:0;padding:0}li{border-top:1px solid var(--line);display:flex;align-items:center;gap:6px}
+li button:first-child{flex:1;text-align:left;border:0;background:none;padding-left:4px;border-radius:0}li small{display:block;font-weight:400;color:var(--mut);font-size:13px}
+li.on{background:color-mix(in srgb,var(--brand) 14%,transparent)}li.none small{color:var(--hot);font-weight:600}
+#price{font-size:36px;font-weight:800;line-height:1.1;margin:4px 0}
+.tools{position:absolute;right:10px;bottom:30px;display:grid;gap:8px}.tools button{width:46px;padding:0;font-size:22px;box-shadow:0 1px 5px #0003}.tools #fit,.tools #undo{font-size:13px}
+#find{position:absolute;left:10px;top:10px;width:min(320px,calc(100% - 20px))}#find input{background:var(--panel);box-shadow:0 1px 5px #0003}
+#hits{background:var(--panel);border-radius:9px;margin-top:4px;overflow:hidden;box-shadow:0 2px 8px #0003}#hits button{display:block;width:100%;text-align:left;border:0;border-radius:0}
+#tip{position:absolute;left:10px;right:70px;bottom:30px;pointer-events:none}#tip span{display:inline-block;background:var(--ink);color:var(--bg);padding:8px 12px;border-radius:9px;font-size:15px;font-weight:600}
+#osm{position:absolute;left:8px;bottom:4px;font-size:13px;color:var(--mut)}
+@media(max-width:760px){body{grid-template:minmax(0,1fr) minmax(0,44%)/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}header{padding:10px 16px 8px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}h1{font-size:18px;margin:0}section{padding-top:10px}}
+</style></head><body>
+<main><canvas id="map" tabindex="0" aria-label="Paxtachi ko‘chalari xaritasi"></canvas>
+<div id="find"><input id="q" type="search" placeholder="Joy yoki ko‘cha qidirish" aria-label="Joy qidirish" autocomplete="off"><div id="hits"></div></div>
+<div id="tip" aria-live="polite"><span>Xarita yuklanmoqda…</span></div>
+<div class="tools"><button id="undo" aria-label="Oxirgi o‘zgarishni qaytarish" disabled>Ortga</button><button id="fit" aria-label="Markazni to‘liq ko‘rsatish">Butun</button><button id="in" aria-label="Yaqinlashtirish">+</button><button id="out" aria-label="Uzoqlashtirish">−</button></div>
+<div id="osm">© OpenStreetMap contributors</div></main>
+<aside><header><h1>Markaz va restoranlar</h1><div id="state" role="status">Yuklanmoqda…</div></header>
+<nav><button data-tab="zone" aria-pressed="true">Markaz</button><button data-tab="rest" aria-pressed="false">Restoran</button><button data-tab="note" aria-pressed="false">Boshqa</button><button data-tab="price" aria-pressed="false">Narx</button></nav>
+<section id="s-zone"><p>Burchak nuqtasini suring. Yangi burchak qo‘shish uchun chiziqning o‘rtasidagi kichik doirani torting.</p>
+<div class="row"><button id="redraw" class="main">Boshidan chizish</button><button id="done" class="main" hidden>Chizib bo‘ldim</button><button id="cancel" hidden>Bekor qilish</button><button id="delpt" disabled>Burchakni o‘chirish</button></div>
+<p id="zinfo" class="mut"></p></section>
+<section id="s-rest" hidden><p>Restoranni tanlang, keyin xaritada eshigi turgan joyni bosing. Belgini surib to‘g‘rilash ham mumkin.</p><ul id="rlist"></ul></section>
+<section id="s-note" hidden><p>Nomini yozing, keyin xaritada joyini bosing. Masalan: taksi turadigan joy, mashina o‘tadigan perezd, xaritada yo‘q ko‘cha.</p>
+<label>Joy nomi<input id="nname" maxlength="60" placeholder="Masalan: Omon berja perezdi"></label><ul id="nlist"></ul></section>
+<section id="s-price" hidden><label>Qaysi restorandan<select id="from"></select></label><p class="mut" id="phint">Xaritada mijoz joyini bosing.</p><div id="price"></div><p id="pinfo"></p>
+<div class="three"><label>Markazda, 1 km<input id="t-in" type="number" inputmode="numeric" min="0" step="100"></label><label>Tashqarida, 1 km<input id="t-out" type="number" inputmode="numeric" min="0" step="100"></label><label>Eng kam narx<input id="t-min" type="number" inputmode="numeric" min="0" step="500"></label></div>
+<p class="mut">So‘mda, 500 ga yaxlitlanadi. Eng kam narx kerak bo‘lmasa, 0 qoldiring.</p></section>
+</aside>
+<script>
+{
+const $=i=>document.getElementById(i),cv=$('map'),cx=cv.getContext('2d'),R=Math.PI/180;
+// Points and centre as they were in the DS system on 2026-12-23.
+const REST=[['asl','Asl Market',40.029231,65.658404],['bobosher','Bobosher Osh',40.023951,65.665071],['bobur','Bobur osh',40.029163,65.658661],['dilshod','Dilshod Fayz'],['muslima','Muslima',40.047286,65.664626],['oqshorva','Oq sho‘rva'],['sifat','Sifat food',40.02904,65.658476],['temurbek','Temurbek restoran'],['tengsiz','Tengsiz food',40.025724,65.668152],['turon','Turon'],['xusniddin','Xusniddin osh (Misha osh)',40.028945,65.658584],['yangihayot','Yangihayot shirinliklari',40.029698,65.672567]];
+const S={zone:[[40.033709,65.656083],[40.034709,65.665096],[40.030313,65.673995],[40.023475,65.666545],[40.027236,65.658149]],rest:{},notes:{},tariff:{in:3500,out:4500,min:0}};
+for(const[id,,a,o]of REST)S.rest[id]=a?[a,o]:null;
+let tab='zone',sel=null,vsel=-1,draft=null,target=null,route=null,G=null,shapes=null,places=[],bad='',ready=false;
+const undo=[];
+
+/* ---- view ---- */
+const mx=o=>(o+180)/360,my=a=>.5-Math.log(Math.tan(Math.PI/4+a*R/2))/(2*Math.PI);
+const V={x:mx(65.665),y:my(40.0305),k:2**14*256};let W=0,H=0,pal={},queued=0;
+const px=o=>(mx(o)-V.x)*V.k+W/2,py=a=>(my(a)-V.y)*V.k+H/2;
+const geo=(x,y)=>{const u=(x-W/2)/V.k+V.x,v=(y-H/2)/V.k+V.y;return[+((2*Math.atan(Math.exp((.5-v)*2*Math.PI))-Math.PI/2)/R).toFixed(6),+(u*360-180).toFixed(6)]};
+const zoom=(f,x=W/2,y=H/2)=>{const k=Math.min(2**20*256,Math.max(2**10*256,V.k*f)),g=(1/V.k-1/k);V.x+=(x-W/2)*g;V.y+=(y-H/2)*g;V.k=k;draw()};
+const go=(a,o,z)=>{V.x=mx(o);V.y=my(a);if(z)V.k=Math.max(V.k,2**z*256);draw()};
+let fitLater=false;
+const fit=()=>{const p=S.zone;if(p.length<3)return;if(!W||!H){fitLater=true;return}fitLater=false;const X=p.map(q=>mx(q[1])),Y=p.map(q=>my(q[0])),a=Math.min(...X),b=Math.max(...X),c=Math.min(...Y),d=Math.max(...Y);V.x=(a+b)/2;V.y=(c+d)/2;V.k=Math.min(W*.72/(b-a),H*.62/(d-c));draw()};
+const colours=()=>{const s=document.createElement('i');document.body.append(s);for(const n of['ink','bg','panel','brand','on','hot','water','road','edge','big','rail','house','land','mut']){s.style.color=`var(--${n})`;pal[n]=getComputedStyle(s).color}s.remove();draw()};
+const draw=()=>{if(!queued)queued=requestAnimationFrame(paint)};
+
+/* ---- geometry ---- */
+const dist=(a,b)=>{const h=Math.sin((b[0]-a[0])*R/2)**2+Math.cos(a[0]*R)*Math.cos(b[0]*R)*Math.sin((b[1]-a[1])*R/2)**2;return 12742000*Math.asin(Math.sqrt(h))};
+const inside=(p,z)=>{let r=false;for(let i=0,j=z.length-1;i<z.length;j=i++){const[a,o]=z[i],[b,q]=z[j];if((a>p[0])!==(b>p[0])&&p[1]<(q-o)*(p[0]-a)/(b-a)+o)r=!r}return r};
+const crosses=z=>{const s=(a,b,c)=>Math.sign((b[1]-a[1])*(c[0]-a[0])-(b[0]-a[0])*(c[1]-a[1])),n=z.length;for(let i=0;i<n;i++)for(let j=i+2;j<n;j++){if(!i&&j===n-1)continue;const a=z[i],b=z[(i+1)%n],c=z[j],d=z[(j+1)%n];if(s(a,b,c)!==s(a,b,d)&&s(c,d,a)!==s(c,d,b))return true}return false};
+const area=z=>{const c=Math.cos(z[0][0]*R)*111.195;let s=0;z.forEach((p,i)=>{const q=z[(i+1)%z.length];s+=(p[1]-z[0][1])*c*(q[0]-z[0][0])*111.195-(q[1]-z[0][1])*c*(p[0]-z[0][0])*111.195});return Math.abs(s/2)};
+
+/* ---- car roads: the same rules as src/modules/orders/driving.ts ---- */
+const CW=[1,1.15,1.35,1.65,2.2];
+function build(g){const n=g.nodes.length/2,out=Array.from({length:n},()=>[]),seen=new Map(),segs=[],line=[];
+ for(let i=0;i<g.edges.length;i+=4){const[f,t,m,fl]=[g.edges[i],g.edges[i+1],g.edges[i+2],g.edges[i+3]],a=Math.min(f,t),b=Math.max(f,t),key=a*n+b,car=fl&1,c=Math.min(4,fl>>3);
+  if(f===t)continue;let s=seen.get(key);if(!s){s={a,b,m,c,car:0,fw:0,bk:0};seen.set(key,s);line.push(s)}
+  if(car){if(!s.car){s.car=1;segs.push(s)}out[f].push([t,m,m*CW[c]]);f===a?s.fw=1:s.bk=1}}
+ return{n,out,segs,line,X:Float64Array.from({length:n},(_,i)=>mx(g.nodes[2*i+1])),Y:Float64Array.from({length:n},(_,i)=>my(g.nodes[2*i])),at:i=>[g.nodes[2*i],g.nodes[2*i+1]]}}
+function snap(p){const kx=111195*Math.cos(p[0]*R),r=[];for(const s of G.segs){const a=G.at(s.a),b=G.at(s.b),bx=(b[1]-a[1])*kx,by=(b[0]-a[0])*111195,x=(p[1]-a[1])*kx,y=(p[0]-a[0])*111195,l=bx*bx+by*by,t=l?Math.max(0,Math.min(1,(x*bx+y*by)/l)):0,off=Math.hypot(x-t*bx,y-t*by);if(off<=700)r.push({s,t,off})}
+ r.sort((a,b)=>a.off-b.off);return r.filter(q=>q.off<=r[0].off+150).slice(0,4)}
+const mid=(s,t)=>{const a=G.at(s.a),b=G.at(s.b);return[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]};
+function between(s,e){if(s.s===e.s&&(e.t>=s.t?s.s.fw:s.s.bk))return{m:Math.abs(e.t-s.t)*s.s.m,path:[]};
+ const best=new Map(),prev=new Map(),done=new Set(),h=[];
+ const push=v=>{let i=h.push(v)-1;while(i){const u=(i-1)>>1;if(h[u][0]<=v[0])break;h[i]=h[u];i=u}h[i]=v};
+ const pop=()=>{const top=h[0],v=h.pop();if(h.length){let i=0;for(;;){let c=2*i+1;if(c>=h.length)break;if(c+1<h.length&&h[c+1][0]<h[c][0])c++;if(h[c][0]>=v[0])break;h[i]=h[c];i=c}h[i]=v}return top};
+ const offer=(n,c,m,from)=>{if(done.has(n)||c>=(best.get(n)??Infinity))return;best.set(n,c);prev.set(n,from);push([c,n,m])};
+ const w=CW[s.s.c],ew=CW[e.s.c];if(s.s.fw)offer(s.s.b,(1-s.t)*s.s.m*w,(1-s.t)*s.s.m,-2);if(s.s.bk)offer(s.s.a,s.t*s.s.m*w,s.t*s.s.m,-2);
+ while(h.length){const[c,n,m]=pop();if(n===-1){const path=[];for(let q=prev.get(-1);q>=0;q=prev.get(q))path.unshift(G.at(q));return{m,path}}
+  if(done.has(n))continue;done.add(n);if(n===e.s.a&&e.s.fw)offer(-1,c+e.t*e.s.m*ew,m+e.t*e.s.m,n);if(n===e.s.b&&e.s.bk)offer(-1,c+(1-e.t)*e.s.m*ew,m+(1-e.t)*e.s.m,n);
+  for(const[t,l,k]of G.out[n])offer(t,c+k,m+l,n)}return null}
+function drive(a,b){const E=snap(b);for(const s of snap(a))for(const e of E){const r=between(s,e);if(r)return{m:s.off+r.m+e.off,path:[a,mid(s.s,s.t),...r.path,mid(e.s,e.t),b]}}return null}
+function fare(r){let I=0,T=0;for(let i=1;i<r.path.length;i++){const a=r.path[i-1],b=r.path[i],l=dist(a,b),n=Math.max(1,Math.ceil(l/10));for(let k=0;k<n;k++){const f=(k+.5)/n;T+=l/n;if(inside([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],S.zone))I+=l/n}}
+ const km=r.m/1000,ik=T?km*I/T:0,t=S.tariff,som=Math.round((ik*t.in+(km-ik)*t.out)/500)*500;return{km,ik,ok:km-ik,som:Math.max(t.min,som)}}
+
+/* ---- paint ---- */
+function dot(x,y,r,f,s,w=2){cx.beginPath();cx.arc(x,y,r,0,7);cx.fillStyle=f;cx.fill();if(s){cx.lineWidth=w;cx.strokeStyle=s;cx.stroke()}}
+function paint(){queued=0;const D=devicePixelRatio||1;cx.setTransform(D,0,0,D,0,0);cx.fillStyle=pal.land;cx.fillRect(0,0,W,H);cx.lineJoin=cx.lineCap='round';const z=Math.log2(V.k/256);
+ if(shapes)for(const[k,c]of[['water','water'],['building','house']]){cx.fillStyle=cx.strokeStyle=pal[c];cx.lineWidth=Math.max(1,(z-11)*.8);for(const s of shapes[k]){cx.beginPath();for(let i=1;i<s.length;i+=2)cx.lineTo(px(s[i+1]),py(s[i]));s[0]?cx.fill():cx.stroke()}}
+ if(G){const P=[0,1,2,3,4].map(()=>new Path2D),x0=V.x-W/2/V.k,x1=V.x+W/2/V.k,y0=V.y-H/2/V.k,y1=V.y+H/2/V.k,{X,Y}=G;
+  for(const s of G.line){if(z<12.5&&s.c>2||z<14&&s.c>3)continue;const a=X[s.a],b=X[s.b],c=Y[s.a],d=Y[s.b];if(a<x0&&b<x0||a>x1&&b>x1||c<y0&&d<y0||c>y1&&d>y1)continue;const q=P[s.c];q.moveTo((a-V.x)*V.k+W/2,(c-V.y)*V.k+H/2);q.lineTo((b-V.x)*V.k+W/2,(d-V.y)*V.k+H/2)}
+  const w=Math.max(.6,2**((z-14)*.55)),B=[5.5,4.2,3.2,2.4,1.1];for(let c=3;c>=0;c--){cx.strokeStyle=pal.edge;cx.lineWidth=B[c]*w+1.6;cx.stroke(P[c])}
+  cx.strokeStyle=pal.edge;cx.lineWidth=B[4]*w;cx.stroke(P[4]);for(let c=3;c>=0;c--){cx.strokeStyle=c?pal.road:pal.big;cx.lineWidth=B[c]*w;cx.stroke(P[c])}}
+ if(shapes){for(const[w,d,c]of[[4,[],'rail'],[2,[7,7],'land']]){cx.strokeStyle=pal[c];cx.lineWidth=w;cx.setLineDash(d);cx.beginPath();for(const s of shapes.rail)for(let i=1;i<s.length;i+=2)cx[i<2?'moveTo':'lineTo'](px(s[i+1]),py(s[i]));cx.stroke()}cx.setLineDash([])}
+ const Z=draft||S.zone;if(Z.length){cx.beginPath();Z.forEach(p=>cx.lineTo(px(p[1]),py(p[0])));if(!draft)cx.closePath();cx.globalAlpha=.13;cx.fillStyle=pal.brand;cx.fill();cx.globalAlpha=1;cx.strokeStyle=crosses(Z)&&!draft?pal.hot:pal.brand;cx.lineWidth=3.5;cx.stroke()}
+ if(route){cx.beginPath();route.path.forEach(p=>cx.lineTo(px(p[1]),py(p[0])));cx.strokeStyle=pal.panel;cx.lineWidth=9;cx.stroke();cx.strokeStyle=pal.hot;cx.lineWidth=5;cx.stroke()}
+ const used=[],text=(s,x,y,f,c,force)=>{cx.font=f;const w=cx.measureText(s).width,b=[x-w/2-3,y-15,x+w/2+3,y+4];if(!force&&used.some(u=>b[0]<u[2]&&b[2]>u[0]&&b[1]<u[3]&&b[3]>u[1]))return;used.push(b);cx.textAlign='center';cx.lineWidth=4;cx.strokeStyle=pal.land;cx.strokeText(s,x,y);cx.fillStyle=c;cx.fillText(s,x,y);return true};
+ const F='Overpass,system-ui,sans-serif';
+ for(const[id,n]of REST){const p=S.rest[id];if(!p)continue;const x=px(p[1]),y=py(p[0]);if(x<-40||y<-40||x>W+40||y>H+40)continue;used.push([x-9,y-9,x+9,y+9]);if(tab==='rest'&&sel===id||z>=15.5)text(n,x,y-15,`700 14px ${F}`,pal.hot,sel===id)}
+ for(const n of Object.values(S.notes)){const x=px(n.lng),y=py(n.lat);text(n.name,x,y-13,`700 14px ${F}`,pal.ink,1)}
+ for(const[n,a,o,t]of places){if(t==='poi'&&z<15.5||t==='street'&&z<16||t==='ds'&&z<14)continue;const x=px(o),y=py(a);if(x<0||y<0||x>W||y>H)continue;if(text(n,x,y-6,`${t==='town'?700:400} ${t==='town'?14:13}px ${F}`,t==='town'?pal.ink:pal.mut)&&t!=='town'&&t!=='street')dot(x,y,2.5,pal.mut)}
+ for(const[id]of REST){const p=S.rest[id];if(p)dot(px(p[1]),py(p[0]),sel===id&&tab==='rest'?11:7,pal.hot,pal.panel,2.5)}
+ for(const n of Object.values(S.notes))dot(px(n.lng),py(n.lat),6,pal.ink,pal.panel);
+ if(target&&tab==='price')dot(px(target[1]),py(target[0]),10,pal.brand,pal.panel,3);
+ if(tab==='zone'){if(!draft)Z.forEach((p,i)=>{const q=Z[(i+1)%Z.length],x=(px(p[1])+px(q[1]))/2,y=(py(p[0])+py(q[0]))/2;dot(x,y,5,pal.panel,pal.brand)});Z.forEach((p,i)=>dot(px(p[1]),py(p[0]),i===vsel?12:9,i===vsel?pal.hot:pal.brand,pal.panel,3))}}
+
+/* ---- saving: one document per thing, only what changed ---- */
+let db=null,busy=false,saved={};
+const docs=()=>{const d={'plan/zone':{points:S.zone.map(([lat,lng])=>({lat,lng}))},'plan/tariff':{...S.tariff}};for(const[id,n]of REST){const p=S.rest[id];if(p)d['restaurants/'+id]={name:n,lat:p[0],lng:p[1]}}for(const id in S.notes)d['notes/'+id]={...S.notes[id]};return d};
+const say=(t,b)=>{$('state').textContent=t;$('state').className=b?'bad':''};
+async function save(){if(!ready||busy)return;bad=S.zone.length<3||crosses(S.zone)?'Markaz chiziqlari kesishib qolgan. To‘g‘rilansa, saqlanadi.':'';
+ if(!db){try{localStorage.setItem('ds-map',JSON.stringify(S))}catch{}say(bad||'Faqat shu qurilmada saqlanmoqda. Claude’da hisobingizga kirib oching.',1);return}
+ busy=true;let ok=true;try{for(let again=true;again;){again=false;const now=docs();if(bad)delete now['plan/zone'];
+  for(const k in now){const j=JSON.stringify(now[k]);if(saved[k]===j)continue;say('Saqlanmoqda…');await db.doc(k).set(now[k]);saved[k]=j;again=true}
+  for(const k in saved)if(!(k in now)&&k!=='plan/zone'){await db.doc(k).delete();delete saved[k]}}}catch(e){ok=false;console.error(e)}
+ busy=false;ok?say(bad||'Saqlandi',bad):(say('Saqlanmadi. Internetni tekshiring, qayta urinilyapti.',1),setTimeout(save,5000))}
+async function load(){const wait=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(Error('timeout')),ms))]);
+ try{db=window.claude?.use?await wait(claude.use('db'),15000):null}catch{db=null}
+ if(db){try{const[p,r,n]=await wait(Promise.all(['plan','restaurants','notes'].map(c=>db.collection(c).get())),20000);if(p.metadata?.fromCache)throw Error('cache');
+   for(const d of p.docs){const v=d.data();if(d.id==='zone')S.zone=v.points.map(q=>[q.lat,q.lng]);if(d.id==='tariff')S.tariff={...v}}
+   for(const d of r.docs)if(d.id in S.rest){const v=d.data();S.rest[d.id]=[v.lat,v.lng]}for(const d of n.docs)S.notes[d.id]={...d.data()};
+   const now=docs();for(const k in now)saved[k]=JSON.stringify(now[k]);say('O‘zgarishlar o‘zi saqlanadi');ready=true}
+  catch(e){console.error(e);say('Saqlangan belgilar ochilmadi. Sahifani yangilang.',1);return}}
+ else{try{const o=JSON.parse(localStorage.getItem('ds-map')||'null');if(o)Object.assign(S,o)}catch{}ready=true;say('Faqat shu qurilmada saqlanmoqda. Claude’da hisobingizga kirib oching.',1)}
+ lists();fit();tip()}
+
+/* ---- edits ---- */
+const mark=()=>{undo.push(JSON.stringify([S.zone,S.rest,S.notes]));if(undo.length>60)undo.shift();$('undo').disabled=false};
+const changed=()=>{lists();calc();draw();save()};
+const tip=t=>{const m={zone:draft?'Markaz chegarasini aylanib, burchaklarini bosing':'',rest:sel?`«${REST.find(r=>r[0]===sel)[1]}» joyini bosing`:'Ro‘yxatdan restoranni tanlang',note:$('nname').value.trim()?'Endi joyini bosing':'Avval joy nomini yozing',price:'Mijoz joyini bosing'};const s=!G?'Xarita yuklanmoqda…':!ready?'Belgilar ochilmoqda…':t||m[tab];$('tip').innerHTML='';if(s){const e=document.createElement('span');e.textContent=s;$('tip').append(e)}};
+function calc(){route=null;const p=S.rest[$('from').value];$('price').textContent=$('pinfo').textContent='';if(tab!=='price'||!target||!G)return;if(!p){$('pinfo').textContent='Bu restoranning joyi hali belgilanmagan.';return}
+ route=drive(p,target);if(!route){$('pinfo').textContent='Bu joyga xaritada mashina yo‘li yo‘q, narx chiqmaydi.';return}const f=fare(route),k=n=>n.toFixed(1)+' km';$('price').textContent=f.som.toLocaleString('ru-RU')+' so‘m';$('pinfo').textContent=`Yo‘l ${k(f.km)}: markazda ${k(f.ik)}, tashqarida ${k(f.ok)}`}
+function lists(){const item=(ul,on,name,sub,none,click,del)=>{const li=document.createElement('li'),b=document.createElement('button'),s=document.createElement('small');li.className=(on?'on ':'')+(none?'none':'');b.textContent=name;s.textContent=sub;b.append(s);b.onclick=click;li.append(b);if(del){const x=document.createElement('button');x.textContent='O‘chirish';x.onclick=del;li.append(x)}ul.append(li)};
+ const r=$('rlist'),n=$('nlist');r.textContent=n.textContent='';
+ for(const[id,name]of REST){const p=S.rest[id];item(r,sel===id,name,p?(inside(p,S.zone)?'Markaz ichida':'Markazdan tashqarida'):'Joyi belgilanmagan',!p,()=>{sel=sel===id?null:id;if(sel&&p)go(p[0],p[1],16);lists();tip();draw()})}
+ for(const id in S.notes){const o=S.notes[id];item(n,false,o.name,`${o.lat.toFixed(5)}, ${o.lng.toFixed(5)}`,false,()=>go(o.lat,o.lng,16),()=>{mark();delete S.notes[id];changed()})}
+ const c=REST.filter(q=>S.rest[q[0]]&&inside(S.rest[q[0]],S.zone)).length;$('zinfo').textContent=S.zone.length>2?`Maydoni ${area(S.zone).toFixed(2)} km², ichida ${c} ta restoran.`:'';
+ $('redraw').hidden=!!draft;$('done').hidden=$('cancel').hidden=!draft;$('done').disabled=!draft||draft.length<3||crosses(draft);$('delpt').hidden=!!draft;$('delpt').disabled=vsel<0||S.zone.length<4}
+function show(t){tab=t;for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-pressed',b.dataset.tab===t);for(const s of['zone','rest','note','price'])$('s-'+s).hidden=s!==t;if(t!=='zone')draft=null;vsel=-1;lists();calc();tip();draw()}
+function tap(x,y){if(!ready||!W)return;const p=geo(x,y);
+ if(tab==='zone'){if(draft){draft.push(p);lists();draw()}else{vsel=-1;lists();draw()}}
+ else if(tab==='rest'){if(sel){mark();S.rest[sel]=p;changed();tip('Belgilandi. Kerak bo‘lsa, suring')}}
+ else if(tab==='note'){const n=$('nname').value.trim();if(!n){tip();$('nname').focus();return}mark();S.notes['n'+Date.now()]={name:n,lat:p[0],lng:p[1]};$('nname').value='';changed();tip('Belgilandi')}
+ else{target=p;calc();draw()}}
+function grab(x,y,touch){if(!ready)return null;const r=touch?24:14,near=(a,o)=>Math.hypot(px(o)-x,py(a)-y);let best=null,d=r;
+ const t=(a,o,g)=>{const q=near(a,o);if(q<d){d=q;best={...g,dx:px(o)-x,dy:py(a)-y}}};
+ if(tab==='zone'&&!draft){S.zone.forEach((p,i)=>t(p[0],p[1],{v:i}));if(!best)S.zone.forEach((p,i)=>{const q=S.zone[(i+1)%S.zone.length],g=geo((px(p[1])+px(q[1]))/2,(py(p[0])+py(q[0]))/2);t(g[0],g[1],{ins:i+1,at:g})})}
+ if(tab==='rest'&&sel&&S.rest[sel])t(S.rest[sel][0],S.rest[sel][1],{r:sel});
+ if(tab==='note')for(const id in S.notes)t(S.notes[id].lat,S.notes[id].lng,{n:id});return best}
+const P=new Map();let hold=null,moved=false,pinch=0,many=false;
+const at=e=>{const b=cv.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);const p=at(e);P.set(e.pointerId,p);$('hits').textContent='';if(P.size===1){many=moved=false;hold=grab(p[0],p[1],e.pointerType!=='mouse');cv.start=p}else{many=true;if(!moved)hold=null;const[a,b]=[...P.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1])}};
+cv.onpointermove=e=>{const o=P.get(e.pointerId);if(!o)return;const p=at(e);
+ if(P.size>1){P.set(e.pointerId,p);const[a,b]=[...P.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);V.x-=(p[0]-o[0])/2/V.k;V.y-=(p[1]-o[1])/2/V.k;if(pinch)zoom(d/pinch,(a[0]+b[0])/2,(a[1]+b[1])/2);pinch=d;return}
+ if(!moved&&Math.hypot(p[0]-cv.start[0],p[1]-cv.start[1])<6)return;
+ if(!moved){moved=true;if(hold){mark();if(hold.ins!=null){S.zone=[...S.zone];S.zone.splice(hold.ins,0,hold.at);hold.v=hold.ins}if(hold.v!=null)vsel=hold.v}}
+ P.set(e.pointerId,p);
+ if(hold){const g=geo(p[0]+hold.dx,p[1]+hold.dy);if(hold.v!=null)S.zone[hold.v]=g;else if(hold.r)S.rest[hold.r]=g;else Object.assign(S.notes[hold.n],{lat:g[0],lng:g[1]})}
+ else{V.x-=(p[0]-o[0])/V.k;V.y-=(p[1]-o[1])/V.k}draw()};
+const up=e=>{if(!P.delete(e.pointerId)||P.size)return;const p=at(e);if(moved){if(hold)changed()}else if(!many&&e.type==='pointerup'){if(hold&&hold.v!=null){vsel=hold.v;lists();draw()}else if(!hold)tap(p[0],p[1])}hold=null};
+cv.onpointerup=cv.onpointercancel=up;
+cv.addEventListener('wheel',e=>{e.preventDefault();const p=at(e);zoom(Math.exp(-e.deltaY*(e.ctrlKey?.01:.0018)),p[0],p[1])},{passive:false});
+cv.onkeydown=e=>{const m={ArrowLeft:[-60,0],ArrowRight:[60,0],ArrowUp:[0,-60],ArrowDown:[0,60]}[e.key];if(m){V.x+=m[0]/V.k;V.y+=m[1]/V.k;draw();e.preventDefault()}else if(e.key==='+'||e.key==='=')zoom(1.5);else if(e.key==='-')zoom(1/1.5);else if(e.key==='Delete'&&!$('delpt').disabled)$('delpt').click()};
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='z'&&e.target.tagName!=='INPUT'){e.preventDefault();$('undo').click()}});
+$('in').onclick=()=>zoom(1.6);$('out').onclick=()=>zoom(1/1.6);$('fit').onclick=fit;
+$('undo').onclick=()=>{if(draft?.length){draft.pop();lists();draw();return}const u=undo.pop();if(!u)return;[S.zone,S.rest,S.notes]=JSON.parse(u);vsel=-1;$('undo').disabled=!undo.length;changed()};
+$('redraw').onclick=()=>{if(!ready)return;draft=[];vsel=-1;$('undo').disabled=false;lists();tip();draw()};
+$('cancel').onclick=()=>{draft=null;$('undo').disabled=!undo.length;lists();tip();draw()};
+$('done').onclick=()=>{mark();S.zone=draft;draft=null;changed();tip()};
+$('delpt').onclick=()=>{mark();S.zone=S.zone.filter((_,i)=>i!==vsel);vsel=-1;changed()};
+for(const b of document.querySelectorAll('nav button'))b.onclick=()=>show(b.dataset.tab);
+$('nname').oninput=()=>tip();
+for(const[id,n]of REST){const o=document.createElement('option');o.value=id;o.textContent=n;$('from').append(o)}$('from').value='sifat';$('from').onchange=()=>{calc();draw()};
+for(const k of['in','out','min'])$('t-'+k).onchange=e=>{const v=Math.round(+e.target.value);if(!ready||e.target.value===''||!(v>=0&&v<=1e6)){e.target.value=S.tariff[k];return}S.tariff[k]=v;changed()};
+const norm=s=>s.toLowerCase().replace(/[‘’ʻʼ'`]/g,'');
+$('q').oninput=()=>{const q=norm($('q').value.trim());$('hits').textContent='';if(q.length<2)return;for(const[n,a,o]of places.filter(p=>norm(p[0]).includes(q)).slice(0,6)){const b=document.createElement('button');b.textContent=n;b.onclick=()=>{$('hits').textContent='';$('q').value=n;go(a,o,16)};$('hits').append(b)}};
+
+const ro=new ResizeObserver(()=>{const b=cv.getBoundingClientRect(),D=devicePixelRatio||1;W=b.width;H=b.height;cv.width=W*D;cv.height=H*D;if(fitLater)fit();paint()});ro.observe(cv);
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',colours);const mo=new MutationObserver(colours);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+colours();show('zone');document.fonts?.ready.then(draw);
+const get=async f=>{const r=await fetch(f);if(!r.ok)throw Error(f+' '+r.status);return r.json()};
+(async()=>{try{[shapes,places]=await Promise.all([get('shapes.json'),get('places.json')]);draw();G=build(await get('roads.json'));calc();draw();tip()}catch(e){console.error(e);$('tip').firstChild.textContent='Xarita yuklanmadi. Sahifani yangilang.'}})();
+load().then(()=>{for(const k of['in','out','min'])$('t-'+k).value=S.tariff[k]});
+}
+</script></body></html>

@@ -2,7 +2,8 @@
 <resources>
     <!-- Dark phones: the window behind the first frame matches DSRestaurantTheme's dark background (no light flash on start). -->
     <style name="Theme.DSRestaurant" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">@color/primary</item>
+        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowBackground">#FF111D1E</item>
     </style>
 </resources>

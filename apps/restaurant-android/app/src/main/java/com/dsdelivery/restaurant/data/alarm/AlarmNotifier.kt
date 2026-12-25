@@ -76,6 +76,12 @@ class AlarmNotifier(private val context: Context) {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
+    /** The new-order alert opens the full-screen "Yangi buyurtma" page, on the lock screen by itself and otherwise by a tap. */
+    private fun openIncoming(): PendingIntent = PendingIntent.getActivity(
+        context, 2, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(EXTRA_INCOMING, true),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
     /** The permanent notification of the background service. */
     fun watching(text: String = "Yangi buyurtmalar kuzatilmoqda"): Notification = NotificationCompat.Builder(context, CHANNEL_WATCH)
         .setSmallIcon(R.drawable.ic_stat_restaurant)
@@ -119,9 +125,9 @@ class AlarmNotifier(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(openApp())
+            .setContentIntent(openIncoming())
         if (ringing) {
-            b.setFullScreenIntent(openApp(), true)
+            b.setFullScreenIntent(openIncoming(), true)
             b.addAction(0, "Ovozni o‘chirish", silence)
         }
         manager.notify(ID_ALERT, b.build())
@@ -145,11 +151,11 @@ class AlarmNotifier(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setContentIntent(openApp())
+            .setContentIntent(openIncoming())
         if (heldByCall) {
             b.setStyle(NotificationCompat.BigTextStyle().bigText("$body\n$HELD_TEXT"))
         } else {
-            b.setFullScreenIntent(openApp(), true)
+            b.setFullScreenIntent(openIncoming(), true)
             b.addAction(0, "Ovozni o‘chirish", silence)
         }
         manager.notify(ID_ALERT, b.build())
@@ -227,6 +233,7 @@ class AlarmNotifier(private val context: Context) {
         const val ID_CHAT = 2004
         const val ID_SHORTAGE = 2005
         const val EXTRA_CHAT = "chatId"
+        const val EXTRA_INCOMING = "incomingOrder"
     }
 }
 

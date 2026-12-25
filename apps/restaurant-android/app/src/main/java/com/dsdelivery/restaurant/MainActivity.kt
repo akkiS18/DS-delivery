@@ -15,7 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -29,16 +31,19 @@ import com.dsdelivery.restaurant.data.alarm.AlarmNotifier
 import com.dsdelivery.restaurant.data.auth.SessionState
 import com.dsdelivery.restaurant.data.chat.ChatTarget
 import com.dsdelivery.restaurant.ui.navigation.Screen
+import com.dsdelivery.restaurant.ui.screens.manager.LocalManagerCode
+import com.dsdelivery.restaurant.ui.screens.manager.ManagerArea
+import com.dsdelivery.restaurant.ui.screens.manager.run
 import com.dsdelivery.restaurant.ui.screens.chat.ChatScreen
 import com.dsdelivery.restaurant.ui.screens.chat.ChatTopic
 import com.dsdelivery.restaurant.ui.screens.chat.ChatViewModel
-import com.dsdelivery.restaurant.ui.screens.chat.ContactScreen
 import com.dsdelivery.restaurant.ui.screens.chat.ContactViewModel
 import com.dsdelivery.restaurant.ui.screens.finance.FinanceViewModel
 import com.dsdelivery.restaurant.ui.screens.manager.ManagerCodeHost
 import com.dsdelivery.restaurant.ui.screens.manager.ManagerCodeViewModel
 import com.dsdelivery.restaurant.ui.screens.ratings.RatingsViewModel
 import com.dsdelivery.restaurant.ui.screens.reservations.ReservationsViewModel
+import com.dsdelivery.restaurant.ui.screens.incoming.IncomingOrderHost
 import com.dsdelivery.restaurant.ui.screens.login.LoginScreen
 import com.dsdelivery.restaurant.ui.screens.login.LoginViewModel
 import com.dsdelivery.restaurant.ui.screens.main.MainScreen
@@ -55,6 +60,15 @@ import com.dsdelivery.restaurant.ui.screens.products.form.ProductFormViewModel
 import com.dsdelivery.restaurant.ui.theme.DSRestaurantTheme
 
 class MainActivity : ComponentActivity() {
+
+    /** The alert of a new order opened the app: the full-screen page stands over whatever was open. */
+    private var incoming by mutableStateOf(false)
+
+    private fun takeIncomingRequest(intent: Intent?) {
+        if (intent?.getBooleanExtra(AlarmNotifier.EXTRA_INCOMING, false) != true) return
+        intent.removeExtra(AlarmNotifier.EXTRA_INCOMING)
+        incoming = true
+    }
 
     override fun onStart() {
         super.onStart()
@@ -77,11 +91,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeChatRequest(intent)
+        takeIncomingRequest(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) takeChatRequest(intent)
+        if (savedInstanceState == null) { takeChatRequest(intent); takeIncomingRequest(intent) }
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -107,17 +122,25 @@ class MainActivity : ComponentActivity() {
                             override fun <T : ViewModel> create(modelClass: Class<T>): T = ManagerCodeViewModel(app.repository) as T
                         }
                     )
-                    ManagerCodeHost(manager) { RestaurantNavGraph(app = app) }
+                    var openOrder by remember { mutableStateOf<String?>(null) }
+                    ManagerCodeHost(manager) { RestaurantNavGraph(app = app, openOrder = openOrder, onOrderOpened = { openOrder = null }) }
+                    IncomingOrderHost(incoming, app.alarm.watcher, app.repository, onOpenOrder = { openOrder = it }, onClose = { incoming = false })
                 }
             }
         }
     }
 }
 
+/** Set on the main screen's entry by the dish form: the id of the dish to take off the menu. */
+private const val DELETE_DISH = "deleteDish"
+
 @Composable
 fun RestaurantNavGraph(
     app: RestaurantApp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** An order chosen on the full-screen page. */
+    openOrder: String? = null,
+    onOrderOpened: () -> Unit = {}
 ) {
     val navController = rememberNavController()
 
@@ -142,6 +165,12 @@ fun RestaurantNavGraph(
         if (sessionState !is SessionState.LoggedIn || navController.currentDestination?.route == Screen.Login.route) return@LaunchedEffect
         app.chats.requestOpen(null)
         navController.navigate(Screen.Chat.existing(id))
+    }
+
+    LaunchedEffect(openOrder) {
+        val id = openOrder ?: return@LaunchedEffect
+        onOrderOpened()
+        if (sessionState is SessionState.LoggedIn) navController.navigate(Screen.OrderDetail.createRoute(id))
     }
 
     // A saved session opens the orders screen at once (no login/"Yuklanmoqda" screen in between). The server still checks it:
@@ -259,10 +288,24 @@ fun RestaurantNavGraph(
                 }
             )
 
+            val contactViewModel: ContactViewModel = viewModel(factory = object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = ContactViewModel(app.repository, app.chats) as T
+            })
+            // "Menyudan olib tashlash" in the dish form comes back here: the menu asks for the manager code and for confirmation.
+            val manager = LocalManagerCode.current
+            val deleteDish by backStackEntry.savedStateHandle.getStateFlow<String?>(DELETE_DISH, null).collectAsState()
+            LaunchedEffect(deleteDish) {
+                val id = deleteDish ?: return@LaunchedEffect
+                backStackEntry.savedStateHandle[DELETE_DISH] = null
+                managementViewModel.uiState.value.products.firstOrNull { it.id == id }?.let { dish -> manager.run(ManagerArea.DELETE) { managementViewModel.setProductToDelete(dish) } }
+            }
+
             MainScreen(
                 chats = app.chats,
-                onOpenContact = { navController.navigate(Screen.Contact.route) },
-                onOpenChat = { navController.navigate(Screen.Chat.existing(it)) },
+                restaurantSlug = slug,
+                contactViewModel = contactViewModel,
+                onOpenChat = { id -> navController.navigate(if (id == null) Screen.Chat.support() else Screen.Chat.existing(id)) },
                 ordersViewModel = ordersViewModel,
                 productManagementViewModel = managementViewModel,
                 financeViewModel = financeViewModel,
@@ -316,17 +359,6 @@ fun RestaurantNavGraph(
                 onNavigateBack = {
                     navController.popBackStack()
                 }
-            )
-        }
-
-        composable(Screen.Contact.route) {
-            val contactViewModel: ContactViewModel = viewModel(factory = object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T = ContactViewModel(app.repository, app.chats) as T
-            })
-            ContactScreen(
-                viewModel = contactViewModel, center = app.chats, onBack = { navController.popBackStack() },
-                onOpenChat = { id -> navController.navigate(if (id == null) Screen.Chat.support() else Screen.Chat.existing(id)) }
             )
         }
 
@@ -462,6 +494,10 @@ fun RestaurantNavGraph(
 
             ProductFormScreen(
                 viewModel = formViewModel,
+                onDelete = {
+                    productId?.let { navController.previousBackStackEntry?.savedStateHandle?.set(DELETE_DISH, it) }
+                    navController.popBackStack()
+                },
                 onNavigateBack = {
                     navController.popBackStack()
                 }

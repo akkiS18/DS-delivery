@@ -6,7 +6,7 @@ import com.dsdelivery.restaurant.data.model.Order
 enum class OrderFilter(val title: String, val apiValue: String) {
     /** Needs the kitchen now: a payment to verify, or a paid order whose "ready in N minutes" nobody chose yet. The app opens here. */
     NEW("Yangi", "new"),
-    COOKING("Tayyorlanmoqda", "cooking"),
+    COOKING("Pishmoqda", "cooking"),
     READY("Tayyor", "ready"),
     /** Not for the kitchen (yet): unpaid, taxi on its way, cancellation asked. Visible, never announced. */
     WAITING("Kutilmoqda", "waiting"),
@@ -65,6 +65,13 @@ data class OrdersUiState(
                 order.items.any { it.name.lowercase().contains(q) }
         }
     }
+
+    /** An order of any list on screen. */
+    fun findOrder(id: String): Order? = orders.firstOrNull { it.id == id } ?: ordersByFilter.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.id == id } }
+
+    /** The first page: everything the kitchen works on, new orders first, then what is cooking, then what is ready. */
+    fun board(fresh: List<Order>): List<Order> =
+        applySearch((fresh + ordersByFilter[OrderFilter.COOKING].orEmpty() + ordersByFilter[OrderFilter.READY].orEmpty()).distinctBy { it.id })
 
     val hasMore: Boolean get() = nextCursor != null
 }

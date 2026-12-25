@@ -103,6 +103,8 @@ data class DeliveryDto(
     @SerializedName("deliverBlockedReason") val deliverBlockedReason: String?,
     /** The restaurant has three digits to tell: ask for them at "Taomni oldim". */
     @SerializedName("handoverCodeNeeded") val handoverCodeNeeded: Boolean = false,
+    /** "Manzil o'zgardi" may be offered; false on an older server. */
+    @SerializedName("canChangeAddress") val canChangeAddress: Boolean = false,
 )
 
 data class BalanceDto(
@@ -184,6 +186,28 @@ data class TrackResponse(
     @SerializedName("accepted") val accepted: Int,
     @SerializedName("dropped") val dropped: Int,
     @SerializedName("mock") val mock: Boolean,
+)
+
+data class PlaceRequest(
+    @SerializedName("lat") val lat: Double,
+    @SerializedName("lng") val lng: Double,
+)
+
+data class NewAddressRequest(
+    @SerializedName("lat") val lat: Double,
+    @SerializedName("lng") val lng: Double,
+    /** The price the courier read out to the customer; the server refuses when it is no longer the price. */
+    @SerializedName("expectedSom") val expectedSom: Int,
+    @SerializedName("note") val note: String? = null,
+)
+
+/** What the way to a new address costs. [arrived]: the old address was already reached, so its price stays and the extra road is added. */
+data class AddressPriceDto(
+    @SerializedName("oldSom") val oldSom: Int?,
+    @SerializedName("newSom") val newSom: Int,
+    @SerializedName("arrived") val arrived: Boolean,
+    @SerializedName("roadM") val roadM: Int,
+    @SerializedName("collectSom") val collectSom: Int,
 )
 
 data class LandmarkDto(

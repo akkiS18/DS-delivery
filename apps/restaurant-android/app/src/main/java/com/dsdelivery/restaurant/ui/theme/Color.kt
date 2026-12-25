@@ -5,18 +5,18 @@ import androidx.compose.ui.graphics.Color
 // Brand palette
 val BrandPrimary = Color(0xFF087F5B)
 val BrandMint = Color(0xFFB8E8CF)
-val BrandBackground = Color(0xFFF5FBF7)
+val BrandBackground = Color(0xFFEDF2F0)
 val BrandDark = Color(0xFF1B3031)
 
 // Semantic colors
 val BrandPrimaryDark = Color(0xFF066145)
 val BrandMintLight = Color(0xFFE4F7EE)
 val BrandSurface = Color(0xFFFFFFFF)
-val BrandSurfaceVariant = Color(0xFFEBF5F0)
+val BrandSurfaceVariant = Color(0xFFE8EEEC)
 
-val TextPrimary = Color(0xFF1B3031)
-val TextSecondary = Color(0xFF4A6061)
-val TextMuted = Color(0xFF7A9192)
+val TextPrimary = Color(0xFF14211F)
+val TextSecondary = Color(0xFF546867)
+val TextMuted = Color(0xFF5A6E6D)
 
 /** "Tayyor" buttons and text: a green of its own, no longer the brand colour (audit A1). */
 val SuccessGreen = Color(0xFF15803D)
@@ -40,6 +40,16 @@ val ErrorText = Color(0xFFB91C1C)
 val DoneBg = Color(0xFFEEF2F2)
 val DoneText = Color(0xFF3F5253)
 val DoneStripe = Color(0xFFA6B8B6)
+
+// Variant C (owner 2026-12-23): white screens, grey canvas behind groups and conversations.
+val Ink = Color(0xFF14211F)
+val InkSoft = Color(0xFF33474A)
+val CanvasGrey = Color(0xFFEDF2F0)
+val DividerLine = Color(0xFFE8EEEC)
+val PillSelected = Color(0xFFD4F1E2)
+val SwitchOff = Color(0xFF8A9A98)
+/** Behind an order nobody has taken yet. */
+val NewOrderBg = Color(0xFFE8EEFF)
 
 val ChipSelectedBg = BrandPrimary
 val ChipUnselectedBg = BrandSurfaceVariant

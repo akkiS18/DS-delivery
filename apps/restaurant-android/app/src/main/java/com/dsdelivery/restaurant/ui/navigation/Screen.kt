@@ -15,7 +15,6 @@ sealed class Screen(val route: String) {
         fun createNewRoute(slug: String): String = "product_form/$slug"
         fun createEditRoute(slug: String, productId: String): String = "product_form/$slug?productId=$productId"
     }
-    data object Contact : Screen("contact")
     /** An existing conversation by its id, or DS support about an order (orderId) or in general (nothing). */
     data object Chat : Screen("chat?chatId={chatId}&orderId={orderId}&code={code}&topic={topic}") {
         fun existing(chatId: String): String = "chat?chatId=$chatId"

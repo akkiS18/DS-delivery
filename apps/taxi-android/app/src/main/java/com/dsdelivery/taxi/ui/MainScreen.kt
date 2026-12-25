@@ -116,7 +116,7 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit, onSignedOut
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(account?.companyName ?: "DS Taxi", maxLines = 1) },
+                title = { Text(account?.companyName ?: "DS Taxi", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = TaxiYellow, titleContentColor = Color(0xFF1B1B1F)),
             )
         },
@@ -295,14 +295,17 @@ private fun HistoryTab(history: List<com.dsdelivery.taxi.data.RequestDto>, offse
             items(history, key = { it.id }) { r ->
                 val look = statusLook(r.status)
                 Column(
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)).padding(14.dp),
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row {
                         Text("#${r.orderCode}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         Text(look.label, color = toneColor(look.tone), fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                     }
-                    Text("${r.restaurant.name} → ${r.delivery.address}", style = MaterialTheme.typography.bodyMedium)
+                    Text("${r.restaurant.name} → ${r.fare?.address ?: r.delivery.address}", style = MaterialTheme.typography.bodyMedium)
+                    r.fare?.som?.let { fare ->
+                        Text(som(fare) + (r.fare.roadM?.let { ", ${wayText(it)}" } ?: ""), style = MaterialTheme.typography.bodyLarge, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    }
                     clockOf(r.deliveredAt ?: r.updatedAt)?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
                 }
             }

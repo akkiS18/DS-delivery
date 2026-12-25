@@ -27,6 +27,8 @@ interface CourierApi {
     @POST("api/v1/courier/deliveries/{id}/picked-up") suspend fun pickedUp(@Path("id") id: String, @Body body: OptionalLocationRequest): Response<Unit>
     @POST("api/v1/courier/deliveries/{id}/arrived") suspend fun arrived(@Path("id") id: String, @Body body: LocationRequest): Response<Unit>
     @POST("api/v1/courier/deliveries/{id}/delivered") suspend fun delivered(@Path("id") id: String, @Body body: LocationRequest): Response<Unit>
+    @POST("api/v1/courier/deliveries/{id}/address/preview") suspend fun previewAddress(@Path("id") id: String, @Body body: PlaceRequest): Response<AddressPriceDto>
+    @POST("api/v1/courier/deliveries/{id}/address") suspend fun changeAddress(@Path("id") id: String, @Body body: NewAddressRequest): Response<Unit>
     @POST("api/v1/courier/deliveries/{id}/no-show") suspend fun noShow(@Path("id") id: String, @Body body: LocationRequest): Response<Unit>
 }
 
@@ -112,6 +114,9 @@ class Repository(private val session: SessionStore) {
         call { api.arrived(id, LocationRequest(lat, lng, mock = mock.orNull())) }
     suspend fun delivered(id: String, lat: Double, lng: Double, mock: Boolean = false): ApiResult<Unit> =
         call { api.delivered(id, LocationRequest(lat, lng, mock = mock.orNull())) }
+    suspend fun previewAddress(id: String, lat: Double, lng: Double): ApiResult<AddressPriceDto> = call { api.previewAddress(id, PlaceRequest(lat, lng)) }
+    suspend fun changeAddress(id: String, lat: Double, lng: Double, expectedSom: Int, note: String?): ApiResult<Unit> =
+        call { api.changeAddress(id, NewAddressRequest(lat, lng, expectedSom, note)) }
     suspend fun noShow(id: String, lat: Double, lng: Double, mock: Boolean = false): ApiResult<Unit> =
         call { api.noShow(id, LocationRequest(lat, lng, mock = mock.orNull())) }
 

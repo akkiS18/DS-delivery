@@ -1,46 +1,31 @@
 package com.dsdelivery.restaurant.ui.screens.products
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,7 +33,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +52,14 @@ import com.dsdelivery.restaurant.ui.screens.manager.ManagerArea
 import com.dsdelivery.restaurant.ui.screens.manager.run
 import com.dsdelivery.restaurant.ui.components.ErrorView
 import com.dsdelivery.restaurant.ui.components.LoadingView
-import com.dsdelivery.restaurant.ui.components.ProductCard
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.unit.sp
+import com.dsdelivery.restaurant.ui.components.DishRow
+import com.dsdelivery.restaurant.ui.components.HeaderIcon
+import com.dsdelivery.restaurant.ui.components.MainHeader
+import com.dsdelivery.restaurant.ui.components.SearchBox
 import com.dsdelivery.restaurant.ui.components.PullRefresh
 import com.dsdelivery.restaurant.ui.preview.SampleData
 import com.dsdelivery.restaurant.ui.theme.BrandPrimary
@@ -193,30 +184,25 @@ fun ProductManagementContent(
     onOpenHours: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
     Scaffold(
+        containerColor = Color.White,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Menyu",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = BrandPrimary,
-                    titleContentColor = Color.White,
-                    actionIconContentColor = Color.White
-                )
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onNavigateToCreateProduct,
-                icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text("Yangi taom", fontWeight = FontWeight.SemiBold) },
-                containerColor = BrandPrimary,
-                contentColor = Color.White
-            )
+            MainHeader("Menyu") {
+                HeaderIcon(if (searchOpen) Icons.Default.Clear else Icons.Default.Search, if (searchOpen) "Qidiruvni yopish" else "Qidirish") {
+                    if (searchOpen) onSearchQueryChange("")
+                    searchOpen = !searchOpen
+                }
+                if (state.products.any { it.canHaveHours }) HeaderIcon(Icons.Default.Schedule, "Taom soatlari", onOpenHours)
+                Box {
+                    HeaderIcon(Icons.Default.Add, "Qo‘shish") { addMenu = true }
+                    DropdownMenu(expanded = addMenu, onDismissRequest = { addMenu = false }) {
+                        DropdownMenuItem(text = { Text("Yangi taom", fontSize = 16.sp) }, leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) }, onClick = { addMenu = false; onNavigateToCreateProduct() })
+                        DropdownMenuItem(text = { Text("Toifalar", fontSize = 16.sp) }, leadingIcon = { Icon(Icons.Default.Category, contentDescription = null) }, onClick = { addMenu = false; onOpenCategoryDialog() })
+                    }
+                }
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         modifier = modifier
@@ -224,7 +210,7 @@ fun ProductManagementContent(
         PullRefresh(
             isRefreshing = state.isLoading,
             onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize().padding(innerPadding).background(MaterialTheme.colorScheme.background)
+            modifier = Modifier.fillMaxSize().padding(innerPadding).background(Color.White)
         ) {
         Box(modifier = Modifier.fillMaxSize()) {
             when {
@@ -241,78 +227,8 @@ fun ProductManagementContent(
 
                 else -> {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Search Bar
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = state.searchQuery,
-                                onValueChange = onSearchQueryChange,
-                                placeholder = { Text("Qidirish") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Search,
-                                        contentDescription = null,
-                                        tint = BrandPrimary
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (state.searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { onSearchQueryChange("") }) {
-                                            Icon(imageVector = Icons.Default.Clear, contentDescription = "Tozalash")
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        // Category Chips Row
-                        if (state.categories.isNotEmpty()) {
-                            CategoryChipRow(
-                                categories = state.categories,
-                                selectedCategoryId = state.selectedCategoryId,
-                                onCategorySelected = onCategorySelected
-                            )
-                        }
-
-                        // Products Count & Category Action Indicator
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${state.filteredProducts.size} ta taom",
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            TextButton(onClick = onOpenCategoryDialog) {
-                                Icon(
-                                    imageVector = Icons.Default.Category,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Toifalar")
-                            }
-                            if (state.products.any { it.canHaveHours }) {
-                                TextButton(onClick = onOpenHours) {
-                                    Icon(imageVector = Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Soat")
-                                }
-                            }
-                        }
-
+                        if (searchOpen) SearchBox(state.searchQuery, onSearchQueryChange, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                        if (state.categories.isNotEmpty()) CategoryChipRow(categories = state.categories, selectedCategoryId = state.selectedCategoryId, onCategorySelected = onCategorySelected)
                         // Products List
                         if (state.filteredProducts.isEmpty()) {
                             // A scrollable (empty) list, so the pull-down gesture also works on an empty menu.
@@ -326,24 +242,9 @@ fun ProductManagementContent(
                                 }
                             }
                         } else {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(
-                                    items = state.filteredProducts,
-                                    key = { it.id }
-                                ) { product ->
-                                    ProductCard(
-                                        product = product,
-                                        showManagementActions = true,
-                                        onEditClick = { onNavigateToEditProduct(product.id) },
-                                        onDeleteClick = { onInitiateDeleteProduct(product) },
-                                        onToggleAvailability = {
-                                            onToggleAvailability(product)
-                                        }
-                                    )
+                            LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                                items(items = state.filteredProducts, key = { it.id }) { product ->
+                                    DishRow(product, onClick = { onNavigateToEditProduct(product.id) }, onToggle = { onToggleAvailability(product) })
                                 }
                             }
                         }

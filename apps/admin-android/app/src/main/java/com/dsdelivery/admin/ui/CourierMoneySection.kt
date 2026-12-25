@@ -101,12 +101,12 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
                     MoneyLine("Kun oxirida kuryerlarga tölanadi", data.totals.netPayoutDueSom)
                     if (data.totals.taxiFallbackUnsettledCount > 0) {
                         Text(
-                            "Zaxira taksi xarajati kiritilmagan: ${data.totals.taxiFallbackUnsettledCount} ta",
+                            "Taksiga tölanmagan yöl haqi: ${data.totals.taxiFallbackUnsettledCount} ta, ${somText(data.taxiFallbacks.filter { it.actualTaxiSom == null }.sumOf { it.customerPaidFeeSom })}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                         )
                     } else if (data.totals.taxiFallbackTotalLossSom != 0L) {
-                        MoneyLine("Zaxira taksidan DS farqi", data.totals.taxiFallbackTotalLossSom)
+                        MoneyLine("Taksidan DS farqi", data.totals.taxiFallbackTotalLossSom)
                     }
                 }
             }
@@ -138,7 +138,7 @@ internal fun CourierMoneySection(onMessage: (String) -> Unit) {
 
             if (data.taxiFallbacks.isNotEmpty()) {
                 item(contentType = "header") {
-                    Text("Taksi zaxira xarajatlari", style = MaterialTheme.typography.titleMedium)
+                    Text("Taksiga tölanadigan yöl haqi", style = MaterialTheme.typography.titleMedium)
                 }
                 items(data.taxiFallbacks, key = { it.id }, contentType = { "fallback" }) { fb ->
                     AdminCard {

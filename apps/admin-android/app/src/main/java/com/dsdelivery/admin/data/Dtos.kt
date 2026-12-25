@@ -133,6 +133,8 @@ data class TodayDto(
     @SerializedName("list") val list: List<TodayOrderDto>? = null,
     /** Every unfinished order, also one from before midnight; null from an older server (then the running ones of [list] are used). */
     @SerializedName("active") val active: List<TodayOrderDto>? = null,
+    /** The raised delivery price while it is on; null = the normal price, or an older server. */
+    @SerializedName("surge") val surge: SurgeDto? = null,
     @SerializedName("generatedAt") val generatedAt: String,
 )
 
@@ -192,6 +194,7 @@ data class TodayOrderDto(
     /** "Boşqariş" (2026-12-16): restaurant / taxi buttons the administrator may press now; null from an older server. */
     @SerializedName("adminActions") val adminActions: List<String>? = null,
     @SerializedName("restaurantPhone") val restaurantPhone: String? = null,
+    @SerializedName("restaurantPhone2") val restaurantPhone2: String? = null,
     @SerializedName("paid") val paid: Boolean? = null,
     @SerializedName("accepted") val accepted: Boolean? = null,
     @SerializedName("track") val track: List<TodayOrderTrack>? = null,
@@ -251,6 +254,8 @@ data class TodayOrderDelivery(
     /** Restaurant -> customer along car roads in metres (same as the taxi and courier apps); null = unknown. */
     @SerializedName("roadM") val roadM: Int? = null,
     @SerializedName("courierName") val courierName: String? = null,
+    /** "Manzil özgardi" may be pressed; null from an older server. */
+    @SerializedName("canChangeAddress") val canChangeAddress: Boolean? = null,
 )
 
 data class TodayOrderStep(
@@ -540,6 +545,8 @@ data class AdminRestaurantDto(
     // Added 2026-12-20; null from an older server.
     @SerializedName("phone") val phone: String? = null,
     @SerializedName("address") val address: String? = null,
+    /** A second number, only for the administrator (2026-12-25); null from an older server. */
+    @SerializedName("phone2") val phone2: String? = null,
 )
 data class RestaurantsResponse(@SerializedName("restaurants") val restaurants: List<AdminRestaurantDto>)
 data class ActiveResponse(@SerializedName("ok") val ok: Boolean, @SerializedName("result") val result: String, @SerializedName("signedOut") val signedOut: Int)
@@ -550,8 +557,12 @@ data class CreateRestaurantRequest(
     @SerializedName("pickupAddress") val pickupAddress: String,
     @SerializedName("pickupPhone") val pickupPhone: String? = null,
 )
-/** An empty phone removes it. */
-data class RestaurantContactRequest(@SerializedName("pickupAddress") val pickupAddress: String, @SerializedName("pickupPhone") val pickupPhone: String)
+/** An empty phone removes it. A null second phone is not sent: the server keeps what it has (and an older server would refuse the field). */
+data class RestaurantContactRequest(
+    @SerializedName("pickupAddress") val pickupAddress: String,
+    @SerializedName("pickupPhone") val pickupPhone: String,
+    @SerializedName("pickupPhone2") val pickupPhone2: String? = null,
+)
 /** The one-time login handed out by "new restaurant" and "new password". The password is never shown again. */
 data class CredentialResponse(
     @SerializedName("ok") val ok: Boolean,
@@ -627,6 +638,22 @@ data class AdminActRequest(
     @SerializedName("taxiCompanyId") val taxiCompanyId: String? = null,
     @SerializedName("deliveryFeeSom") val deliveryFeeSom: Int? = null,
 )
+/** A new address: [arrived] = the driver already stood at the old one, so that way is paid too. */
+data class PlaceRequest(
+    @SerializedName("lat") val lat: Double, @SerializedName("lng") val lng: Double, @SerializedName("arrived") val arrived: Boolean = false,
+)
+data class NewAddressRequest(
+    @SerializedName("lat") val lat: Double, @SerializedName("lng") val lng: Double, @SerializedName("arrived") val arrived: Boolean,
+    /** The price told to the customer; the server refuses when it is no longer the price. */
+    @SerializedName("expectedSom") val expectedSom: Long, @SerializedName("note") val note: String? = null,
+)
+data class AddressPriceDto(
+    @SerializedName("oldSom") val oldSom: Long?, @SerializedName("newSom") val newSom: Long, @SerializedName("arrived") val arrived: Boolean,
+    @SerializedName("roadM") val roadM: Int, @SerializedName("collectSom") val collectSom: Long,
+    /** Already paid by card for the way; null = the customer pays all of it at the door. */
+    @SerializedName("onCardSom") val onCardSom: Long? = null,
+)
+data class AddressChangedDto(@SerializedName("changed") val changed: Boolean, @SerializedName("newSom") val newSom: Long)
 data class AdminActResponse(@SerializedName("ok") val ok: Boolean, @SerializedName("status") val status: String)
 data class ThreadMessageDto(
     @SerializedName("id") val id: String, @SerializedName("from") val from: String, @SerializedName("text") val text: String,
@@ -974,7 +1001,24 @@ data class CourierQuoteDto(
     @SerializedName("courierSom") val courierSom: Long? = null,
     @SerializedName("fromZoneId") val fromZoneId: String? = null, @SerializedName("toZoneId") val toZoneId: String? = null,
 )
-data class CourierQuoteResponse(@SerializedName("quote") val quote: CourierQuoteDto)
+/** [roadM] and [inside] (the customer is in the centre) come with the km tariff; null = switched off or an older server. */
+data class CourierQuoteResponse(
+    @SerializedName("quote") val quote: CourierQuoteDto,
+    @SerializedName("roadM") val roadM: Int? = null, @SerializedName("inside") val inside: Boolean? = null,
+)
+
+data class KmTariffDto(
+    @SerializedName("enabled") val enabled: Boolean,
+    @SerializedName("insideSom") val insideSom: Long, @SerializedName("outsideSom") val outsideSom: Long, @SerializedName("minSom") val minSom: Long,
+    /** 0 = no limit. */
+    @SerializedName("courierMaxM") val courierMaxM: Int,
+)
+data class KmTariffResponse(@SerializedName("tariff") val tariff: KmTariffDto)
+data class KmTariffPatch(
+    @SerializedName("enabled") val enabled: Boolean? = null,
+    @SerializedName("insideSom") val insideSom: Long? = null, @SerializedName("outsideSom") val outsideSom: Long? = null, @SerializedName("minSom") val minSom: Long? = null,
+    @SerializedName("courierMaxM") val courierMaxM: Int? = null,
+)
 
 data class CourierSettingsDto(
     @SerializedName("modeEnabled") val modeEnabled: Boolean, @SerializedName("taxiBackup") val taxiBackup: Boolean,

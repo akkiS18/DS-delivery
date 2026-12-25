@@ -22,11 +22,12 @@ private val LightColorScheme = lightColorScheme(
     secondaryContainer = BrandMintLight,
     onSecondaryContainer = BrandDark,
     background = BrandBackground,
-    onBackground = BrandDark,
+    onBackground = Ink,
     surface = BrandSurface,
-    onSurface = BrandDark,
+    onSurface = Ink,
     surfaceVariant = BrandSurfaceVariant,
     onSurfaceVariant = TextSecondary,
+    surfaceTint = Color.White,
     error = ErrorRed,
     onError = Color.White
 )
@@ -60,8 +61,10 @@ fun DSRestaurantTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             window?.let {
-                it.statusBarColor = colorScheme.primary.toArgb()
-                WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = false
+                it.statusBarColor = Color.White.toArgb()
+                it.navigationBarColor = Color.White.toArgb()
+                WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = true
+                WindowCompat.getInsetsController(it, view).isAppearanceLightNavigationBars = true
             }
         }
     }

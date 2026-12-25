@@ -53,6 +53,7 @@ data class RouteStats(
 class CourierRouteMapController {
     internal var onRecenter: (() -> Unit)? = null
     internal var onFitRoute: (() -> Unit)? = null
+    internal var onPick: ((Boolean, Double?, Double?) -> Unit)? = null
 
     fun recenter() {
         onRecenter?.invoke()
@@ -60,6 +61,15 @@ class CourierRouteMapController {
 
     fun fitRoute() {
         onFitRoute?.invoke()
+    }
+
+    /** Shows the pin of a new address over [lat], [lng] (null = where the map is now). */
+    fun startPick(lat: Double?, lng: Double?) {
+        onPick?.invoke(true, lat, lng)
+    }
+
+    fun stopPick() {
+        onPick?.invoke(false, null, null)
     }
 }
 
@@ -187,6 +197,7 @@ internal fun CourierRouteMap(
     onSelectDelivery: (String) -> Unit,
     onRouteStats: (RouteStats?) -> Unit,
     onFollowChanged: (Boolean) -> Unit,
+    onPicked: (Double, Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var web by remember { mutableStateOf<WebView?>(null) }
@@ -199,6 +210,7 @@ internal fun CourierRouteMap(
     val onUnavailableState by rememberUpdatedState(onUnavailable)
     val onSelectState by rememberUpdatedState(onSelectDelivery)
     val onStatsState by rememberUpdatedState(onRouteStats)
+    val onPickedState by rememberUpdatedState(onPicked)
     val onFollowState by rememberUpdatedState(onFollowChanged)
 
     LaunchedEffect(visible, web) {
@@ -248,7 +260,11 @@ internal fun CourierRouteMap(
         controller.onFitRoute = {
             web?.evaluateJavascript("window.dsCourierRoute && window.dsCourierRoute.fitRoute()", null)
         }
+        controller.onPick = { on, lat, lng ->
+            web?.evaluateJavascript("window.dsCourierRoute && window.dsCourierRoute.setPick($on, $lat, $lng)", null)
+        }
         onDispose {
+            controller.onPick = null
             controller.onRecenter = null
             controller.onFitRoute = null
         }
@@ -339,6 +355,13 @@ internal fun CourierRouteMap(
                                 if (sameOrigin()) {
                                     onStatsState(parseRouteStats(json))
                                 }
+                            }
+                        }
+
+                        @JavascriptInterface
+                        fun picked(lat: Double, lng: Double) {
+                            bridgeHandler.post {
+                                if (sameOrigin() && lat.isFinite() && lng.isFinite()) onPickedState(lat, lng)
                             }
                         }
 

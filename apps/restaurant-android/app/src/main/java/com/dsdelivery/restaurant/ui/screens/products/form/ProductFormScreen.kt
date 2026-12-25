@@ -27,12 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -42,8 +40,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,8 +51,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -82,10 +76,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import coil.request.ImageRequest
 import com.dsdelivery.restaurant.ui.components.LoadingView
+import com.dsdelivery.restaurant.ui.components.BackBar
+import com.dsdelivery.restaurant.ui.components.DsPill
+import com.dsdelivery.restaurant.ui.theme.ErrorText
+import androidx.compose.material.icons.filled.Delete
 import com.dsdelivery.restaurant.ui.preview.SampleData
 import com.dsdelivery.restaurant.ui.theme.WarningText
-import com.dsdelivery.restaurant.ui.theme.BrandDark
-import com.dsdelivery.restaurant.ui.theme.BrandMint
 import com.dsdelivery.restaurant.ui.theme.BrandPrimary
 import com.dsdelivery.restaurant.ui.theme.DSRestaurantTheme
 import com.dsdelivery.restaurant.ui.theme.ErrorRed
@@ -97,6 +93,8 @@ import java.util.Locale
 fun ProductFormScreen(
     viewModel: ProductFormViewModel,
     onNavigateBack: () -> Unit,
+    /** "Menyudan olib tashlash" of an existing dish; the menu asks for confirmation. */
+    onDelete: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -120,6 +118,7 @@ fun ProductFormScreen(
         onReload = viewModel::loadInitialData,
         onDismissError = viewModel::dismissError,
         onOpenHours = { viewModel.showHours(true) },
+        onDelete = onDelete,
         modifier = modifier
     )
     if (state.showHoursSheet) SaleHoursSheet(
@@ -133,6 +132,7 @@ fun ProductFormScreen(
 fun ProductFormContent(
     state: ProductFormUiState,
     onNavigateBack: () -> Unit,
+    onDelete: () -> Unit = {},
     onNameChange: (String) -> Unit,
     onPriceChange: (String) -> Unit,
     onDescriptionChange: (String) -> Unit,
@@ -162,28 +162,9 @@ fun ProductFormContent(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = if (state.isEditMode) "Taomni tahrirlash" else "Yangi taom",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Ortga",
-                            tint = Color.White
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = BrandPrimary,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White
-                )
-            )
+            BackBar(if (state.isEditMode) "Taomni tahrirlash" else "Yangi taom", onNavigateBack) {
+                if (state.isEditMode) IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, contentDescription = "Menyudan olib tashlash", tint = ErrorText) }
+            }
         },
         modifier = modifier
     ) { innerPadding ->
@@ -309,15 +290,7 @@ fun ProductFormContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         state.categories.forEach { cat ->
-                            FilterChip(
-                                selected = state.categoryId == cat.id,
-                                onClick = { onCategoryChange(cat.id) },
-                                label = { Text(cat.name) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = BrandPrimary,
-                                    selectedLabelColor = Color.White
-                                )
-                            )
+                            DsPill(cat.name, state.categoryId == cat.id) { onCategoryChange(cat.id) }
                         }
                     }
                 }
@@ -326,11 +299,11 @@ fun ProductFormContent(
             // Availability Toggle Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -408,7 +381,7 @@ fun ProductFormContent(
                         .height(180.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         val shown: Any? = state.pendingImage ?: state.imageUrl
@@ -449,7 +422,7 @@ fun ProductFormContent(
                         onClick = { photoPicker.launch("image/*") },
                         enabled = !state.imageBusy && !state.isSubmitting,
                         modifier = Modifier.weight(1f).height(44.dp),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(24.dp)
                     ) {
                         Icon(imageVector = Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
@@ -460,7 +433,7 @@ fun ProductFormContent(
                             onClick = onImageRemoved,
                             enabled = !state.imageBusy && !state.isSubmitting,
                             modifier = Modifier.height(44.dp),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = RoundedCornerShape(24.dp)
                         ) {
                             Text("O‘chirish", fontSize = 13.sp)
                         }
@@ -486,7 +459,7 @@ fun ProductFormContent(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(24.dp)
                 ) {
                     Text("Bekor qilish", fontSize = 13.sp)
                 }
@@ -499,7 +472,7 @@ fun ProductFormContent(
                         .weight(1.4f)
                         .height(48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = BrandPrimary),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(24.dp)
                 ) {
                     if (state.isSubmitting) {
                         CircularProgressIndicator(

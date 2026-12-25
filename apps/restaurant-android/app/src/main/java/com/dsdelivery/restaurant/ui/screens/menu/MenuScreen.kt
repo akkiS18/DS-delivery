@@ -30,7 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.dsdelivery.restaurant.ui.components.dsBarColors
+import com.dsdelivery.restaurant.ui.theme.TextSecondary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dsdelivery.restaurant.ui.components.CategoryChipRow
 import com.dsdelivery.restaurant.ui.components.EmptyView
 import com.dsdelivery.restaurant.ui.components.ErrorView
@@ -113,7 +113,7 @@ fun MenuContent(
                         Text(
                             text = "Slug: ${state.slug}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.8f)
+                            color = TextSecondary
                         )
                     }
                 },
@@ -121,8 +121,7 @@ fun MenuContent(
                     IconButton(onClick = onNavigateBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Ortga",
-                            tint = Color.White
+                            contentDescription = "Ortga"
                         )
                     }
                 },
@@ -131,16 +130,14 @@ fun MenuContent(
                     IconButton(onClick = onNavigateToManagement) {
                         Icon(
                             imageVector = Icons.Default.Inventory,
-                            contentDescription = "Mahsulotlar boshqaruvi",
-                            tint = Color.White
+                            contentDescription = "Mahsulotlar boshqaruvi"
                         )
                     }
                     // Server config shortcut
                     IconButton(onClick = onOpenServerConfig) {
                         Icon(
                             imageVector = Icons.Default.Dns,
-                            contentDescription = "Server sozlamasi",
-                            tint = Color.White
+                            contentDescription = "Server sozlamasi"
                         )
                     }
                     // Refresh button
@@ -160,11 +157,7 @@ fun MenuContent(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = BrandPrimary,
-                    titleContentColor = Color.White,
-                    actionIconContentColor = Color.White
-                )
+                colors = dsBarColors()
             )
         },
         floatingActionButton = {

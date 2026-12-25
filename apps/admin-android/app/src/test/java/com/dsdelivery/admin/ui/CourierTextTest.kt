@@ -17,6 +17,21 @@ class CourierTextTest {
         assertEquals(0L, dsShareSom(16_000, 0))
     }
 
+    @Test fun kmPriceMatchesTheServer() {
+        // the same numbers as src/modules/courier/km-tariff.test.ts
+        assertEquals(listOf(10_000L, 10_000L, 10_000L, 10_500L, 14_000L), listOf(1000, 2100, 2500, 3000, 4000).map { kmFareSom(it, 3_500, 10_000) })
+        assertEquals(listOf(10_000L, 11_500L, 13_500L, 45_000L), listOf(2100, 2500, 3000, 10_000).map { kmFareSom(it, 4_500, 10_000) })
+        assertEquals(listOf(0L, 0L, 500L, 500L, 1000L), listOf(0, 249, 250, 749, 750).map { kmFareSom(it, 1_000, 0) })
+    }
+
+    @Test fun theDistanceField() {
+        assertEquals(listOf(0, 6_000, 6_500, 6_500), listOf("", "6", "6,5", " 6.5 ").map { parseKm(it) })
+        listOf("0", "0,4", "101", "abc", "-3", "6,555").forEach { assertNull(it, parseKm(it)) }
+        assertEquals(listOf("6", "6,5", "10"), listOf(6_000, 6_500, 10_000).map { kmFieldText(it) })
+        assertEquals("Yöl 4,2 km, markaz içida. ", fareWayText(4_180, true))
+        assertEquals("", fareWayText(null, null))
+    }
+
     @Test fun phonesAreNormalizedLikeTheServer() {
         assertEquals("+998901234567", normalizeUzPhone("+998 90 123 45 67"))
         assertEquals("+998901234567", normalizeUzPhone("90 123-45-67"))

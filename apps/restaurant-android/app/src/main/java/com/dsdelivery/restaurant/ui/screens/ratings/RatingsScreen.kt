@@ -17,23 +17,17 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.dsdelivery.restaurant.ui.components.BackBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dsdelivery.restaurant.data.model.RatingsReport
@@ -68,26 +62,7 @@ fun RatingsContent(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Baholar",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                    )
-                },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Orqaga")
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = BrandPrimary,
-                    titleContentColor = Color.White,
-                    navigationIconContentColor = Color.White
-                )
-            )
+            BackBar("Sharhlar va baholar", onBack = { onBack?.invoke() })
         },
         modifier = modifier
     ) { innerPadding ->
@@ -127,7 +102,7 @@ private fun RatingsBody(report: RatingsReport) {
     SectionCard(title = "Taom bahosi") {
         if (report.count == 0) {
             Text(
-                text = "Hozircha baho yo‘q. Mijozlar yetkazilgan buyurtmadan keyin 24 soat ichida baholay oladi.",
+                text = "Hozircha baho yo‘q",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -147,11 +122,12 @@ private fun RatingsBody(report: RatingsReport) {
                 text = "Oxirgi 30 kun: ${average(report.last30Average)} (${report.last30Count} ta)",
                 style = MaterialTheme.typography.bodyMedium
             )
-            Text(
-                text = "Mijozlar o‘rtacha bahoni 5 ta bahodan keyin ko‘radi.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        }
+    }
+
+    if (report.recent.isNotEmpty()) {
+        SectionCard(title = "Oxirgi sharhlar") {
+            report.recent.forEach { RecentRow(it) }
         }
     }
 
@@ -186,17 +162,6 @@ private fun RatingsBody(report: RatingsReport) {
             }
         }
     }
-
-    if (report.recent.isNotEmpty()) {
-        SectionCard(title = "Oxirgi past baholar va izohlar") {
-            report.recent.forEach { RecentRow(it) }
-            Text(
-                text = "Mijozning ismi va raqami ko‘rsatilmaydi.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
 }
 
 @Composable
@@ -225,6 +190,7 @@ private fun RecentRow(r: RecentRating) {
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -238,6 +204,7 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 private fun RatingsError(message: String, onRetry: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
