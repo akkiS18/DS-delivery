@@ -86,7 +86,7 @@ Commit 928afaf (feat/stage7c-staging, whole tree), local tag `prod-73083175ac2a`
 
 ---
 
-## Pending (local, not deployed): "Nega bekor qilyapsiz?" sheet (2026-12-25)
+## DEPLOYED 2026-12-25 (prod 26ac1112deb1, commit 10e3f5c, rollback 5832e5fcc703): "Nega bekor qilyapsiz?" sheet; still open: next Play AAB
 An unpaid order asks why it is cancelled and offers a way out: cash, pickup, call the restaurant, dishes back to the basket. Mockup approved by the owner.
 - **No migration.** The answer is in `OrderEvent.details` (`CANCEL_UNPAID`: `reasonCode`, `note`); `Order.cancelReason` stays `CUSTOMER_UNPAID`.
 - **Server**: `src/modules/orders/replace.ts` (`GET /orders/:id/cancel-offers`, `POST /orders/:id/replace {to: CASH|PICKUP}`): the unpaid order is closed (`ORDER_REPLACED`) and the same dishes are ordered again in one transaction, so the order gets a NEW code. DS Admin shows the answer in the order and in Hisobot without a new APK.
