@@ -1,5 +1,6 @@
 import { ADDRESS_CHANGED } from '../courier/address-event.js';
 import { doorSom } from '../courier/door-fare.js';
+import { COURIER_FOR_OLD_APP, oldAppStage } from '../courier/old-app.js';
 import { WHOLE_REFUND } from '../refunds/workflow.js';
 import { shortageSelect, shortageView } from '../order-shortage/state.js';
 import { effectiveTotalSom } from '../order-shortage/state.js';
@@ -237,7 +238,7 @@ const orderInclude = {
   refundRequests: { where: WHOLE_REFUND, orderBy: { number: 'desc' as const }, take: 1, select: { status: true, receiptKey: true } },
   shortages: { ...shortageSelect, select: { ...shortageSelect.select, topUpPayment: { select: { status: true, amountTiyin: true, isTest: true, expiresAt: true, assignedAt: true, card: { select: { last4: true, isTest: true, number: true, holderName: true } } } } } },
   rating: { select: { stars: true, reasons: true, note: true } },
-  events: { where: { action: ADDRESS_CHANGED }, orderBy: { createdAt: 'desc' as const }, take: 1, select: { createdAt: true, details: true } },
+  events: { where: { action: { in: [ADDRESS_CHANGED, COURIER_FOR_OLD_APP] as string[] } }, orderBy: { createdAt: 'desc' as const }, select: { action: true, createdAt: true, details: true } },
 } as const;
 
 const OPEN_REFUND = ['REQUESTED', 'APPROVED', 'SENT', 'DISPUTED'];
@@ -304,17 +305,21 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
   const courierActive = courierRow && courierRow.status !== 'FALLBACK_TAXI' ? courierRow : null;
   const courierAssigned = courierActive !== null && ['ASSIGNED', 'PICKED_UP', 'DELIVERED', 'NO_SHOW'].includes(courierActive.status);
   const pickup = o.deliveryMode === 'PICKUP';
-  const stage = customerStage(o.status, pay?.status ?? null, taxiSt, now, o.deliveryMode === 'SELF', pickup, courierActive?.status ?? null);
+  // The customer's app cannot show a courier (courier/old-app.ts): the same order in the taxi's words, with the way still paid at the door.
+  const oldApp = o.deliveryMode === 'COURIER' && (o.events ?? []).some(e => e.action === COURIER_FOR_OLD_APP);
+  const deliveryMode = oldApp ? 'TAXI' : o.deliveryMode;
+  const realStage = customerStage(o.status, pay?.status ?? null, taxiSt, now, o.deliveryMode === 'SELF', pickup, courierActive?.status ?? null);
+  const stage: CustomerStage = oldApp ? oldAppStage(realStage) : realStage;
   const deliveredAt = taxi?.deliveredAt ?? o.courierDeliveredAt ?? courierActive?.deliveredAt ?? o.selfDeliveredAt ?? o.pickedUpAt ?? null;
   const refund = o.refundRequests[0] ?? null;
   const openRefund = refund !== null && OPEN_REFUND.includes(refund.status);
   const cash = pay?.method === 'CASH';
   // Reported by a person (the taxi operator or the DS courier), and only while that delivery is still going on.
-  const arrived = (stage === 'TAXI_SENT' && Boolean(taxi?.arrivedAt)) || (stage === 'COURIER_ON_WAY' && courierAssigned && Boolean(courierActive?.arrivedAt));
-  const isCourier = o.deliveryMode === 'COURIER';
+  const arrived = (stage === 'TAXI_SENT' && Boolean(taxi?.arrivedAt)) || (realStage === 'COURIER_ON_WAY' && courierAssigned && Boolean(courierActive?.arrivedAt));
+  const isCourier = deliveryMode === 'COURIER';
   const deliveryFeeSom = isCourier ? (o.courierFeeSom ?? null) : null;
   // The km tariff's price, paid to the driver. An order the restaurant may still bring on foot has no price of the way until a driver is called.
-  const taxiFeeSom = o.deliveryMode === 'TAXI' && (o.deliveryPreference !== 'WALK_OK' || taxi) ? (o.courierDeliveries.length > 0 && o.taxiFareSom !== null ? o.courierFeeSom : null) ?? o.taxiFareSom : null;
+  const taxiFeeSom = deliveryMode === 'TAXI' && (o.deliveryPreference !== 'WALK_OK' || taxi) ? (o.courierDeliveries.length > 0 && o.taxiFareSom !== null ? o.courierFeeSom : null) ?? o.taxiFareSom : null;
   // The restaurant's one-tap "Qabul qildim" (prepChosenMinutes) is its acceptance of a paid card order; for cash it is the cash accept.
   // Owner decision 2026-10-31: the customer can cancel only until the restaurant accepted; afterwards a serious reason is a phone call (no button).
   const accepted = cash ? pay?.status === 'CASH_ACCEPTED' : o.prepChosenMinutes !== null;
@@ -368,7 +373,7 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
     address: o.addressText, phone: o.phoneSnapshot,
     /** The courier was called to another place: the old price of the way, so the customer sees what changed. null = never changed. */
     addressChange: (() => {
-      const e = o.events?.[0];
+      const e = o.events?.find(x => x.action === ADDRESS_CHANGED);
       const from = (e?.details as { from?: { som?: number | null } } | null | undefined)?.from;
       return e ? { at: e.createdAt.toISOString(), oldFeeSom: from?.som ?? null } : null;
     })(),
@@ -427,7 +432,7 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
     // Walking delivery: what the customer allowed at checkout and what the restaurant decided (TAXI until it presses "Tayyor").
     // PICKUP ("O‘zim olib ketaman") is both: the customer chose it and it is what happens.
     deliveryPreference: o.deliveryPreference === 'WALK_OK' ? 'WALK_OK' as const : o.deliveryPreference === 'COURIER' ? 'COURIER' as const : pickup ? 'PICKUP' as const : 'TAXI' as const,
-    deliveryMode: o.deliveryMode === 'SELF' ? 'SELF' as const : o.deliveryMode === 'COURIER' ? 'COURIER' as const : pickup ? 'PICKUP' as const : 'TAXI' as const,
+    deliveryMode: deliveryMode === 'SELF' ? 'SELF' as const : deliveryMode === 'COURIER' ? 'COURIER' as const : pickup ? 'PICKUP' as const : 'TAXI' as const,
     /** Pickup only: where the customer collects the order (the restaurant's own address). */
     pickupAddress: pickup ? o.restaurant.pickupAddress?.trim() || null : null,
     pickupPoint: pickup ? pointOf(o.restaurant.pickupLat, o.restaurant.pickupLng) : null,

@@ -13,7 +13,8 @@ import { usableCardCount } from '../payment/pool.js';
 import { PICKUP_ADDRESS_LABEL, pickupAvailable, pickupOpen } from './pickup.js';
 import { feeOnCardSom } from '../courier/door-fare.js';
 import { priceDelivery, taxiFareSom } from '../courier/quote.js';
-import { checkCourierCheckoutAvailability } from '../courier/dispatch.js';
+import { checkCourierCheckoutAvailability, hasOnlineCourier } from '../courier/dispatch.js';
+import { COURIER_FOR_OLD_APP } from '../courier/old-app.js';
 import { loadCourierSettings } from '../courier/settings.js';
 import { orderVerdict } from '../customer-strikes/service.js';
 import { loadFeeConfig } from '../pricing/config.js';
@@ -359,6 +360,19 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
           taxiFareSom: q.atDoor ? q.priceSom : null, // paid at the door, not by card
         };
       }
+      // An older app can only ask for a taxi and never says a price of the way: a DS courier on duty takes its order (courier/old-app.ts).
+      // Only with a price paid at the door: a zone price would go onto the card, and this customer has not seen it. Anything missing = taxi, as before.
+      let forOldApp = false;
+      if (data.deliveryPreference === 'TAXI' && data.createdViaBot && !waiting && data.expectedDeliveryFeeSom === undefined && data.deliveryLat !== undefined && data.deliveryLng !== undefined) {
+        const courierSettings = await loadCourierSettings(tx);
+        if (courierSettings.modeEnabled && (await hasOnlineCourier(tx))) {
+          const q = await priceDelivery(tx, { restaurant: checked.restaurant, customer: [data.deliveryLat, data.deliveryLng], sharePercent: courierSettings.sharePercent });
+          if (q.ok && q.atDoor) {
+            forOldApp = true;
+            courierFields = { deliveryMode: 'COURIER', courierFeeSom: q.priceSom, courierDsShareSom: q.dsShareSom, courierFromZoneId: q.fromZoneId, courierToZoneId: q.toZoneId, taxiFareSom: q.priceSom };
+          }
+        }
+      }
       if (isCash) {
         if (!(await cashEnabled(tx))) throw new CheckoutError('NAQD_TOLOV_YOPIQ', 409);
         const cashMax = await loadCashMaxOrderSom(tx);
@@ -384,7 +398,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
       if (!isCash && data.paymentMode === 'REAL' && (await usableCardCount(tx, data.restaurantId, cardChargeSom)) === 0) {
         throw new CheckoutError('RESTORAN_TOLOV_QABUL_QILMAYDI', 409);
       }
-      if (!isPickup && data.deliveryPreference !== 'COURIER' && !data.taxiCompanyId && data.autoTaxi) {
+      if (!isPickup && !courierFields && !data.taxiCompanyId && data.autoTaxi) {
         // Automatic assignment needs at least one company that can be booked right now, otherwise the order would stall after payment.
         if (!(await tx.taxiCompany.findFirst({ where: eligibleCompanyWhere(), select: { id: true } }))) throw new CheckoutError('TAKSI_XIZMATI_MAVJUD_EMAS', 409);
       }
@@ -432,6 +446,8 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
           // A pickup order is a pickup from the start: the customer chose it, nobody decides later (database check Order_pickup_consistent).
           fareOnCardSom: fareOnCard,
           ...(courierFields ?? { taxiFareSom: taxiFare, ...(isPickup ? { deliveryMode: 'PICKUP' } : {}) }),
+          // deliveryPreference stays TAXI (what the app asked for); the event says why a courier brings it.
+          ...(forOldApp ? { events: { create: { actorTelegramId: 'SYSTEM', actorType: 'SYSTEM', action: COURIER_FOR_OLD_APP, fromStatus: 'PAYMENT_PENDING', toStatus: 'PAYMENT_PENDING', details: { deliveryFeeSom: courierFields!.courierFeeSom } } } } : {}),
           checkoutKey: data.checkoutKey, createdViaBot: data.createdViaBot,
           allowTaxiFallback: !isPickup && (data.allowTaxiFallback || data.autoTaxi), // automatic assignment implies trying another company when one declines
           totalSom, status: waiting ? 'WAITING_RESTAURANT' : 'PAYMENT_PENDING',
