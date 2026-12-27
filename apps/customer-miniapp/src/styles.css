@@ -49,8 +49,8 @@ button { cursor: pointer; }
 h1, h2, h3, p { margin: 0; }
 
 .app { max-width: 560px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; overflow-x: hidden; }
-/* APK only (targetSdk 36 is edge-to-edge): keep the page out from under the status bar / camera cut-out and the side bars. The bottom is handled by --safe-bottom. */
-:root[data-app='android'] .app { padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+/* APK (targetSdk 36 is edge-to-edge) and the web app opened from an iPhone's home screen: keep the page out from under the status bar / camera cut-out and the side bars. The bottom is handled by --safe-bottom. */
+:root[data-app] .app { padding-top: env(safe-area-inset-top, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 .app-main { flex: 1 0 auto; min-width: 0; padding-bottom: calc(var(--nav-space) + var(--gap-end)); }
 :root[data-nav='compact'] { --tab-h: 48px; --tab-gap: 8px; }
 /* Keyboard open (a text field is focused AND the visible height shrank): no tab bar over the keyboard; its space is given back to the page. */
@@ -530,7 +530,7 @@ h1, h2, h3, p { margin: 0; }
   background: var(--bg);
   overflow: hidden;
 }
-:root[data-app='android'] .map-overlay { --map-safe-top: env(safe-area-inset-top, 0px); }
+:root[data-app] .map-overlay { --map-safe-top: env(safe-area-inset-top, 0px); }
 .map-overlay.map-loading { display: flex; align-items: center; justify-content: center; }
 .map-stage { position: absolute; inset: 0; overflow: hidden; background: var(--mint-soft); }
 .map-stage .map-canvas { position: absolute; inset: 0; width: 100%; height: 100%; } /* beats .maplibregl-map { position: relative } */
@@ -857,10 +857,10 @@ h1, h2, h3, p { margin: 0; }
 .chat .bubbles { flex: 1 0 auto; }
 .chat .composer { margin-top: auto; }
 
-/* APK (edge-to-edge): the status bar area is painted with the header green in both themes, so its light icons are always readable and it joins the green screen headers.
+/* APK (edge-to-edge) and the iPhone home-screen app: the status bar area is painted with the header green in both themes, so its light icons are always readable and it joins the green screen headers.
    Sticky bars start below it. */
-:root[data-app='android'] body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: var(--primary-dark); z-index: 100; pointer-events: none; }
-:root[data-app='android'] .menu-top, :root[data-app='android'] .home-head.searching { top: env(safe-area-inset-top, 0px); }
+:root[data-app] body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: var(--primary-dark); z-index: 100; pointer-events: none; }
+:root[data-app] .menu-top, :root[data-app] .home-head.searching { top: env(safe-area-inset-top, 0px); }
 
 /* ---- DS Kuryer live tracking card ---- */
 .courier-live-card {
@@ -1095,3 +1095,29 @@ h1, h2, h3, p { margin: 0; }
   .skeleton, .img-shimmer, .sk-bar, .sk-rest-head, .sk-cat-card, .bub-slide.on .bub-dish > img, .bub-slide.on .app-art, .tabbar button.on .ti, .tabbar button.on .ti-cut [pathLength] { animation: none; }
   .img-fade { transition: none; }
 }
+
+/* ---- "Put DS on your phone": the card on Home and its picture guide (a phone's browser only, lib/install.ts) ---- */
+.install { display: flex; align-items: center; gap: 12px; padding: 12px; }
+.install > img { flex: none; border-radius: 14px; box-shadow: 0 0 0 1px var(--line); }
+.install-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.install-title { font-size: 16px; font-weight: 800; line-height: 1.15; }
+.install-go { flex: none; min-height: 44px; padding: 0 16px; border: 0; border-radius: 16px; background: var(--primary); color: #fff; font-size: 15px; font-weight: 700; }
+.install-go:active { filter: brightness(0.92); }
+.ilang { gap: 10px; }
+.ilang-pick { display: flex; padding: 3px; border-radius: 14px; background: var(--quiet-bg); }
+.ilang-pick button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: none; color: var(--quiet-fg); font-size: 14px; font-weight: 700; }
+.ilang-pick button[aria-pressed='true'] { background: var(--card); color: var(--primary-text); }
+.isteps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.istep { display: flex; align-items: center; gap: 12px; min-height: 60px; }
+.istep-n { flex: none; width: 24px; text-align: center; font-size: 24px; font-weight: 800; color: var(--primary-fg); }
+.istep-ico { flex: none; width: 48px; height: 48px; border-radius: 15px; background: var(--mint-soft); color: var(--primary-text); display: flex; align-items: center; justify-content: center; }
+.istep-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.istep-text b { font-size: 16px; line-height: 1.25; }
+.iarrow, .iarrow-top { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 800; color: var(--primary-fg); }
+.iarrow i, .iarrow-top i { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center; animation: inudge 1.4s ease-in-out infinite; }
+.iarrow.menu27 { padding-left: 61px; }
+.iarrow.menu26 { flex-direction: row-reverse; }
+.iarrow.share { padding-left: calc(50% - 23px); }
+.iarrow-top { position: fixed; top: 12px; right: 12px; z-index: 51; padding: 4px 4px 4px 16px; border-radius: 27px; background: var(--card); }
+@keyframes inudge { 0%, 100% { transform: none; } 50% { transform: translateY(7px); } }
+@media (prefers-reduced-motion: reduce) { .iarrow i, .iarrow-top i { animation: none; } }

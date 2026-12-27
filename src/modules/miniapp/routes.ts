@@ -32,6 +32,8 @@ import { readCategoryImage, readProductImage } from '../restaurant-catalog/image
 import { ReservationError, customerReservationView, listCustomerReservations, loadCustomerReservation, placeReservation, reservationSchema } from '../reservations/service.js';
 import { initDataFromHeader, verifyInitData, type InitDataUser } from './auth.js';
 import { AccountDeletionError, deleteCustomerAccount } from './account-deletion.js';
+import { randomUUID } from 'node:crypto';
+import { clearedWebCookie, isWebCall, webCookie, webOriginAllowed, webSignInEnabled, webTokenFromCookie, WEB_INSTALL_PREFIX } from './web-session.js';
 import { createGuest, guestAuthEnabled, guestTokenFromHeader, installationIdSchemaRe, resolveGuestSession, revokeSession, saveGuestPushToken } from './guest.js';
 import { cancelLink, completeLink, createLinkAttempt, LinkError, linkStatus } from './telegram-link.js';
 import {
@@ -46,11 +48,13 @@ import { customerOrderView, listCustomerOrders, listRestaurants, listTaxiOptions
 import { notifyAdmins } from '../admin-platform/service.js';
 import { escapeHtml } from '../legal/pages.js';
 
-/** Who is calling. Exactly one credential type per request: `tma <initData>` (Telegram) or `Bearer dsg_...` (Android guest session). No fallback between them. */
+/** Who is calling. Exactly one credential type per request: `tma <initData>` (Telegram), `Bearer dsg_...` (Android guest session) or the web app's cookie
+ *  (web-session.ts; also a guest). No fallback between them. */
 export type Principal = { kind: 'telegram'; user: InitDataUser } | { kind: 'guest'; customerId: string; sessionId: string };
 
 declare module 'fastify' {
-  interface FastifyRequest { principal?: Principal }
+  /** webToken: the web app's cookie credential, only when the caller signed in with it. */
+  interface FastifyRequest { principal?: Principal; webToken?: string }
   interface FastifyContextConfig { public?: boolean }
 }
 
@@ -108,6 +112,15 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
       const session = token ? await resolveGuestSession(token) : null;
       if (!session) return authFailed(request, reply, token ? 'GUEST_SESSION_INVALID' : 'GUEST_TOKEN_MALFORMED');
       request.principal = { kind: 'guest', ...session };
+    } else if (header === undefined && isWebCall(request)) {
+      // The web app: the same guest session, carried by its cookie and only from its own page.
+      if (!webSignInEnabled()) throw httpError(404, 'NOT_FOUND');
+      if (!webOriginAllowed(request)) throw httpError(403, 'BAD_ORIGIN');
+      const token = webTokenFromCookie(request.headers.cookie);
+      const session = token ? await resolveGuestSession(token) : null;
+      if (!token || !session) return authFailed(request, reply, token ? 'WEB_SESSION_INVALID' : 'WEB_COOKIE_MISSING');
+      request.principal = { kind: 'guest', ...session };
+      request.webToken = token;
     } else {
       const botToken = options.botToken ?? process.env.BOT_TOKEN?.trim();
       if (!botToken) throw httpError(503, 'MINIAPP_NOT_CONFIGURED');
@@ -163,8 +176,23 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     return reply.code(201).send({ token: g.token, expiresAt: g.expiresAt.toISOString() });
   });
 
+  // The web app (WEB_APP_ORIGIN): makes a guest and puts the credential into an HttpOnly cookie, never into the body. A browser that already has a live
+  // session keeps it (200), so asking twice cannot lose anybody's orders. A phone network puts many customers behind one address: its own, wider limit.
+  app.post('/guest/web-session', { config: { public: true } }, async (request, reply) => {
+    if (!webSignInEnabled()) throw httpError(404, 'NOT_FOUND');
+    if (!isWebCall(request) || !webOriginAllowed(request)) throw httpError(403, 'BAD_ORIGIN');
+    z.object({}).strict().parse(request.body ?? {});
+    const current = webTokenFromCookie(request.headers.cookie);
+    if (current && await resolveGuestSession(current)) return reply.header('Set-Cookie', webCookie(current)).send({ created: false });
+    const ip = reviewLimiter.allow(`webboot:${request.ip}`, Number(process.env.WEB_GUEST_PER_IP_HOUR ?? 200), 3_600_000);
+    if (!ip.allowed) { reply.header('Retry-After', String(ip.retryAfterSeconds)); throw httpError(429, 'TOO_MANY_REQUESTS'); }
+    const g = await createGuest(`${WEB_INSTALL_PREFIX}${randomUUID()}`);
+    return reply.code(201).header('Set-Cookie', webCookie(g.token)).send({ created: true });
+  });
+
   app.delete('/guest/session', async (request, reply) => {
     await revokeSession(guestOnly(request).sessionId, 'LOGOUT');
+    if (request.webToken) reply.header('Set-Cookie', clearedWebCookie());
     return reply.code(204).send();
   });
 
@@ -184,7 +212,10 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     return { paymentMode: mode, mockPaymentAvailable: mode === 'MOCK' && process.env.NODE_ENV !== 'production', currency: 'UZS', androidApp: await androidAppVersions() };
   });
 
-  app.get('/me', async request => getProfile(owner(request)));
+  app.get('/me', async (request, reply) => {
+    if (request.webToken) reply.header('Set-Cookie', webCookie(request.webToken)); // every start of the web app moves the cookie's end, like the session's own
+    return getProfile(owner(request));
+  });
 
   app.put('/me/phone', async request => {
     strict(request, 'profile', 30);
@@ -230,6 +261,7 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     if (!id) return reply.code(204).send(); // a Telegram user with no row has nothing stored
     try {
       const done = await deleteCustomerAccount(id, `customer:${id}`);
+      if (request.webToken) reply.header('Set-Cookie', clearedWebCookie());
       return reply.send({ deleted: true, result: done.result });
     } catch (err) {
       if (err instanceof AccountDeletionError) throw httpError(err.statusCode, err.code);
@@ -248,11 +280,15 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     strict(request, 'linkpoll', 40); // bounded polling: the app asks every few seconds
     return linkStatus(g, idParam.parse(request.params.id)).catch(linkErrors);
   });
-  app.post<{ Params: { id: string } }>('/me/telegram-link/:id/confirm', async request => {
+  app.post<{ Params: { id: string } }>('/me/telegram-link/:id/confirm', async (request, reply) => {
     const g = guestOnly(request);
     strict(request, 'linkconfirm', 10);
     const r = await completeLink(g, idParam.parse(request.params.id)).catch(linkErrors);
     if (r.result === 'ALREADY_COMPLETED') return { status: 'COMPLETED', merged: null, session: null };
+    if (request.webToken) { // the rotated credential goes back into the cookie; the page never sees it
+      reply.header('Set-Cookie', webCookie(r.session.token));
+      return { status: 'COMPLETED', merged: r.merged, summary: r.summary, session: null };
+    }
     return { status: 'COMPLETED', merged: r.merged, summary: r.summary, session: { token: r.session.token, expiresAt: r.session.expiresAt.toISOString() } };
   });
   app.post<{ Params: { id: string } }>('/me/telegram-link/:id/cancel', async request => {

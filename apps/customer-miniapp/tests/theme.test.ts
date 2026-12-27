@@ -105,6 +105,6 @@ describe('restaurant pictures', () => {
 
 describe('APK status bar', () => {
   it('is painted with the header green so its light icons stay readable on every screen', () => {
-    expect(css).toMatch(/:root\[data-app='android'\] body::before \{[^}]*height: env\(safe-area-inset-top[^}]*background: var\(--primary-dark\)/);
+    expect(css).toMatch(/:root\[data-app\] body::before \{[^}]*height: env\(safe-area-inset-top[^}]*background: var\(--primary-dark\)/);
   });
 });

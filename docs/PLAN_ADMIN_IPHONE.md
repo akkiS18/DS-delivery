@@ -23,4 +23,28 @@ Cheklov: iPhone fonda "jiringlab turadigan" signalni bermaydi, faqat oddiy bildi
 - `/logoutall` veb qurilmani ham chiqaradi. Pul ekranlari qo'shilganda PIN kerak bo'ladi.
 
 ## Holati
-Kod yozilmagan. Hozircha o'rnini botdagi telefon kartalari bosadi (`src/bot/call-cards.ts`, `/telefon`).
+**To'xtatib turilgan** (egasi, 2026-12-27: "hozircha adminniki tgda kelib tursa ham yetadi"). Kod yozilmagan. Hozircha o'rnini botdagi telefon kartalari bosadi (`src/bot/call-cards.ts`, `/telefon`).
+
+## Mijoz web ilovasi (iPhone): maket, 2026-12-27
+
+Maket (10 ekran): https://claude.ai/artifact/NqzRGZMu6aG3CtnvsFDBkh. Egasi tasdiqladi (2026-12-27). **Kod yozildi, prodda yo'q.**
+
+- Birinchi ekran: menyu darrov ochiladi, sarlavha tagida "O'rnatish" kartasi.
+- Ko'rsatma Safari versiyasiga qarab 3 xil: iOS 27 (manzil chapidagi menyu tugmasi), iOS 26 (o'ngdagi uch nuqta), iOS 18 va eskisi (pastdagi "ulashish"). iOS 26/27 da 4 ta bosish, eskisida 3 ta.
+- iPhone o'zbekcha emas: tugma nomlari ruscha yoki inglizcha ko'rsatiladi (telefon tiliga qarab, almashtirsa bo'ladi).
+- Instagram ichida ochilsa: avval Safari'da ochish, havolani nusxalash, yoki o'rnatmasdan buyurtma.
+- Belgi qalpoqsiz: iPhone o'rnatilgan paytdagi rasmni saqlab qoladi.
+- Manzil: `ds.sultonxoja.uz` (egasi tanladi). Ishga tushgandan keyin o'zgartirilmaydi: o'rnatilganlar eskisida qoladi.
+- Haqiqiy iPhone'da tekshirilmagan: iOS 27 Safari tugmasining joyi, Instagram menyusidagi yozuv.
+
+### Kod qanday ishlaydi
+- Server: `src/modules/miniapp/web-session.ts`. Yoqish: `WEB_APP_ORIGIN=https://ds.sultonxoja.uz`; bo'sh bo'lsa hammasi o'chiq (404) va eski "Telegram orqali oching" ekrani qoladi.
+- Mijoz APK'dagi kabi mehmon bo'ladi, lekin kalit sahifa kodi o'qiy olmaydigan cookie'da. Faqat shu manzildagi sahifadan qabul qilinadi.
+- Sahifa: `apps/customer-miniapp/web.html` (Telegram skriptisiz), belgilar va manifest `public/webapp/`. Mijoz qismi: `lib/webSession.ts`, `lib/install.ts`, `components/InstallCard.tsx`.
+- Android telefon brauzerida karta Play Market'ni ochadi. Faol buyurtma bo'lsa karta ko'rinmaydi: belgi ilovaning alohida nusxasini ochishi mumkin va buyurtma "yo'qolgandek" ko'rinadi.
+- Profilda "Telegramga bog'lash" web mijozga ham chiqadi: buyurtma xabarlari hozircha faqat shu yo'l bilan keladi.
+
+### Hali yo'q
+- iPhone'ga push xabar (keyingi bosqich).
+- DS Admin'da web mijoz "ilova" deb ko'rinadi, alohida belgisi yo'q.
+- Haqiqiy iPhone'da sinov va production yig'masi (`npm run build`) tekshiruvi.

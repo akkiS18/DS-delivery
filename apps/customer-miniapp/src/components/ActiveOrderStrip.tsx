@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ChefHat, ChevronRight } from 'lucide-react';
 import { Icon } from './ui';
 import { api } from '../lib/api';
@@ -11,10 +12,12 @@ import { t } from '../i18n';
  * Home: the order that is on its way, as one dark strip above the offers (a quiet failure shows nothing). One active order opens its tracking
  * screen; several open the list. The three segments follow the order's real steps (payment, kitchen, road), the current one included.
  */
-export function ActiveOrderStrip({ go }: { go: (r: Route) => void }) {
+export function ActiveOrderStrip({ go, onActive }: { go: (r: Route) => void; onActive?: (any: boolean) => void }) {
   const orders = useLoad(signal => api.orders(signal), []);
   const active = orders.data ? groupOrders(orders.data.orders).active : [];
   const first = active.find(o => o.needsAnswer) ?? active[0];
+  const any = first !== undefined;
+  useEffect(() => { onActive?.(any); }, [any, onActive]);
   if (!first) return null;
   const steps = heroSteps(first.stage, first.deliveryMode === 'PICKUP');
   const stage = first.needsAnswer ? t('Taom tugabdi: javobingiz kerak') : t(STAGE_LABEL[first.stage]);

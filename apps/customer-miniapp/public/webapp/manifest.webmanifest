@@ -1,0 +1,25 @@
+{
+  "id": "/app/",
+  "name": "DS Dostavka",
+  "short_name": "DS Dostavka",
+  "description": "Paxtachi va Ziyovuddin: restoranlardan taom yetkazib berish",
+  "lang": "uz",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F5FBF7",
+  "theme_color": "#066A4C",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

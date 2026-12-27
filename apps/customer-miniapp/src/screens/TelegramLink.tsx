@@ -5,6 +5,7 @@ import { isAndroidApp } from '../lib/platform';
 import { enableOrderPush } from '../lib/push';
 import { storeGuestToken } from '../lib/session';
 import { openExternal } from '../lib/telegram';
+import { isWebApp } from '../lib/webSession';
 import type { LinkStatus } from '../lib/types';
 import { useApp } from '../state';
 import { t } from '../i18n';
@@ -33,7 +34,7 @@ const savePending = (p: Pending | null): void => {
 };
 
 /**
- * Optional "link Telegram" for the Android guest. The deep link only opens the bot; nothing is linked until the person confirms in
+ * Optional "link Telegram" for the guest of the Android app or the web app. The deep link only opens the bot; nothing is linked until the person confirms in
  * Telegram AND here, after seeing which Telegram account is about to be attached.
  */
 export function TelegramLink() {
@@ -67,7 +68,8 @@ export function TelegramLink() {
     return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', tick); };
   }, [open, link, status, poll]);
 
-  if (!isAndroidApp || !profile) return null;
+  const web = isWebApp();
+  if ((!isAndroidApp && !web) || !profile) return null;
   if (profile.telegramLinked) {
     return <section className="card stack" aria-label="Telegram"><div className="row between"><span className="bold">Telegram</span><span className="badge open">{t('Bog‘langan')}</span></div></section>;
   }
@@ -78,7 +80,8 @@ export function TelegramLink() {
     try {
       const created = await api.startTelegramLink();
       setLink(created); savePending(created); setOpen(true);
-      await openExternal(created.deepLink);
+      // Safari opens a new page only straight from a tap, not after the request above: there the sheet's own button does it.
+      if (!web) await openExternal(created.deepLink);
     } catch (e) {
       toast(e instanceof ApiError && e.code === 'TELEGRAM_LINK_NOT_CONFIGURED' ? t('Telegramga bog‘lash hozircha sozlanmagan') : t('Telegramni ochib bo‘lmadi'));
     } finally { setBusy(false); }
@@ -111,7 +114,7 @@ export function TelegramLink() {
     <>
       <section className="card stack" aria-label="Telegram">
         <h2 style={{ fontSize: 17 }}>Telegram</h2>
-        <p className="sub small">{t('Buyurtmalaringizni boshqa qurilmada tiklash uchun Telegramga bog‘lang.')}</p>
+        <p className="sub small">{web ? t('Buyurtma xabarlari Telegramga keladi, buyurtmalaringiz boshqa qurilmada ham ko‘rinadi.') : t('Buyurtmalaringizni boshqa qurilmada tiklash uchun Telegramga bog‘lang.')}</p>
         <Button variant="secondary" loading={busy && !open} onClick={() => void begin()}>{t('Telegramga bog‘lash')}</Button>
       </section>
       {open && (
@@ -122,7 +125,7 @@ export function TelegramLink() {
               <>
                 <p className="sub">{t('Telegramda DS Delivery botini oching va “Ha, bog‘lash” tugmasini bosing. Keyin shu yerga qayting.')}</p>
                 <div className="row"><Spinner /><span className="sub small">{t('Telegram tasdig‘i kutilmoqda…')}</span></div>
-                {link && <Button variant="ghost" onClick={() => void openExternal(link.deepLink)}>{t('Telegramni qayta ochish')}</Button>}
+                {link && <Button variant={web ? 'primary' : 'ghost'} onClick={() => void openExternal(link.deepLink)}>{web ? t('Telegramni ochish') : t('Telegramni qayta ochish')}</Button>}
               </>
             )}
             {state === 'BOT_CONFIRMED' && (

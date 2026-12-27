@@ -5,6 +5,7 @@ import { AddressChip } from '../components/AddressChip';
 import { BannerCarousel } from '../components/BannerCarousel';
 import { CottonPattern } from '../components/CottonPattern';
 import { HomeScreenStrip } from '../components/HomeScreenStrip';
+import { InstallCard } from '../components/InstallCard';
 import { PlayStrip } from '../components/PlayStrip';
 import { UpdateStrip } from '../components/UpdateStrip';
 import { useApp } from '../state';
@@ -137,6 +138,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
   // The search takes the whole screen (the mockup's search view): from the moment the field is tapped until the back arrow.
   const [active, setActive] = useState(rememberedSearch.length > 0);
   const input = useRef<HTMLInputElement>(null);
+  const [ordered, setOrdered] = useState(false);
   useEffect(() => {
     rememberedSearch = text;
     const timer = window.setTimeout(() => startTransition(() => setQ(text.trim())), DEBOUNCE_MS);
@@ -176,7 +178,9 @@ export function Home({ go }: { go: (r: Route) => void }) {
         </div>
       </header>
       <div className="page">
-      {!active && <ActiveOrderStrip go={go} />}
+      {/* Not while an order is on its way: the icon opens a separate copy of the app, and the order would seem to be gone there. */}
+      {!active && !ordered && <InstallCard />}
+      {!active && <ActiveOrderStrip go={go} onActive={setOrdered} />}
       {!active && <BannerCarousel go={go} config={config} />}
 
       {!active && (

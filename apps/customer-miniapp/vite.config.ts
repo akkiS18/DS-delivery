@@ -46,7 +46,8 @@ export default defineConfig(({ mode }) => {
         outDir: '../courier-android/app/build/ds-map-web/mapweb', emptyOutDir: true,
         rollupOptions: { input: { courierRoute: fileURLToPath(new URL('./courier-route.html', import.meta.url)) } as Record<string, string> },
       } : {
-        rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), zoneEditor: fileURLToPath(new URL('./zone-editor.html', import.meta.url)),
+        rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), web: fileURLToPath(new URL('./web.html', import.meta.url)),
+          zoneEditor: fileURLToPath(new URL('./zone-editor.html', import.meta.url)),
           courierMap: fileURLToPath(new URL('./courier-map.html', import.meta.url)) } },
       }),
     },

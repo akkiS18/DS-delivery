@@ -25,6 +25,10 @@ describe('checkConfig', () => {
     assert.ok(has(errs({ ...prod, DATABASE_URL: 'postgresql://u:pw@db/ds_delivery_test' }), '"test"'));
     assert.ok(has(errs({ ...base, NODE_ENV: 'production' }), 'MOCK'));
   });
+  it('WEB_APP_ORIGIN must be one bare https origin', () => {
+    for (const ok of ['https://ds.sultonxoja.uz', 'https://ds.sultonxoja.uz/', 'http://localhost:5173', '']) assert.deepEqual(errs({ ...base, WEB_APP_ORIGIN: ok }), [], ok);
+    for (const bad of ['ds.sultonxoja.uz', 'http://ds.sultonxoja.uz', 'https://ds.sultonxoja.uz/app/', 'https://u:p@ds.sultonxoja.uz', 'https://a.uz?x=1']) assert.ok(has(errs({ ...base, WEB_APP_ORIGIN: bad }), 'WEB_APP_ORIGIN'), bad);
+  });
   it('staging with MOCK is allowed', () => {
     assert.deepEqual(errs({ ...base, NODE_ENV: 'staging', BOT_PAYMENT_MODE: 'MOCK' }), []);
   });

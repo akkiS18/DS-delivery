@@ -98,3 +98,18 @@ An unpaid order asks why it is cancelled and offers a way out: cash, pickup, cal
 - **Server**: `src/bot/call-cards.ts`. Every live order (cash, or card once paid) sends ONE Telegram message with the restaurant / customer / courier numbers, address and map links to `SUPPORT_ADMIN_1_TELEGRAM_ID` only; it is edited as the order moves. Order alerts to the same person get the numbers appended. `/telefon` = running orders now + on/off; kill switch `ADMIN_CALL_CARDS=false`. No migration.
 - **Admin Android**: home screen strip "Kuryer sozlamalari" opens Kuryerlar > Sozlama > Umumiy in one tap. Needs a new admin APK; no server release needed for it.
 - Tests: `npm run test:bot:call`, `npm run test:bot:call:db`. Not checked: a real iPhone, a real phone for the admin app.
+
+## Pending (local, not committed, not deployed): map pin and "same way" check (2026-12-27)
+- Mini App `MapPicker.tsx`: the town centre is never saved for an unmoved pin; the written address is looked up among the landmarks (`lib/addressSearch.ts`) and confirmed by a second press; not found = the "Joylashuvim" button is pointed out. The map no longer stops half-way when the sheet changes its height.
+- Server: a saved centre point is given to the apps as "no point"; courier / taxi text says the place is not marked; no "suspicious" flag from such a point; a courier's second order must lie on the way (at most 1 km more, `courier/same-way.ts`). No migration.
+- Play customers get the map part only with the next AAB. `routes.ts`, `static.ts`, `Home.tsx` and others in the same tree belong to the iPhone web app work: commit these separately.
+- To test on a phone: GPS button after "Bu joyni topa olmadik", GPS refused, keyboard open + save.
+
+---
+
+## Pending (local, not committed, not deployed): customer web app for iPhone at ds.sultonxoja.uz (2026-12-27)
+- **What**: the customer app opens in a plain browser as a guest (HttpOnly cookie) and shows how to put it on the iPhone's home screen. Off until `WEB_APP_ORIGIN` is set; no migration. Plan: `docs/PLAN_ADMIN_IPHONE.md`.
+- **Release steps, in this order**: (1) owner adds the DNS A record `ds.sultonxoja.uz` -> the same address as the API; (2) deploy backend + Mini App with `WEB_APP_ORIGIN` still unset; (3) check the built `web.html` in the image: links to `webapp/manifest.webmanifest` and `webapp/icon-180.png` must be relative and answer 200 under `/app/`; (4) on the server `caddy validate` with the new Caddyfile, then `edge.sh set WEB_DOMAIN ds.sultonxoja.uz` and `edge.sh up` (recreates the shared proxy: a few seconds for ALL sites); (5) `WEB_APP_ORIGIN=https://ds.sultonxoja.uz` in production.env, restart the backend; (6) real iPhone: open, order as a guest, install, open from the icon.
+- **Switch off**: remove `WEB_APP_ORIGIN` and restart: every web call answers 404, Telegram and the APKs are not touched.
+- **Tests**: `src/tests/web-app.db.test.ts`, `apps/customer-miniapp/tests/web-session.test.ts`, `tests/install.test.tsx`, `src/lib/config-check.test.ts`.
+- **Not checked**: production build, the Caddyfile (no caddy on this computer), a real iPhone.

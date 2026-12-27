@@ -76,6 +76,32 @@
 	}
 }
 
+# ---- the customer app in a plain browser (iPhone home screen, WEB_APP_ORIGIN in production.env). The same backend as production behind its own address,
+# and only what a customer's page needs: no staff, operator or health-detail routes. Same gate as production (PROD_ALLOW_IPS).
+# WEB_DOMAIN not set = a name nobody can reach, so the other sites start exactly as before.
+{$WEB_DOMAIN:http://web-not-set.invalid} {
+	import common
+
+	header Strict-Transport-Security "max-age=31536000"
+
+	@open path /health/live /legal/privacy /legal/terms
+	handle @open {
+		reverse_proxy prod-backend:4000
+	}
+
+	@customer {
+		path / /app /app/* /api/v1/miniapp/* /legal/*
+		remote_ip {$PROD_ALLOW_IPS}
+	}
+	handle @customer {
+		reverse_proxy prod-backend:4000
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}
+
 # ---- app downloads (staff APKs and Windows setup programs for staff). Static files from /srv/apk (host /opt/ds-apk, mounted read-only), nothing else is served:
 # the four APKs, the two Windows setups and latest.json (versions for the portfolio page). Files are replaced by deploy/apk/publish.sh, never edited by hand.
 {$APK_DOMAIN} {

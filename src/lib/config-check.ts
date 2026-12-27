@@ -3,6 +3,8 @@
  * Errors stop the server before it connects to anything; warnings are logged. Values are never echoed: only variable NAMES appear
  * in messages, so the report is safe to log.
  */
+import { webAppOrigin } from './web-origin.js';
+
 export interface ConfigReport { errors: string[]; warnings: string[] }
 
 const TOKEN = /^\d+:[a-zA-Z0-9_-]{20,}$/;
@@ -87,6 +89,10 @@ export function checkConfig(env: NodeJS.ProcessEnv): ConfigReport {
   const taxiToken = env.TAXI_BOT_TOKEN?.trim() ?? '';
   if (botEnabled && !TOKEN.test(botToken)) errors.push('BOT_ENABLED=true requires a valid BOT_TOKEN.');
   if (flag(env.MINIAPP_ENABLED) && !TOKEN.test(botToken)) errors.push('MINIAPP_ENABLED=true requires a valid BOT_TOKEN (it verifies Telegram initData signatures).');
+  if (env.WEB_APP_ORIGIN?.trim()) { // the customer app in a plain browser (iPhone home screen)
+    if (!webAppOrigin(env)) errors.push('WEB_APP_ORIGIN must be one https origin without a path, e.g. https://ds.example.uz (http is allowed for localhost only).');
+    if (!flag(env.MINIAPP_ENABLED) || !flag(env.ANDROID_GUEST_ENABLED)) warnings.push('WEB_APP_ORIGIN is set but MINIAPP_ENABLED / ANDROID_GUEST_ENABLED is not true: the web app answers 404.');
+  }
   if (taxiToken) {
     if (!TOKEN.test(taxiToken)) errors.push('TAXI_BOT_TOKEN has an invalid format.');
     if (taxiToken === botToken) errors.push('TAXI_BOT_TOKEN must differ from BOT_TOKEN (one token cannot be polled twice).');

@@ -3,6 +3,7 @@ import { ApiError } from './apiError';
 import { apiOrigin, isAndroidApp } from './platform';
 import { dropGuestToken, getGuestToken } from './session';
 import { getInitData } from './telegram';
+import { ensureWebSession, renewWebSession, WEB_HEADERS } from './webSession';
 import type { HomeFare, PublicPricing, FeedbackChat, FeedbackOptions, FeedbackThread, Address, AppConfig, Banner, LinkStatus, MenuResponse, OrderSummary, OrderView, ShortageChange, ShortageQuote, Profile, QuoteResponse, ReservationView, Restaurant, ReviewsResponse, SearchResponse, TaxiOption, TicketSummary, TicketThread } from './types';
 import type { Landmark } from './landmarks';
 
@@ -14,17 +15,17 @@ interface Opts { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: unknown; sig
 
 /**
  * Telegram: `Authorization: tma <initData>` (signed by Telegram). Android app: `Authorization: Bearer <guest session>` (issued by the server).
- * Either way the server derives the customer from the credential; nothing in a body or query names a customer. Failures are normalised to
+ * A plain browser (the iPhone web app): an HttpOnly cookie, see webSession.ts. Either way the server derives the customer from the credential; nothing in a body or query names a customer. Failures are normalised to
  * ApiError so screens never parse HTTP themselves.
  */
-async function authorization(): Promise<{ header: string; guestToken: string | null }> {
+async function authorization(): Promise<{ headers: Record<string, string>; guestToken: string | null; web: number | null }> {
   if (isAndroidApp) {
     const guestToken = await getGuestToken();
-    return { header: `Bearer ${guestToken}`, guestToken };
+    return { headers: { Authorization: `Bearer ${guestToken}` }, guestToken, web: null };
   }
   const initData = getInitData();
-  if (!initData) throw new ApiError(401, 'NO_TELEGRAM');
-  return { header: `tma ${initData}`, guestToken: null };
+  if (!initData) return { headers: { ...WEB_HEADERS }, guestToken: null, web: await ensureWebSession() };
+  return { headers: { Authorization: `tma ${initData}` }, guestToken: null, web: null };
 }
 
 export async function request<T>(path: string, opts: Opts = {}, retried = false): Promise<T> {
@@ -38,10 +39,11 @@ export async function request<T>(path: string, opts: Opts = {}, retried = false)
   try {
     res = await fetch(`${apiOrigin()}${PATH}${path}`, {
       method: opts.method ?? 'GET',
-      headers: { Authorization: auth.header, ...(reqBody !== undefined ? { 'Content-Type': 'application/json' } : {}), Accept: 'application/json' },
+      headers: { ...auth.headers, ...(reqBody !== undefined ? { 'Content-Type': 'application/json' } : {}), Accept: 'application/json' },
       ...(reqBody !== undefined ? { body: JSON.stringify(reqBody) } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
       cache: 'no-store',
+      ...(auth.web !== null ? { credentials: 'same-origin' as const } : {}),
     });
   } catch (err) {
     if ((err as { name?: string }).name === 'AbortError') throw err;
@@ -53,6 +55,10 @@ export async function request<T>(path: string, opts: Opts = {}, retried = false)
   if (res.status === 401 && auth.guestToken && !retried) {
     // The server no longer knows this session (expired / revoked). Forget it and continue as a new guest once.
     await dropGuestToken(auth.guestToken);
+    return request<T>(path, opts, true);
+  }
+  if (res.status === 401 && auth.web !== null && !retried) {
+    try { await renewWebSession(auth.web); } catch (e) { throw e instanceof ApiError ? e : new ApiError(0, 'NETWORK'); }
     return request<T>(path, opts, true);
   }
   if (!res.ok) {
