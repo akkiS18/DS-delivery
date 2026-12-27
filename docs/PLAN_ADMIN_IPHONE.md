@@ -27,7 +27,7 @@ Cheklov: iPhone fonda "jiringlab turadigan" signalni bermaydi, faqat oddiy bildi
 
 ## Mijoz web ilovasi (iPhone): maket, 2026-12-27
 
-Maket (10 ekran): https://claude.ai/artifact/NqzRGZMu6aG3CtnvsFDBkh. Egasi tasdiqladi (2026-12-27). **Kod yozildi, prodda yo'q.**
+Maket (10 ekran): https://claude.ai/artifact/NqzRGZMu6aG3CtnvsFDBkh. Egasi tasdiqladi (2026-12-27). **Prodda ishlayapti** (2026-12-27, `028d022ad17a`), haqiqiy iPhone'da sinalmagan.
 
 - Birinchi ekran: menyu darrov ochiladi, sarlavha tagida "O'rnatish" kartasi.
 - Ko'rsatma Safari versiyasiga qarab 3 xil: iOS 27 (manzil chapidagi menyu tugmasi), iOS 26 (o'ngdagi uch nuqta), iOS 18 va eskisi (pastdagi "ulashish"). iOS 26/27 da 4 ta bosish, eskisida 3 ta.
@@ -47,4 +47,4 @@ Maket (10 ekran): https://claude.ai/artifact/NqzRGZMu6aG3CtnvsFDBkh. Egasi tasdi
 ### Hali yo'q
 - iPhone'ga push xabar (keyingi bosqich).
 - DS Admin'da web mijoz "ilova" deb ko'rinadi, alohida belgisi yo'q.
-- Haqiqiy iPhone'da sinov va production yig'masi (`npm run build`) tekshiruvi.
+- Haqiqiy iPhone'da sinov va web ilovadan haqiqiy buyurtma.

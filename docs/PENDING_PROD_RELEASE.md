@@ -107,9 +107,9 @@ An unpaid order asks why it is cancelled and offers a way out: cash, pickup, cal
 
 ---
 
-## Pending (local, not committed, not deployed): customer web app for iPhone at ds.sultonxoja.uz (2026-12-27)
-- **What**: the customer app opens in a plain browser as a guest (HttpOnly cookie) and shows how to put it on the iPhone's home screen. Off until `WEB_APP_ORIGIN` is set; no migration. Plan: `docs/PLAN_ADMIN_IPHONE.md`.
-- **Release steps, in this order**: (1) owner adds the DNS A record `ds.sultonxoja.uz` -> the same address as the API; (2) deploy backend + Mini App with `WEB_APP_ORIGIN` still unset; (3) check the built `web.html` in the image: links to `webapp/manifest.webmanifest` and `webapp/icon-180.png` must be relative and answer 200 under `/app/`; (4) on the server `caddy validate` with the new Caddyfile, then `edge.sh set WEB_DOMAIN ds.sultonxoja.uz` and `edge.sh up` (recreates the shared proxy: a few seconds for ALL sites); (5) `WEB_APP_ORIGIN=https://ds.sultonxoja.uz` in production.env, restart the backend; (6) real iPhone: open, order as a guest, install, open from the icon.
+## DEPLOYED 2026-12-27 (`028d022ad17a`, commit d93e009, rollback `f8d11918552d`): customer web app for iPhone at ds.sultonxoja.uz
+- **What**: the customer app opens in a plain browser as a guest (HttpOnly cookie) and shows how to put it on the iPhone's home screen. Switched on in production.env (`WEB_APP_ORIGIN`) and edge.env (`WEB_DOMAIN`); no migration. Plan: `docs/PLAN_ADMIN_IPHONE.md`.
+- **Release steps, 1-5 done, 6 open**: (1) owner adds the DNS A record `ds.sultonxoja.uz` -> the same address as the API; (2) deploy backend + Mini App with `WEB_APP_ORIGIN` still unset; (3) check the built `web.html` in the image: links to `webapp/manifest.webmanifest` and `webapp/icon-180.png` must be relative and answer 200 under `/app/`; (4) on the server `caddy validate` with the new Caddyfile, then `edge.sh set WEB_DOMAIN ds.sultonxoja.uz` and `edge.sh up` (recreates the shared proxy: a few seconds for ALL sites); (5) `WEB_APP_ORIGIN=https://ds.sultonxoja.uz` in production.env, restart the backend; (6) real iPhone: open, order as a guest, install, open from the icon.
 - **Switch off**: remove `WEB_APP_ORIGIN` and restart: every web call answers 404, Telegram and the APKs are not touched.
 - **Tests**: `src/tests/web-app.db.test.ts`, `apps/customer-miniapp/tests/web-session.test.ts`, `tests/install.test.tsx`, `src/lib/config-check.test.ts`.
-- **Not checked**: production build, the Caddyfile (no caddy on this computer), a real iPhone.
+- **Checked live** with a simulated iPhone: sign-in, menu, profile, guide, account deletion. **Not checked**: a real iPhone, a real order from the web app.
