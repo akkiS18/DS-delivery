@@ -94,7 +94,7 @@ An unpaid order asks why it is cancelled and offers a way out: cash, pickup, cal
 - **Known**: DS Admin "Bugun" still counts a replaced order among the cancelled ones (labelled); Hisobot leaves it out.
 - **Tests**: `node --env-file=.env --import tsx --test src/tests/cancel-offers.db.test.ts`, `npm run test:miniapp:db`, `npx vitest run tests/cancel-sheet.test.tsx` (in `apps/customer-miniapp`).
 
-## Pending (local, not deployed): phone cards for the owner's iPhone + courier settings button (2026-12-27)
+## Phone cards for the owner's iPhone: server LIVE on prod `f8d11918552d` (2026-12-27, commit f3f62b3, rollback `26ac1112deb1`); courier settings button waits for admin APK 2.14.0 (42)
 - **Server**: `src/bot/call-cards.ts`. Every live order (cash, or card once paid) sends ONE Telegram message with the restaurant / customer / courier numbers, address and map links to `SUPPORT_ADMIN_1_TELEGRAM_ID` only; it is edited as the order moves. Order alerts to the same person get the numbers appended. `/telefon` = running orders now + on/off; kill switch `ADMIN_CALL_CARDS=false`. No migration.
 - **Admin Android**: home screen strip "Kuryer sozlamalari" opens Kuryerlar > Sozlama > Umumiy in one tap. Needs a new admin APK; no server release needed for it.
 - Tests: `npm run test:bot:call`, `npm run test:bot:call:db`. Not checked: a real iPhone, a real phone for the admin app.
