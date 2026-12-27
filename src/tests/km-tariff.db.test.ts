@@ -187,8 +187,9 @@ test('the way is collected at the door: by the courier, and by the taxi when no 
 test('an order the restaurant would not walk keeps the price told at checkout, whatever the surcharge says by then', async () => {
   const far = (await taxiFareSom(db, REST, FAR))!;
   await db.restaurant.update({ where: { id: restaurantId }, data: { walkingDeliveryEnabled: true } });
-  const o = await order(FAR, { deliveryPreference: 'WALK_OK' });
-  await db.order.update({ where: { id: o!.id }, data: { createdViaBot: true } });
+  const o = await order(FAR);
+  // Placed before walking was limited to the neighbours (2026-12-28): such an order is still served as promised.
+  await db.order.update({ where: { id: o!.id }, data: { createdViaBot: true, deliveryPreference: 'WALK_OK' } });
   assert.equal((await seenBy(o!.id)).delivery.feeSom, null, 'it may still come on foot, for free');
   await setSurge({ adminId: ADMIN, surge: { percent: 50, reason: 'LOAD', term: 'MANUAL' } });
   const row = await db.order.findUniqueOrThrow({ where: { id: o!.id }, include: { payment: true } });

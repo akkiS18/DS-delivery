@@ -119,7 +119,7 @@ test('it stays a taxi order when anything is missing', async () => {
 });
 
 test('walking and pickup are never touched', async () => {
-  const walk = await place({ deliveryPreference: 'WALK_OK' });
+  const walk = await place({ deliveryPreference: 'WALK_OK', deliveryLat: 40.0293, deliveryLng: 65.6586 });
   assert.deepEqual([walk.deliveryPreference, walk.deliveryMode, walk.events.length], ['WALK_OK', 'TAXI', 0]);
 });
 

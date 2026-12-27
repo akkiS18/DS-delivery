@@ -30,7 +30,8 @@ async function paidOrder(deliveryPreference?: 'TAXI' | 'WALK_OK') {
   await db.payment.updateMany({ where: { restaurantId, status: { in: ['AWAITING', 'QUEUED'] } }, data: { status: 'CANCELLED' } });
   const p = await db.product.create({ data: { restaurantId, name: `P${randomUUID().slice(0, 6)}`, priceSom: randomInt(10_000, 900_000), isAvailable: true } });
   const o = await placeOrder(engine, {
-    restaurantId, telegramUserId: customerTg, customerName: 'T', phone: '+998901234567', addressText: 'Manzil', deliveryLat: 41.3, deliveryLng: 69.2,
+    restaurantId, telegramUserId: customerTg, customerName: 'T', phone: '+998901234567', addressText: 'Manzil', deliveryLat: 40.0293, deliveryLng: 65.6586, // next door: only there is walking on offer
+   
     taxiCompanyId: taxiId, checkoutKey: randomUUID(), createdViaBot: true, paymentMode: 'REAL', items: [{ productId: p.id, quantity: 1 }],
     ...(deliveryPreference ? { deliveryPreference } : {}),
   });
@@ -50,7 +51,7 @@ before(async () => {
   await db.$connect();
   const [{ name }] = await db.$queryRaw<{ name: string }[]>`select current_database() as name`;
   assert.match(name, /test/i, `refusing to run against database "${name}"`);
-  restaurantId = (await db.restaurant.create({ data: { slug: `sd-${nonce}`, name: `SD ${nonce}`, pickupAddress: 'P', walkingDeliveryEnabled: true } })).id;
+  restaurantId = (await db.restaurant.create({ data: { slug: `sd-${nonce}`, name: `SD ${nonce}`, pickupAddress: 'P', walkingDeliveryEnabled: true, pickupLat: 40.02904, pickupLng: 65.658476 } })).id;
   otherRestaurantId = (await db.restaurant.create({ data: { slug: `sd2-${nonce}`, name: `SD2 ${nonce}`, pickupAddress: 'P' } })).id;
   taxiId = (await db.taxiCompany.create({ data: { name: `SD Taxi ${randomUUID()}`, operatorTelegramUserId: operatorTg, isActive: true } })).id;
   for (;;) { last4 = String(randomInt(1000, 10000)); if (!(await db.card.findUnique({ where: { last4 } }))) break; }
@@ -127,7 +128,7 @@ test('self delivery: no taxi, the customer is told, the restaurant completes it 
   const r = await ready(id, 'SELF');
   assert.equal(r.ok, true);
   assert.deepEqual(r.ok && [r.order.delivery.preference, r.order.delivery.mode], ['WALK_OK', 'SELF']);
-  assert.deepEqual(r.ok && r.order.delivery.location, { lat: 41.3, lng: 69.2 }, 'only a WALK_OK order shares the map point');
+  assert.deepEqual(r.ok && r.order.delivery.location, { lat: 40.0293, lng: 65.6586 }, 'only a WALK_OK order shares the map point');
   assert.deepEqual(r.ok && r.order.allowedActions, ['SELF_DELIVERED']);
   assert.equal((await dispatches(id)).length, 0);
   const v = await customerView(id);

@@ -10,6 +10,7 @@ import { customerCloseReason } from '../restaurant/close-reason.js';
 import { realPaymentsGateActive, realPaymentsOpen } from '../platform/settings.js';
 import { CASH_ACCEPTED, CASH_ACTIVE_LIMIT, CASH_PENDING, cashEnabled, loadCashMaxOrderSom } from '../payment/method.js';
 import { usableCardCount } from '../payment/pool.js';
+import { nearbyOf, walkingOffered } from './nearby.js';
 import { PICKUP_ADDRESS_LABEL, pickupAvailable, pickupOpen } from './pickup.js';
 import { feeOnCardSom } from '../courier/door-fare.js';
 import { priceDelivery, taxiFareSom } from '../courier/quote.js';
@@ -340,8 +341,10 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
       if (!courierAvail.ok) throw new CheckoutError(courierAvail.reason, 409);
       const checked = await validateCheckout(tx, data);
       if (!checked.ok) throw checkoutErrorFor(checked.issues, checked.lines, checked.totalSom, checked.fee.pricing);
-      // Walking delivery exists only at restaurants that switched it on; the app does not offer it elsewhere, so a request for it is refused rather than silently turned into a taxi.
-      if (data.deliveryPreference === 'WALK_OK' && !checked.restaurant.walkingDeliveryEnabled) throw new CheckoutError('PIYODA_YETKAZISH_MAVJUD_EMAS', 409);
+      // Walking delivery exists only at restaurants that switched it on and only next door; the app does not offer it elsewhere, so a request for it is refused rather
+      // than silently turned into a taxi. An unpaid order that is placed again (replace.ts) keeps what it was given.
+      if (data.deliveryPreference === 'WALK_OK' && !(opts.beforeCreate ? checked.restaurant.walkingDeliveryEnabled
+        : walkingOffered(checked.restaurant, await nearbyOf(checked.restaurant, { lat: data.deliveryLat, lng: data.deliveryLng })))) throw new CheckoutError('PIYODA_YETKAZISH_MAVJUD_EMAS', 409);
       // Pickup: only where the restaurant allows it and after the administrator opened it (/pickup); never silently turned into a taxi.
       if (isPickup && !pickupAvailable(checked.restaurant, await pickupOpen(tx))) throw new CheckoutError('OLIB_KETISH_MAVJUD_EMAS', 409);
       let courierFields: { deliveryMode: 'COURIER'; courierFeeSom: number; courierDsShareSom: number; courierFromZoneId: string | null; courierToZoneId: string | null; taxiFareSom: number | null } | null = null;

@@ -56,8 +56,8 @@ before(async () => {
   await db.$connect();
   const [{ name }] = await db.$queryRaw<{ name: string }[]>`select current_database() as name`;
   assert.match(name, /test/i, `refusing to run against database "${name}"`);
-  restaurantId = (await db.restaurant.create({ data: { slug: `ob-${nonce}`, name: `OB ${nonce}`, pickupAddress: 'P', walkingDeliveryEnabled: true } })).id;
-  noWalkRestaurantId = (await db.restaurant.create({ data: { slug: `ob2-${nonce}`, name: `OB2 ${nonce}`, pickupAddress: 'P', walkingDeliveryEnabled: false } })).id;
+  restaurantId = (await db.restaurant.create({ data: { slug: `ob-${nonce}`, name: `OB ${nonce}`, pickupAddress: 'P', walkingDeliveryEnabled: true, pickupLat: 40.02904, pickupLng: 65.658476 } })).id;
+  noWalkRestaurantId = (await db.restaurant.create({ data: { slug: `ob2-${nonce}`, name: `OB2 ${nonce}`, pickupAddress: 'P', walkingDeliveryEnabled: false, pickupLat: 40.02904, pickupLng: 65.658476 } })).id;
   taxiId = (await db.taxiCompany.create({ data: { name: `OB Taxi ${randomUUID()}`, operatorTelegramUserId: operatorTg, isActive: true } })).id;
   for (;;) { last4 = String(randomInt(1000, 10000)); if (!(await db.card.findUnique({ where: { last4 } }))) break; }
   await db.card.create({ data: { restaurantId, last4, isTest: false } });
@@ -96,14 +96,25 @@ after(async () => {
   await db.$disconnect();
 });
 
-test('walking is refused for a restaurant that has not turned it on, and accepted for one that has', async () => {
+test('walking: only where it is switched on and only next door; far away or at an unknown distance it is neither offered nor taken', async () => {
   const p = await db.product.create({ data: { restaurantId: noWalkRestaurantId, name: 'NW', priceSom: 20_000, isAvailable: true } });
   await assert.rejects(() => placeOrder(engine, input(noWalkRestaurantId, p.id, { deliveryPreference: 'WALK_OK' }) as Parameters<typeof placeOrder>[1]), /PIYODA_YETKAZISH_MAVJUD_EMAS/);
   assert.equal(await db.order.count({ where: { restaurantId: noWalkRestaurantId } }), 0, 'nothing was created');
-  const q = await quoteCheckout({ restaurantId: noWalkRestaurantId, items: [{ productId: p.id, quantity: 1 }] } as Parameters<typeof quoteCheckout>[0]);
+  const near = { lat: 40.0293, lng: 65.6586 }, far = { lat: 40.029693, lng: 65.673037 };
+  const q = await quoteCheckout({ restaurantId: noWalkRestaurantId, items: [{ productId: p.id, quantity: 1 }], ...near } as Parameters<typeof quoteCheckout>[0]);
   assert.equal(q.ok && q.walkingAvailable, false);
-  const q2 = await quoteCheckout({ restaurantId, items: [{ productId: (await db.product.create({ data: { restaurantId, name: 'W', priceSom: 20_000, isAvailable: true } })).id, quantity: 1 }] } as Parameters<typeof quoteCheckout>[0]);
-  assert.equal(q2.ok && q2.walkingAvailable, true);
+  const w = (await db.product.create({ data: { restaurantId, name: 'W', priceSom: 20_000, isAvailable: true } })).id;
+  const offered = async (at: object) => { const x = await quoteCheckout({ restaurantId, items: [{ productId: w, quantity: 1 }], ...at } as Parameters<typeof quoteCheckout>[0]); return x.ok && x.walkingAvailable; };
+  const walk = (at: { lat?: number; lng?: number }) => placeOrder(engine, input(restaurantId, w, { deliveryPreference: 'WALK_OK', deliveryLat: at.lat, deliveryLng: at.lng }) as Parameters<typeof placeOrder>[1]);
+  assert.deepEqual([await offered(near), await offered(far), await offered({})], [true, false, false]);
+  for (const at of [far, {}]) await assert.rejects(() => walk(at), /PIYODA_YETKAZISH_MAVJUD_EMAS/);
+  assert.equal(await db.order.count({ where: { restaurantId } }), 0, 'a refusal creates nothing');
+  await db.restaurant.update({ where: { id: restaurantId }, data: { pickupLat: null, pickupLng: null } });
+  assert.equal(await offered(near), false, 'a restaurant without a point on the map');
+  await db.restaurant.update({ where: { id: restaurantId }, data: { pickupLat: 40.02904, pickupLng: 65.658476 } });
+  const o = await walk(near);
+  assert.equal((await order(o!.id)).deliveryPreference, 'WALK_OK');
+  await db.payment.deleteMany({ where: { orderId: o!.id } }); await db.order.delete({ where: { id: o!.id } });
 });
 
 test('cancellation: open until the restaurant presses "Qabul qildim", closed after that', async () => {

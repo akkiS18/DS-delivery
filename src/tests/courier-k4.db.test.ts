@@ -287,13 +287,14 @@ test('quoteCheckout and card/cash courier checkout + lifecycle views', async () 
     restaurantId: fx.rest.id,
     items: [{ productId: fx.prod.id, quantity: 1 }],
     expectedTotalSom: 30_000,
-    deliveryPreference: 'WALK_OK',
     address: { addressText: 'Yaqin uy 2', lat: CUST_LAT, lng: CUST_LNG },
     phone: phone(),
   });
   const walkPlaced = await placeOrder(engine, toPlaceOrderInput(fx.custTg, 'Ali', { phone: walkReq.phone!, addressText: 'Yaqin uy 2', lat: CUST_LAT, lng: CUST_LNG }, walkReq, 'MOCK'));
   assert.ok(walkPlaced);
   orderIds.push(walkPlaced.id);
+  // Placed before walking was limited to the neighbours (2026-12-28): this address is too far for a new one, an old one is still served.
+  await db.order.update({ where: { id: walkPlaced.id }, data: { deliveryPreference: 'WALK_OK' } });
   const walkPay = await db.payment.findUniqueOrThrow({ where: { orderId: walkPlaced.id } });
   await db.payment.update({ where: { id: walkPay.id }, data: { status: 'MATCHED_UNVERIFIED', matchedAt: new Date() } });
   await db.order.update({ where: { id: walkPlaced.id }, data: { status: 'PAYMENT_MATCHED_UNVERIFIED' } });

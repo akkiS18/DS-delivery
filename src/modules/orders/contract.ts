@@ -10,7 +10,7 @@ import { paymentOptions, type PaymentOptions } from '../payment/options.js';
 import { loadFeeConfig } from '../pricing/config.js';
 import { publicPricing, type PublicPricing } from '../pricing/fee.js';
 import { validateCheckout, type CheckoutIssue, type CheckoutLine, type PlaceOrderInput } from './service.js';
-import { nearbyOf, type Nearby } from './nearby.js';
+import { nearbyOf, walkingOffered, type Nearby } from './nearby.js';
 import { pickupAvailable, pickupOpen } from './pickup.js';
 
 /**
@@ -119,14 +119,15 @@ export async function quoteCheckout(input: z.infer<typeof quoteRequestSchema>, o
   if (!r.ok) return { ok: false, issues: r.issues, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing };
   const courier = await buildCourierQuote(input, r.restaurant);
   const fare = await publicFare(db, r.restaurant, input);
+  const nearby = await nearbyOf(r.restaurant, input);
   const cardTotalSom = courier.modeEnabled && courier.available && !fare?.ok ? r.totalSom + courier.priceSom : r.totalSom + (fare?.ok && fare.onCard ? fare.som : 0);
   return {
     ok: true, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing,
     paymentOptions: await paymentOptions({ restaurantId: input.restaurantId, totalSom: r.totalSom, cardTotalSom, isTest: opts.isTest ?? false }),
-    estimatedPrepMinutes: r.restaurant.defaultPrepMinutes, walkingAvailable: r.restaurant.walkingDeliveryEnabled,
+    estimatedPrepMinutes: r.restaurant.defaultPrepMinutes, walkingAvailable: walkingOffered(r.restaurant, nearby),
     pickupAvailable: pickupAvailable(r.restaurant, await pickupOpen(db)), pickupAddress: r.restaurant.pickupAddress?.trim() || null,
     pickupPoint: r.restaurant.pickupLat !== null && r.restaurant.pickupLng !== null ? { lat: r.restaurant.pickupLat, lng: r.restaurant.pickupLng } : null,
-    courier, nearby: await nearbyOf(r.restaurant, input),
+    courier, nearby,
     fare,
   };
 }

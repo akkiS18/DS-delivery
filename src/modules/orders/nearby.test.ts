@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nearbyOf, nearbyOn } from './nearby.js';
+import { nearbyOf, nearbyOn, walkingOffered } from './nearby.js';
 import { WalkingMap, type RoadGraph } from './walking.js';
 
 /** A drawing in metres around the town; every street is walkable unless `flags` says otherwise. */
@@ -52,4 +52,11 @@ test('the real map: the order that started this is about 170 m on foot; across t
   const bobur = { pickupLat: 40.029163, pickupLng: 65.658661 };
   assert.deepEqual(await nearbyOf(bobur, { lat: 40.030122, lng: 65.660035 }), { meters: 170, walkMinutes: 3 });
   assert.equal(await nearbyOf(bobur, { lat: 40.04, lng: 65.66 }), null);
+});
+
+test('on foot is offered only next door, only where it is switched on, and never when the distance is unknown', () => {
+  const near = { meters: 170, walkMinutes: 3 };
+  assert.equal(walkingOffered({ walkingDeliveryEnabled: true }, near), true);
+  assert.equal(walkingOffered({ walkingDeliveryEnabled: true }, null), false);
+  assert.equal(walkingOffered({ walkingDeliveryEnabled: false }, near), false);
 });

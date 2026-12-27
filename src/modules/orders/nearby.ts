@@ -24,3 +24,9 @@ export async function nearbyOf(restaurant: RestaurantPoint, customer: CustomerPo
   const map = await walkingMap();
   return map && nearbyOn(map, restaurant, customer);
 }
+
+/**
+ * "Restoran olib keladi" (free, on foot) is a promise only next door (owner 2026-12-28): from 500 m and more nobody ever walked, a courier came and was paid.
+ * An unknown distance (no point of the restaurant or of the customer) is not a promise either.
+ */
+export const walkingOffered = (restaurant: { walkingDeliveryEnabled: boolean }, nearby: Nearby | null): boolean => restaurant.walkingDeliveryEnabled && nearby !== null;
