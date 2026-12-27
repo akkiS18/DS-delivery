@@ -92,15 +92,16 @@ internal sealed interface EditorTarget {
 
 /**
  * DS Kuryer K1 (docs/PLAN_COURIER_APP.md): couriers, delivery zones drawn on the town map, the zone-to-zone price table, restaurant pickup
- * points and the courier settings. Nothing here sends orders to couriers yet (that is K3); the courier mode switch only stores the choice.
+ * points and the courier settings. [openSettings]: opened from the home screen's one-tap button, straight on Sozlama > Umumiy. Nothing here sends orders to couriers yet (that is K3); the courier mode switch only stores the choice.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CouriersPane(onMessage: (String) -> Unit) {
+fun CouriersPane(openSettings: Boolean = false, onMessage: (String) -> Unit) {
     val app = AdminApp.instance
     val scope = rememberCoroutineScope()
-    var section by rememberSaveable { mutableStateOf(CourierSection.MAP) }
-    var manageTab by rememberSaveable { mutableStateOf(ManageTab.ZONES) }
+    val start = if (openSettings) CourierSection.MANAGE else CourierSection.MAP // "back" returns here first, and from here leaves the screen
+    var section by rememberSaveable { mutableStateOf(start) }
+    var manageTab by rememberSaveable { mutableStateOf(if (openSettings) ManageTab.SETTINGS else ManageTab.ZONES) }
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
     var saving by remember { mutableStateOf(false) }
     var refreshingMap by remember { mutableStateOf(false) }
@@ -181,7 +182,7 @@ fun CouriersPane(onMessage: (String) -> Unit) {
         return
     }
 
-    BackHandler(enabled = section != CourierSection.MAP) { section = CourierSection.MAP }
+    BackHandler(enabled = section != start) { section = start }
 
     Column(Modifier.fillMaxSize()) {
         Row(

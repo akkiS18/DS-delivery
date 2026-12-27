@@ -154,7 +154,7 @@ export async function sendCustomerNews(bot: Sender, input: { orderId: string; st
 }
 
 /** An "edit" wearing the Sender shape, so it goes through the same lease / retry / give-up protocol as a message. */
-const editorOf = (bot: Telegraf<any>, messageId: number): Sender => ({ telegram: { sendMessage: async (chatId, text, extra) => {
+export const editorOf = (bot: Telegraf<any>, messageId: number): Sender => ({ telegram: { sendMessage: async (chatId, text, extra) => {
   try { await bot.telegram.editMessageText(chatId, messageId, undefined, text, extra); }
   catch (err) {
     // Already showing this text, or the customer deleted the card: nothing left to do, and the news itself went out as its own message.

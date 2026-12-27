@@ -167,7 +167,7 @@ private fun MoreItem.icon() = when (this) {
 }
 
 /** Where an attention item is dealt with: a tab, and inside it a place in "Pul" (money) or a list entry (more). */
-private data class Dest(val tab: Tab, val money: MoneyTarget? = null, val more: MoreItem? = null, val ticket: String? = null) {
+private data class Dest(val tab: Tab, val money: MoneyTarget? = null, val more: MoreItem? = null, val ticket: String? = null, val courierSettings: Boolean = false) {
     val label: String get() = money?.page?.title ?: more?.label ?: tab.label
 }
 
@@ -216,6 +216,7 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
     var busyKey by remember { mutableStateOf<String?>(null) }
     var chat by remember { mutableStateOf<ChatTarget?>(null) }
     var moreFromHome by rememberSaveable { mutableStateOf(false) } // a "Yana" screen opened from Diqqat goes back there, not to the list
+    var courierSettings by rememberSaveable { mutableStateOf(false) } // "Kuryerlar" was opened by the home button: it starts on its settings
     var ordersSearch by rememberSaveable { mutableStateOf(false) }
     var ticket by rememberSaveable { mutableStateOf<String?>(null) } // the conversation open in "Murojaatlar"
     var ticketSearch by rememberSaveable { mutableStateOf<String?>(null) } // null = the search box is closed
@@ -239,6 +240,7 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
         tab = dest.tab
         dest.money?.let { moneyNav.go(it) }
         more = dest.more
+        courierSettings = dest.courierSettings
         if (dest.tab == Tab.SUPPORT) { ticket = dest.ticket; ticketSearch = null }
     }
 
@@ -373,14 +375,14 @@ fun MainScreen(readiness: Readiness, onReadinessChanged: () -> Unit) {
                 Tab.MONEY -> MoneyScreen(moneyNav, cardWaiting = state.items.any { it.kind == "CARD_PENDING" }, onChat = { chat = it }, onMessage = { say(it) })
                 Tab.SUPPORT -> SupportPane(openId = ticket, onOpen = { ticket = it }, query = ticketSearch.orEmpty(), onMessage = { say(it) })
                 Tab.MORE -> when (more) {
-                    null -> MoreList(readiness, state.items, onOpen = { more = it })
+                    null -> MoreList(readiness, state.items, onOpen = { courierSettings = false; more = it })
                     MoreItem.ORDERS -> OrdersHistoryPane(
                         searchOpen = ordersSearch, state = state, actions = problemActions,
                         onChat = { chat = ChatTarget.of(it) }, onMessage = { say(it) },
                     )
                     MoreItem.REPORTS -> ReportsPane(onMessage = { say(it) })
                     MoreItem.RESTAURANTS -> RestaurantsPane(onChat = { id, name -> go(Dest(Tab.SUPPORT, ticket = "$NEW_RESTAURANT_CHAT$id|$name")) }, onMessage = { say(it) })
-                    MoreItem.COURIERS -> CouriersPane(onMessage = { say(it) })
+                    MoreItem.COURIERS -> CouriersPane(openSettings = courierSettings, onMessage = { say(it) })
                     MoreItem.TAXI -> TaxiPane(onMessage = { say(it) })
                     MoreItem.CUSTOMERS -> CustomersPane(onMessage = { say(it) })
                     MoreItem.PROMO -> PromoPane(onMessage = { say(it) })
@@ -515,6 +517,9 @@ private fun AttentionHome(
 
             today?.surge?.let { s -> item(key = "surge", contentType = "surge") { SurgeReminder(s, onChanged = { scope.launch { loadToday(force = true) } }, onMessage = onMessage) } }
             item(contentType = "today") { TodayGrid(today, todayFailed, onGo) }
+            item(contentType = "courier_link") {
+                StripRow("Kuryer sozlamalari", Icons.Filled.DeliveryDining, onClick = { onGo(Dest(Tab.MORE, more = MoreItem.COURIERS, courierSettings = true)) })
+            }
             item(contentType = "reports_link") {
                 StripRow("Hisobotlar va statistika", Icons.Filled.BarChart, onClick = { onGo(Dest(Tab.MORE, more = MoreItem.REPORTS)) })
             }

@@ -16,6 +16,7 @@ import { deliverCustomerPushes } from '../modules/push/customer-push.js';
 import { autoConfirmReservations, expireReservations } from '../modules/reservations/service.js';
 import { deliverReservationNotices } from './reservation-notify.js';
 import { sendCustomerNews, syncOrderCards } from './order-card.js';
+import { syncCallCards } from './call-cards.js';
 import { sweepDemoOrders } from '../modules/restaurant-orders/demo.js';
 import { sweepTaxiDemoRequests } from '../modules/taxi-app/demo.js';
 import { CASH_CANCEL_NOTICE_MS, closeReasonNote, customerCloseReason } from '../modules/restaurant/close-reason.js';
@@ -128,6 +129,8 @@ export function startRestaurantOrderNotifier(bot: Telegraf<any>): () => void {
           }
         }
       }
+      try { await syncCallCards(bot); } // the owner's iPhone: numbers to phone about each order
+      catch (err) { console.error('[CALL CARD]', err instanceof Error ? err.message : err); }
       await syncOrderCards(bot);
     } catch (err) {
       console.error('[RESTAURANT NOTIFIER]', err instanceof Error ? err.message : err);

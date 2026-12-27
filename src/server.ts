@@ -26,6 +26,7 @@ import { startTaxiDispatcher } from './modules/taxi/worker.js';
 import { startCourierDispatcher } from './modules/courier/worker.js';
 import { setAdminMessenger } from './modules/admin-auth/messenger.js';
 import { startAttentionNotifier } from './bot/attention-notify.js';
+import { withContacts } from './bot/call-cards.js';
 
 const opts = {
   paymentWindowMs: Number(process.env.PAYMENT_WINDOW_SECONDS ?? 600) * 1000,
@@ -148,7 +149,7 @@ try {
     }
     // DS Admin app: sign-in codes and device notices go to the administrator's Telegram through this bot.
     const adminBot = clientBot;
-    setAdminMessenger(async (chatId, html) => { await adminBot.telegram.sendMessage(chatId, html, { parse_mode: 'HTML' }); });
+    setAdminMessenger(async (chatId, html) => { await adminBot.telegram.sendMessage(chatId, await withContacts(chatId, html), { parse_mode: 'HTML' }); });
     stopBotNotifier = startBotPaymentNotifier(clientBot);
     stopRestaurantNotifier = startRestaurantOrderNotifier(clientBot);
     const taxiToken = process.env.TAXI_BOT_TOKEN?.trim();
