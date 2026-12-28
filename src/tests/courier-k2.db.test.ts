@@ -6,6 +6,7 @@ import { buildApp } from '../app.js';
 import { setAdminMessenger } from '../modules/admin-auth/messenger.js';
 import { createCourier, listCouriers } from '../modules/courier/admin.js';
 import { loginCourier } from '../modules/courier/auth.js';
+import { runCourierDispatchCycle } from '../modules/courier/dispatch.js';
 import {
   acceptCourierOffer,
   completeCourierDelivery,
@@ -335,6 +336,48 @@ test('2-order batching and decline (no cash limit block)', async () => {
   const oNext = await makeOffer(dCashNext.delivery.id, c.id);
   const nextRes = await acceptCourierOffer({ courierId: c.id, offerId: oNext.id });
   assert.equal(nextRes.changed, true);
+});
+
+test('an order cancelled after the courier took it leaves his screen; a request that may be refused does not', async () => {
+  const rest = await makeRestaurant('cancel');
+  const cust = await makeCustomer();
+  const status = async (id: string) => (await db.courierDelivery.findUniqueOrThrow({ where: { id } })).status;
+  const cancel = (id: string, to: 'CANCELLED' | 'CANCELLATION_REQUESTED' = 'CANCELLED') => db.order.update({ where: { id }, data: { status: to } });
+
+  // Food not taken yet
+  const c = await makeCourier();
+  const o = await makeCourierOrder({ restaurantId: rest.id, customerId: cust.id, ready: false });
+  await acceptCourierOffer({ courierId: c.id, offerId: (await makeOffer(o.delivery.id, c.id)).id });
+  await cancel(o.order.id, 'CANCELLATION_REQUESTED');
+  await runCourierDispatchCycle(new Date(), { onlyOrderId: o.order.id });
+  assert.equal(await status(o.delivery.id), 'ASSIGNED');
+  await cancel(o.order.id);
+  await runCourierDispatchCycle(new Date(), { onlyOrderId: o.order.id });
+  await runCourierDispatchCycle(new Date(), { onlyOrderId: o.order.id });
+  const state = await getCourierState(c.id);
+  assert.equal(state.activeDeliveries.length, 0);
+  assert.deepEqual(state.history.map(d => [d.id, d.status]), [[o.delivery.id, 'CANCELLED']]);
+  assert.equal(await db.orderEvent.count({ where: { orderId: o.order.id, action: 'COURIER_DELIVERY_CANCELLED' } }), 1);
+  assert.equal(sent.some(m => m.includes(o.order.code) && m.includes('qo‘lida')), false);
+
+  // Food already with him: closed too, no money written, an admin is told
+  const p = await makeCourierOrder({ restaurantId: rest.id, customerId: cust.id, ready: false });
+  await acceptCourierOffer({ courierId: c.id, offerId: (await makeOffer(p.delivery.id, c.id)).id });
+  await markCourierPickedUp({ courierId: c.id, deliveryId: p.delivery.id });
+  await cancel(p.order.id);
+  await runCourierDispatchCycle(new Date(), { onlyOrderId: p.order.id });
+  assert.equal(await status(p.delivery.id), 'CANCELLED');
+  assert.equal(await db.courierLedgerEntry.count({ where: { orderId: p.order.id } }), 0);
+  assert.equal(sent.filter(m => m.includes(p.order.code) && m.includes('qo‘lida')).length, 1);
+
+  // Still only offered: the phone stops ringing
+  const q = await makeCourierOrder({ restaurantId: rest.id, customerId: cust.id, ready: false });
+  await makeOffer(q.delivery.id, c.id);
+  assert.ok((await getCourierState(c.id)).offer);
+  await cancel(q.order.id);
+  await runCourierDispatchCycle(new Date(), { onlyOrderId: q.order.id });
+  assert.equal((await getCourierState(c.id)).offer, null);
+  assert.equal(await status(q.delivery.id), 'CANCELLED');
 });
 
 test('no-show: requires arrived, 10-minute wait, <= 300 m; creates COURIER strike and fails order', async () => {

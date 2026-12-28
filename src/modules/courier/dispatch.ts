@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { dateKey, dayStart } from '../admin-payouts/service.js';
 import { notifyAdmins } from '../admin-platform/service.js';
+import { closeCancelledDeliveries } from './close-cancelled.js';
 import { isPaymentCleared } from '../payment/status.js';
 import { scheduleTaxiWhenPreparing } from '../taxi/service.js';
 import {
@@ -194,6 +195,7 @@ export interface CourierDispatchCycleStats {
 
 /**
  * Runs one DB-backed courier dispatch cycle:
+ *  0. Closes deliveries whose order was cancelled (close-cancelled.ts).
  *  1. Expires PENDING offers past their 40-second deadline and puts their delivery back to SEARCHING.
  *  2. For each SEARCHING delivery, offers to the nearest eligible online courier, or — if none left —
  *     either falls back to taxi (when taxiBackup is ON) or increments roundNo to re-offer and alerts admins.
@@ -210,7 +212,8 @@ export async function runCourierDispatchCycle(
     adminAlerts: 0,
     adminEscalations: 0,
   };
-  const alerts: string[] = [];
+  // 0. Cancelled orders leave the courier first: he may be offered another one in this same cycle.
+  const alerts = await closeCancelledDeliveries(now, opts.onlyOrderId);
 
   // 1. Expire timed-out offers.
   const expired = await db.courierOffer.findMany({
