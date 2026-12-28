@@ -8,8 +8,9 @@ import { isSupportAdmin } from '../support/service.js';
  *   5 active strikes -> they cannot order at all;
  *   an administrator may also block a customer directly (fake orders), and lift it.
  * Strikes are never deleted: an administrator REVOKES one with a note. Everything an administrator does is audited and needs a written note.
- * Known gap: the block follows the customer record (their Telegram account and the records merged into it); blocking by Android device id needs
- * the customer app to send one and is not built.
+ * Reinstalling the app makes a new customer record, so cash also stays closed for a record with the same PHONE NUMBER as a struck or blocked one
+ * (owner decision 2026-12-29). Only cash: nobody verifies the number, so it never blocks card orders. Known gap: a new number gets around it;
+ * the Android device id is not collected.
  */
 export const CASH_OFF_AT = 1;
 export const BLOCK_AT = 5;
@@ -32,13 +33,25 @@ async function familyIds(tx: Tx, customerId: string): Promise<string[]> {
   return [customerId, ...merged.map(m => m.id)];
 }
 
+/** Somebody with one of these numbers has an active strike or a block. A strike's order keeps the number it was placed with, also after the profile changed. */
+async function phoneClosesCash(tx: Tx, phones: string[]): Promise<boolean> {
+  if (!phones.length) return false;
+  const strike = await tx.customerStrike.findFirst({
+    where: { revokedAt: null, OR: [{ customer: { phone: { in: phones } } }, { order: { phoneSnapshot: { in: phones } } }] }, select: { id: true },
+  });
+  return strike !== null || (await tx.customer.findFirst({ where: { blockedAt: { not: null }, phone: { in: phones } }, select: { id: true } })) !== null;
+}
+
 export async function standingOfCustomer(tx: Tx, customerId: string): Promise<Standing> {
   const ids = await familyIds(tx, customerId);
   const [strikes, blocked] = await Promise.all([
     tx.customerStrike.count({ where: { customerId: { in: ids }, revokedAt: null } }),
     tx.customer.findFirst({ where: { id: { in: ids }, blockedAt: { not: null } }, select: { blockedAt: true } }),
   ]);
-  return standingOf(strikes, blocked?.blockedAt ?? null);
+  const s = standingOf(strikes, blocked?.blockedAt ?? null);
+  if (!s.cashAllowed) return s;
+  const own = await tx.customer.findMany({ where: { id: { in: ids }, phone: { not: null } }, select: { phone: true } });
+  return { ...s, cashAllowed: !(await phoneClosesCash(tx, own.map(c => c.phone!))) };
 }
 
 /** What checkout and the "switch to cash" step ask before taking an order. */

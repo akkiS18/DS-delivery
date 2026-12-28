@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { isSupportAdmin } from '../support/service.js';
-import { publicRating, ratingConfig } from './score.js';
+import { publicRating, ratingConfig, type RatingSample } from './score.js';
 import { NOTE_MAX, RATING_REASONS, realOrdersOnly, type RatingReason } from './service.js';
 
 /**
@@ -27,15 +27,25 @@ export function maskNote(note: string): string {
 
 export interface PublicRating { avg: number; count: number; reviews: number }
 
-/** The numbers on a restaurant's card: average, how many people rated, how many of them wrote a text. One query. */
-export async function publicRatings(restaurantIds: readonly string[], tx: Tx = db): Promise<Map<string, PublicRating>> {
+/**
+ * The numbers on a restaurant's card: the trusted score (score.ts), how many people rated, how many of them wrote a text. One query.
+ * It reads every visible rating of these restaurants (20 in all on 2026-12-29); with tens of thousands, move the sum into SQL or cache it.
+ */
+export async function publicRatings(restaurantIds: readonly string[], tx: Tx = db, now = new Date()): Promise<Map<string, PublicRating>> {
   const out = new Map<string, PublicRating>();
   if (!restaurantIds.length) return out;
   const cfg = ratingConfig();
-  const rows = await tx.restaurantReview.groupBy({ by: ['restaurantId'], where: { restaurantId: { in: [...restaurantIds] }, ...VISIBLE }, _sum: { stars: true }, _count: { _all: true, note: true } });
+  const rows = await tx.restaurantReview.findMany({ where: { restaurantId: { in: [...restaurantIds] }, ...VISIBLE }, select: { restaurantId: true, stars: true, note: true, ratedAt: true } });
+  const by = new Map<string, { samples: RatingSample[]; reviews: number }>();
   for (const r of rows) {
-    const p = publicRating(r._sum.stars ?? 0, r._count._all, cfg);
-    if (p) out.set(r.restaurantId, { ...p, reviews: r._count.note });
+    const e = by.get(r.restaurantId) ?? { samples: [], reviews: 0 };
+    e.samples.push({ stars: r.stars, createdAt: r.ratedAt });
+    if (r.note !== null) e.reviews++;
+    by.set(r.restaurantId, e);
+  }
+  for (const [id, e] of by) {
+    const p = publicRating(e.samples, now, cfg);
+    if (p) out.set(id, { ...p, reviews: e.reviews });
   }
   return out;
 }
@@ -55,8 +65,9 @@ export async function restaurantReviews(idOrSlug: string, customerId: string | n
   const where = { restaurantId: restaurant.id, note: { not: null }, ...VISIBLE } satisfies Prisma.RestaurantReviewWhereInput;
   // An unknown cursor (hidden meanwhile, or made up) starts from the beginning.
   const from = cursor ? await tx.restaurantReview.findFirst({ where: { id: cursor, restaurantId: restaurant.id }, select: { id: true, ratedAt: true } }) : null;
-  const [byStars, rows, mine] = await Promise.all([
-    tx.restaurantReview.groupBy({ by: ['stars'], where: { restaurantId: restaurant.id, ...VISIBLE }, _count: { _all: true, note: true } }),
+  const [ratings, byStars, rows, mine] = await Promise.all([
+    publicRatings([restaurant.id], tx),
+    tx.restaurantReview.groupBy({ by: ['stars'], where: { restaurantId: restaurant.id, ...VISIBLE }, _count: { _all: true } }),
     tx.restaurantReview.findMany({
       where: from ? { ...where, OR: [{ ratedAt: { lt: from.ratedAt } }, { ratedAt: from.ratedAt, id: { lt: from.id } }] } : where,
       orderBy: [{ ratedAt: 'desc' }, { id: 'desc' }], take: REVIEWS_PAGE + 1,
@@ -73,10 +84,9 @@ export async function restaurantReviews(idOrSlug: string, customerId: string | n
   const bought = new Set(buyers.map(b => b.customerId));
   const dishes = new Map(orders.map(o => [o.id, [...new Set(o.items.filter(i => !i.product?.isPackaging).map(i => i.name))].slice(0, 2)]));
   const stars = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<1 | 2 | 3 | 4 | 5, number>;
-  let sum = 0; let count = 0; let reviews = 0;
-  for (const g of byStars) { stars[g.stars as 1 | 2 | 3 | 4 | 5] = g._count._all; sum += g.stars * g._count._all; count += g._count._all; reviews += g._count.note; }
+  for (const g of byStars) stars[g.stars as 1 | 2 | 3 | 4 | 5] = g._count._all;
   return {
-    restaurant, rating: count ? { avg: Math.round((sum / count) * 10) / 10, count, reviews } : null, stars,
+    restaurant, rating: ratings.get(restaurant.id) ?? null, stars,
     items: page.map((r): ReviewView => ({ id: r.id, stars: r.stars, note: maskNote(r.note!), reasons: r.reasons, at: r.ratedAt.toISOString(), ordered: bought.has(r.customerId), dishes: r.fromOrderId ? dishes.get(r.fromOrderId) ?? [] : [] })),
     nextCursor: rows.length > REVIEWS_PAGE ? page[page.length - 1]!.id : null,
     mine,

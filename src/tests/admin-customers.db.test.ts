@@ -27,8 +27,9 @@ const tgOf = { customer: String(randomInt(900000000001, 960000000000)), other: S
 const cards: string[] = [];
 const NOTE = 'Mijoz buyurtmani olmadi, restoran bilan telefonda tekshirildi';
 
-const place = (method: 'CARD' | 'CASH', tg = tgOf.customer) => placeOrder(engine, {
-  restaurantId: ids.restaurant, telegramUserId: tg, customerName: 'Tester', phone: '+998901234567', addressText: 'Test manzil',
+const OTHER_PHONE = '+998901234568';
+const place = (method: 'CARD' | 'CASH', tg = tgOf.customer, phone = tg === tgOf.customer ? '+998901234567' : OTHER_PHONE) => placeOrder(engine, {
+  restaurantId: ids.restaurant, telegramUserId: tg, customerName: 'Tester', phone, addressText: 'Test manzil',
   taxiCompanyId: ids.taxi, checkoutKey: randomUUID(), createdViaBot: true, paymentMode: 'MOCK', items: [{ productId: ids.product, quantity: 1 }], paymentMethod: method,
 });
 const refusal = async (p: Promise<unknown>) => { try { await p; return 'NO_ERROR'; } catch (e) { return e instanceof Error ? e.message : String(e); } };
@@ -200,4 +201,31 @@ test('a phone call about an order: search finds the customer by order code, and 
   assert.equal((await standing()).strikes, before + 1);
   const lines = ((await api('GET', `/customers/${ids.customer}`)).json() as { strikeLines: Array<{ orderCode: string | null }> }).strikeLines;
   assert.ok(lines.some(l => l.orderCode === mine.code), 'the strike shows its order');
+});
+
+test('the same phone number on a new customer record (app reinstalled) cannot pay in cash either; card works; revoking the strike opens it', async () => {
+  const P = '+998901234567';
+  const row = async () => (await api('GET', `/customers/${ids.other}`)).json() as { strikes: number; cashAllowed: boolean; blocked: boolean };
+  await db.customerStrike.updateMany({ where: { customerId: { in: [ids.customer, ids.other] }, revokedAt: null }, data: { revokedAt: new Date(), revokedBy: adminId, revokeNote: NOTE } });
+  assert.equal(await refusal(place('CASH', tgOf.other, P)), 'NO_ERROR', 'nobody with this number has a strike');
+
+  const order = (await place('CARD')) as { id: string };
+  const added = await recordStrike({ customerId: ids.customer, orderId: order.id, source: 'ADMIN', reportedBy: adminId, note: NOTE });
+  assert.ok(added.result === 'ADDED');
+  assert.equal(await refusal(place('CASH', tgOf.other, P)), 'NAQD_TOLOV_YOPIQ');
+  assert.equal(await refusal(place('CARD', tgOf.other, P)), 'NO_ERROR');
+  const s = await row();
+  assert.deepEqual([s.strikes, s.cashAllowed, s.blocked], [0, false, false]);
+  await db.customer.update({ where: { id: ids.customer }, data: { phone: '+998935550011' } });
+  assert.equal((await row()).cashAllowed, false, 'the order of the strike still remembers the number');
+  assert.equal((await api('POST', `/customers/${ids.customer}/strikes/${added.strikeId}/revoke`, { note: NOTE })).statusCode, 200);
+  assert.equal((await row()).cashAllowed, true);
+
+  await db.customer.update({ where: { id: ids.customer }, data: { phone: P } });
+  assert.equal((await api('POST', `/customers/${ids.customer}/block`, { note: NOTE })).statusCode, 200);
+  assert.equal(await refusal(place('CASH', tgOf.other, P)), 'NAQD_TOLOV_YOPIQ');
+  assert.equal(await refusal(place('CARD', tgOf.other, P)), 'NO_ERROR', 'a block closes only cash for the number, not card orders of the other record');
+  await db.customer.update({ where: { id: ids.other }, data: { phone: OTHER_PHONE } });
+  assert.equal((await row()).cashAllowed, true, 'another number is untouched');
+  assert.equal((await api('POST', `/customers/${ids.customer}/unblock`, { note: NOTE })).statusCode, 200);
 });

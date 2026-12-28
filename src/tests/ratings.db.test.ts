@@ -71,10 +71,12 @@ test('maths: one lucky 5 does not beat a proven 4.8; recent ratings count more; 
   const recentBad = rankingScore([...Array.from({ length: 20 }, () => ({ stars: 5, createdAt: day(400) })), ...Array.from({ length: 6 }, () => ({ stars: 1, createdAt: day(2) }))], now, cfg);
   const oldBad = rankingScore([...Array.from({ length: 20 }, () => ({ stars: 5, createdAt: day(2) })), ...Array.from({ length: 6 }, () => ({ stars: 1, createdAt: day(400) }))], now, cfg);
   assert.ok(recentBad < oldBad, 'what happened lately matters more');
-  assert.equal(publicRating(0, 0, cfg), null);
-  assert.deepEqual(publicRating(5, 1, cfg), { avg: 5, count: 1 }, 'shown from the first rating');
-  assert.equal(publicRating(16, 4, { ...cfg, minPublic: 5 }), null);
-  assert.deepEqual(publicRating(23, 5, cfg), { avg: 4.6, count: 5 });
+  const today = (...stars: number[]) => stars.map(s => ({ stars: s, createdAt: now }));
+  assert.equal(publicRating([], now, cfg), null, 'nobody rated: nothing is shown, not the prior');
+  assert.deepEqual(publicRating(today(5), now, cfg), { avg: 4.4, count: 1 }, 'shown from the first rating');
+  assert.deepEqual(publicRating(today(1), now, cfg), { avg: 4, count: 1 }, 'one angry rating does not sink a restaurant');
+  assert.deepEqual(publicRating(Array.from({ length: 200 }, () => today(5)[0]!), now, cfg), { avg: 5, count: 200 });
+  assert.equal(publicRating(today(4, 4, 4, 4), now, { ...cfg, minPublic: 5 }), null);
   assert.throws(() => ratingConfig({ RATING_PRIOR_MEAN: '9' } as NodeJS.ProcessEnv));
 });
 
@@ -136,7 +138,7 @@ test('an existing rating stays visible but locked after the window', async () =>
   assert.equal((await db.orderRating.findUniqueOrThrow({ where: { orderId: oid } })).stars, 4);
 });
 
-test('customers see the average from the first rating, one voice per customer; the restaurant report and the admin overview have the details', async () => {
+test('customers see the trusted score from the first rating, one voice per customer; the restaurant report and the admin overview have the details', async () => {
   const rid = await newRestaurant('d');
   const name = `Reyting d ${nonce}`;
   let g = await newGuest();
@@ -146,16 +148,16 @@ test('customers see the average from the first rating, one voice per customer; t
     g = await newGuest();
     const oid = await order(rid, g.id);
     assert.equal((await call('PUT', `/orders/${oid}/rating`, g.auth, { stars: stars[i], ...(stars[i]! <= 3 ? { reasons: ['TASTELESS'], note: 'Mazasiz chiqdi' } : {}) })).statusCode, 200);
-    if (i === 0) assert.deepEqual((await listed()).rating, { avg: 5, count: 1, reviews: 0 });
+    if (i === 0) assert.deepEqual((await listed()).rating, { avg: 4.4, count: 1, reviews: 0 });
   }
-  assert.deepEqual((await listed()).rating, { avg: 4.2, count: 5, reviews: 0 });
+  assert.deepEqual((await listed()).rating, { avg: 4.3, count: 5, reviews: 0 });
   assert.equal((await listed()).imageUrl, null);
   const menu = (await call('GET', `/restaurants/${rid}/menu`, g.auth)).json();
-  assert.deepEqual(menu.restaurant.rating, { avg: 4.2, count: 5, reviews: 0 });
+  assert.deepEqual(menu.restaurant.rating, { avg: 4.3, count: 5, reviews: 0 });
 
   const report = await restaurantReport(rid);
   assert.equal(report.count, 5);
-  assert.equal(report.avg, 4.2);
+  assert.equal(report.avg, 4.2, 'the restaurant report keeps the plain mean');
   assert.deepEqual(report.stars, { 1: 0, 2: 0, 3: 1, 4: 2, 5: 2 });
   assert.equal(report.reasons.TASTELESS, 1);
   assert.deepEqual(report.recent.map(r => [r.stars, r.note]), [[3, 'Mazasiz chiqdi']]);

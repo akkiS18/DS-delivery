@@ -60,12 +60,12 @@ test('a customer without any order writes a review; a second one changes it; six
   assert.equal((await call('GET', `/restaurants/${rid}/reviews`, g.auth)).json().rating, null);
   const r = await call('PUT', `/restaurants/${rid}/review`, g.auth, { stars: 4, note: '  Joyi shinam  ' }, g.ip);
   assert.equal(r.statusCode, 200, r.body);
-  assert.deepEqual(r.json().rating, { avg: 4, count: 1, reviews: 1 });
+  assert.deepEqual(r.json().rating, { avg: 4.3, count: 1, reviews: 1 });
   assert.equal(r.json().items[0].note, 'Joyi shinam');
   assert.equal(r.json().items[0].ordered, false);
   assert.equal('customerId' in r.json().items[0], false, 'the author is never identified');
   const again = (await call('PUT', `/restaurants/${rid}/review`, g.auth, { stars: 2, reasons: ['COLD'] }, g.ip)).json();
-  assert.deepEqual(again.rating, { avg: 2, count: 1, reviews: 0 });
+  assert.deepEqual(again.rating, { avg: 4.1, count: 1, reviews: 0 });
   assert.deepEqual(again.mine, { stars: 2, note: null, reasons: ['COLD'] });
   const all = await Promise.all([1, 2, 3, 4, 5, 5].map(stars => call('PUT', `/restaurants/${rid}/review`, g.auth, { stars }, g.ip)));
   assert.ok(all.every(x => x.statusCode === 200), all.map(x => x.statusCode).join());
@@ -94,14 +94,14 @@ test('stars of an order count publicly; its text only when the form said so; the
   const oid = await order(rid, g.id);
   assert.equal((await call('PUT', `/orders/${oid}/rating`, g.auth, { stars: 2, reasons: ['COLD'], note: 'maxfiy izoh' })).statusCode, 200);
   let v = (await call('GET', `/restaurants/${rid}/reviews`, g.auth)).json();
-  assert.deepEqual(v.rating, { avg: 2, count: 1, reviews: 0 }, 'an older app: stars only');
+  assert.deepEqual(v.rating, { avg: 4.1, count: 1, reviews: 0 }, 'an older app: stars only');
   assert.equal(JSON.stringify(v).includes('maxfiy'), false);
   assert.equal((await call('PUT', `/orders/${oid}/rating`, g.auth, { stars: 5, note: 'Zo‘r', publicText: true })).statusCode, 200);
   v = (await call('GET', `/restaurants/${rid}/reviews`, g.auth)).json();
   assert.deepEqual([v.items[0].note, v.items[0].ordered, v.items[0].dishes], ['Zo‘r', true, ['Lag‘mon']]);
   assert.equal((await restaurantReport(rid)).count, 1, 'an order rating is not counted twice in the restaurant report');
   const menu = (await call('GET', `/restaurants/${rid}/menu`, g.auth)).json().restaurant;
-  assert.deepEqual(menu.rating, { avg: 5, count: 1, reviews: 1 });
+  assert.deepEqual(menu.rating, { avg: 4.4, count: 1, reviews: 1 });
   assert.equal(menu.latestReview.note, 'Zo‘r');
 });
 
