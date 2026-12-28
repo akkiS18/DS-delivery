@@ -157,7 +157,8 @@ test('customers see the trusted score from the first rating, one voice per custo
 
   const report = await restaurantReport(rid);
   assert.equal(report.count, 5);
-  assert.equal(report.avg, 4.2, 'the restaurant report keeps the plain mean');
+  assert.equal(report.avg, 4.3, 'the restaurant sees the number customers see');
+  assert.deepEqual(report.last30, { count: 5, avg: 4.3 });
   assert.deepEqual(report.stars, { 1: 0, 2: 0, 3: 1, 4: 2, 5: 2 });
   assert.equal(report.reasons.TASTELESS, 1);
   assert.deepEqual(report.recent.map(r => [r.stars, r.note]), [[3, 'Mazasiz chiqdi']]);
@@ -188,11 +189,11 @@ test('an archived (test) order and its rating do not count on production', async
   const rid = await newRestaurant('arx');
   const g = await newGuest();
   const oid = await order(rid, g.id, { paymentIsTest: true });
-  await db.orderRating.create({ data: { orderId: oid, restaurantId: rid, customerId: g.id, stars: 1 } });
-  assert.equal((await restaurantReport(rid)).count, 1, 'MOCK environment: every order is a test');
+  await db.orderRating.create({ data: { orderId: oid, restaurantId: rid, customerId: g.id, stars: 1, reasons: ['COLD'] } });
+  assert.equal((await restaurantReport(rid)).reasons.COLD, 1, 'MOCK environment: every order is a test');
   const mode = process.env.BOT_PAYMENT_MODE;
   process.env.BOT_PAYMENT_MODE = 'REAL';
-  try { assert.equal((await restaurantReport(rid)).count, 0); } finally { if (mode === undefined) delete process.env.BOT_PAYMENT_MODE; else process.env.BOT_PAYMENT_MODE = mode; }
+  try { assert.equal((await restaurantReport(rid)).reasons.COLD, 0); } finally { if (mode === undefined) delete process.env.BOT_PAYMENT_MODE; else process.env.BOT_PAYMENT_MODE = mode; }
 });
 
 test('concurrent identical ratings leave exactly one row', async () => {

@@ -1,6 +1,6 @@
 /**
  * Restaurant rating maths. Customers see the TRUSTED score (owner decision 2026-12-29), rounded to one decimal, with the real count next to it, from the
- * first rating on (RATING_MIN_PUBLIC raises it). It never decides the order of the list. The plain mean is only in the restaurant's and the admins' reports.
+ * first rating on (RATING_MIN_PUBLIC raises it). It never decides the order of the list. The restaurant sees the same number; the plain mean is only in the admins' overview.
  *   - the trusted score is a Bayesian average with a slow time decay, so one lucky 5-star (or one angry 1-star) rating cannot put a new restaurant above
  *     (or below) one that earned 4.8 over hundreds of orders, and a restaurant that improves (or gets worse) is judged mostly on recent orders:
  *         score = (C * m + sum(w_i * stars_i)) / (C + sum(w_i)),   w_i = 0.5 ^ (ageDays_i / halfLifeDays)

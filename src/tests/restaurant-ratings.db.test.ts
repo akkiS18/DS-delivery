@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client';
 import { buildApp } from '../app.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { attemptKey, setRestaurantPassword } from '../modules/restaurant-auth/service.js';
+import { syncOrderReview } from '../modules/ratings/reviews.js';
 import { db as appDb } from '../lib/db.js';
 
 process.env.RESTAURANT_LOGIN_MAX_FAILURES = '50';
@@ -20,7 +21,7 @@ const PW_A = `Alpha-${randomUUID()}`;
 const PW_B = `Bravo-${randomUUID()}`;
 const ids: Record<string, string> = {};
 const ips: string[] = [];
-let customerId = '';
+const customerIds: string[] = [];
 let ta = '';
 let tb = '';
 
@@ -32,8 +33,11 @@ async function loginToken(slug: string, password: string): Promise<string> {
 }
 const get = (token?: string) => app.inject({ method: 'GET', url: '/api/v1/restaurant/ratings', headers: token ? { authorization: `Bearer ${token}` } : {} });
 async function rate(restaurantId: string, stars: number, reasons: string[] = [], note: string | null = null) {
+  const customerId = (await db.customer.create({ data: { telegramUserId: String(randomInt(900000000001, 990000000000)) } })).id;
+  customerIds.push(customerId);
   const order = await db.order.create({ data: { restaurantId, customerId, addressText: 'x', totalSom: 10_000, createdViaBot: true, status: 'COMPLETED' } });
   await db.orderRating.create({ data: { orderId: order.id, restaurantId, customerId, stars, reasons, note } });
+  await syncOrderReview({ orderId: order.id, stars, reasons, note, publicText: false });
 }
 
 before(async () => {
@@ -43,12 +47,12 @@ before(async () => {
   await setRestaurantPassword({ slug: slugB, password: PW_B });
   ta = await loginToken(slugA, PW_A);
   tb = await loginToken(slugB, PW_B);
-  customerId = (await db.customer.create({ data: { telegramUserId: String(randomInt(900000000001, 990000000000)) } })).id;
 });
 after(async () => {
   const rids = Object.values(ids);
   await db.order.deleteMany({ where: { restaurantId: { in: rids } } }); // cascades ratings
-  await db.customer.deleteMany({ where: { id: customerId } });
+  await db.restaurantReview.deleteMany({ where: { restaurantId: { in: rids } } });
+  await db.customer.deleteMany({ where: { id: { in: customerIds } } });
   await db.restaurantLoginAttempt.deleteMany({ where: { keyHash: { in: [slugA, slugB].map(s => attemptKey('slug', s)).concat(ips.map(i => attemptKey('ip', i))) } } });
   await db.restaurant.deleteMany({ where: { id: { in: rids } } });
   await app.close();
@@ -73,7 +77,8 @@ test('a restaurant sees only its own ratings, reasons and notes, with no custome
   assert.equal(a.headers['cache-control'], 'no-store');
   const body = a.json();
   assert.equal(body.count, 2);
-  assert.equal(body.avg, 3.5);
+  assert.equal(body.avg, 4.2, 'the trusted score, the same as customers see');
+  assert.deepEqual(body.last30, { count: 2, avg: 4.2 });
   assert.equal(body.stars['5'], 1);
   assert.equal(body.stars['2'], 1);
   assert.equal(body.reasons.COLD, 1);
@@ -82,11 +87,11 @@ test('a restaurant sees only its own ratings, reasons and notes, with no custome
   assert.equal(body.reasonLabels.COLD, 'Sovuq edi');
   const text = JSON.stringify(body);
   assert.ok(!text.includes('boshqa restoran izohi'));
-  assert.ok(!text.includes(customerId));
+  assert.ok(customerIds.every(id => !text.includes(id)));
   assert.ok(!text.includes('telegramUserId') && !text.includes('customerId'));
 
   const b = (await get(tb)).json();
   assert.equal(b.count, 1);
-  assert.equal(b.avg, 1);
+  assert.equal(b.avg, 4);
   assert.deepEqual(b.recent.map((x: { note: string | null }) => x.note), ['boshqa restoran izohi']);
 });

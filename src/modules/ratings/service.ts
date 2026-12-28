@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { isSupportAdmin } from '../support/service.js';
+import { publicRatings } from './reviews.js';
 import { rankingScore, ratingConfig } from './score.js';
 
 /**
@@ -66,24 +67,27 @@ export interface RestaurantRatingReport {
   recent: Array<{ stars: number; reasons: string[]; note: string | null; at: string }>;
 }
 
-/** What the restaurant itself sees: its numbers, the reason tags, and the latest low ratings with their notes. No customer identity. */
+/**
+ * What the restaurant itself sees: its numbers, the reason tags, and the latest low ratings with their notes. No customer identity.
+ * The average, the counts and the stars are the ones customers see (owner decision 2026-12-29): the trusted score, one voice per customer.
+ */
 export async function restaurantReport(restaurantId: string, now = new Date(), tx: Tx = db): Promise<RestaurantRatingReport> {
-  const [byOrder, byPage] = await Promise.all([
+  const [all, month, byStars, byOrder, byPage] = await Promise.all([
+    publicRatings([restaurantId], tx, now),
+    publicRatings([restaurantId], tx, now, new Date(now.getTime() - 30 * 86_400_000)),
+    tx.restaurantReview.groupBy({ by: ['stars'], where: { restaurantId, hiddenAt: null }, _count: { _all: true } }),
     tx.orderRating.findMany({ where: { restaurantId, order: realOrdersOnly() }, orderBy: { createdAt: 'desc' }, take: 1000, select: { stars: true, reasons: true, note: true, createdAt: true } }),
     // Reviews written on the restaurant's page; the ones made from an order are already in byOrder.
     tx.restaurantReview.findMany({ where: { restaurantId, fromOrderId: null, hiddenAt: null }, orderBy: { ratedAt: 'desc' }, take: 1000, select: { stars: true, reasons: true, note: true, ratedAt: true } }),
   ]);
   const rows = [...byOrder, ...byPage.map(({ ratedAt, ...r }) => ({ ...r, createdAt: ratedAt }))].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  const mean = (xs: number[]): number | null => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
-  const month = rows.filter(r => now.getTime() - r.createdAt.getTime() <= 30 * 86_400_000);
+  const numbers = (m: typeof all) => ({ count: m.get(restaurantId)?.count ?? 0, avg: m.get(restaurantId)?.avg ?? null });
   const stars = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
   const reasons = Object.fromEntries(RATING_REASONS.map(r => [r, 0])) as Record<RatingReason, number>;
-  for (const r of rows) {
-    stars[r.stars as 1 | 2 | 3 | 4 | 5]++;
-    for (const t of r.reasons) if (t in reasons) reasons[t as RatingReason]++;
-  }
+  for (const g of byStars) stars[g.stars as 1 | 2 | 3 | 4 | 5] = g._count._all;
+  for (const r of rows) for (const t of r.reasons) if (t in reasons) reasons[t as RatingReason]++;
   return {
-    count: rows.length, avg: mean(rows.map(r => r.stars)), last30: { count: month.length, avg: mean(month.map(r => r.stars)) }, stars, reasons,
+    ...numbers(all), last30: numbers(month), stars, reasons,
     recent: rows.filter(r => r.stars <= 3 || r.note).slice(0, 20).map(r => ({ stars: r.stars, reasons: r.reasons, note: r.note, at: r.createdAt.toISOString() })),
   };
 }

@@ -42,13 +42,14 @@ export interface PublicRating { avg: number; count: number; reviews: number }
 /**
  * The numbers on a restaurant's card: the trusted score (score.ts), how many people rated, how many of them wrote a text. One query.
  * It reads every visible rating of these restaurants (20 in all on 2026-12-29); with tens of thousands, move the sum into SQL or cache it.
+ * `since`: only the ratings from that moment on (the restaurant's "last 30 days").
  */
-export async function publicRatings(restaurantIds: readonly string[], tx: Tx = db, now = new Date()): Promise<Map<string, PublicRating>> {
+export async function publicRatings(restaurantIds: readonly string[], tx: Tx = db, now = new Date(), since?: Date): Promise<Map<string, PublicRating>> {
   const out = new Map<string, PublicRating>();
   if (!restaurantIds.length) return out;
   const cfg = ratingConfig();
   const [rows, setting] = await Promise.all([
-    tx.restaurantReview.findMany({ where: { restaurantId: { in: [...restaurantIds] }, ...VISIBLE }, select: { id: true, restaurantId: true, stars: true, note: true, ratedAt: true } }),
+    tx.restaurantReview.findMany({ where: { restaurantId: { in: [...restaurantIds] }, ...VISIBLE, ...(since ? { ratedAt: { gte: since } } : {}) }, select: { id: true, restaurantId: true, stars: true, note: true, ratedAt: true } }),
     tx.platformSetting.findUnique({ where: { key: SCORE_EXCLUDED_KEY }, select: { value: true } }),
   ]);
   const excluded = parseScoreExcluded(setting?.value);
