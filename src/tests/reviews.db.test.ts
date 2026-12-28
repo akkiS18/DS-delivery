@@ -13,7 +13,7 @@ process.env.MINIAPP_ENABLED = 'true';
 process.env.ANDROID_GUEST_ENABLED = 'true';
 process.env.GUEST_BOOTSTRAP_PER_IP_HOUR = '1000';
 process.env.SUPPORT_ADMIN_1_TELEGRAM_ID = ADMIN;
-const { maskNote, recentReviews, setReviewHidden } = await import('../modules/ratings/reviews.js');
+const { SCORE_EXCLUDED_KEY, maskNote, parseScoreExcluded, recentReviews, setReviewHidden } = await import('../modules/ratings/reviews.js');
 const { restaurantReport } = await import('../modules/ratings/service.js');
 
 const db = new PrismaClient();
@@ -118,6 +118,30 @@ test('an administrator hides a review (audited); it stays hidden when its author
   assert.equal(v.items.length, 0);
   assert.ok((await recentReviews({ adminId: ADMIN })).find(x => x.id === id)?.hidden);
   assert.equal(await db.adminAuditEvent.count({ where: { targetId: id, action: 'REVIEW_HIDDEN' } }), 1);
+});
+
+test('a review taken out of the score stays on the page and in the counts; it counts again when its author changes the stars', async () => {
+  assert.equal(parseScoreExcluded('not json').size + parseScoreExcluded(null).size + parseScoreExcluded('[1]').size + parseScoreExcluded('{"a":"1"}').size, 0);
+  const rid = await restaurant('x');
+  const [happy, angry] = [await guest(), await guest()];
+  await call('PUT', `/restaurants/${rid}/review`, happy.auth, { stars: 5 }, happy.ip);
+  const view = async () => (await call('GET', `/restaurants/${rid}/reviews`, happy.auth)).json();
+  await call('PUT', `/restaurants/${rid}/review`, angry.auth, { stars: 1, note: 'yoqmadi' }, angry.ip);
+  assert.deepEqual((await view()).rating, { avg: 4.1, count: 2, reviews: 1 });
+  const { id } = await db.restaurantReview.findFirstOrThrow({ where: { restaurantId: rid, stars: 1 } });
+  const saved = await db.platformSetting.findUnique({ where: { key: SCORE_EXCLUDED_KEY } });
+  const value = JSON.stringify({ [id]: 1 });
+  await db.platformSetting.upsert({ where: { key: SCORE_EXCLUDED_KEY }, create: { key: SCORE_EXCLUDED_KEY, value }, update: { value } });
+  try {
+    const v = await view();
+    assert.deepEqual(v.rating, { avg: 4.4, count: 2, reviews: 1 });
+    assert.deepEqual([v.stars[1], v.stars[5], v.items[0].note], [1, 1, 'yoqmadi']);
+    await call('PUT', `/restaurants/${rid}/review`, angry.auth, { stars: 2 }, angry.ip);
+    assert.deepEqual((await view()).rating, { avg: 4.2, count: 2, reviews: 0 });
+  } finally {
+    if (saved) await db.platformSetting.update({ where: { key: SCORE_EXCLUDED_KEY }, data: { value: saved.value } });
+    else await db.platformSetting.delete({ where: { key: SCORE_EXCLUDED_KEY } });
+  }
 });
 
 test('pages: 20 at a time, newest first, nothing repeated', async () => {

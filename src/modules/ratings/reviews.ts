@@ -25,6 +25,18 @@ export function maskNote(note: string): string {
     .replace(/\+?\d(?:[\s().-]*\d){6,}/g, '•••');
 }
 
+/**
+ * Reviews an administrator took out of the restaurant's score (owner request 2026-12-29): PlatformSetting JSON {"<reviewId>": <stars>}. The review stays
+ * on the page and in the counts; only the average ignores it. When its author changes the stars it counts again.
+ */
+export const SCORE_EXCLUDED_KEY = 'rating_score_excluded';
+export function parseScoreExcluded(raw: string | null | undefined): Map<string, number> {
+  try {
+    const x: unknown = JSON.parse(raw ?? '{}');
+    return new Map(x && typeof x === 'object' && !Array.isArray(x) ? Object.entries(x).filter((e): e is [string, number] => typeof e[1] === 'number') : []);
+  } catch { return new Map(); }
+}
+
 export interface PublicRating { avg: number; count: number; reviews: number }
 
 /**
@@ -35,17 +47,22 @@ export async function publicRatings(restaurantIds: readonly string[], tx: Tx = d
   const out = new Map<string, PublicRating>();
   if (!restaurantIds.length) return out;
   const cfg = ratingConfig();
-  const rows = await tx.restaurantReview.findMany({ where: { restaurantId: { in: [...restaurantIds] }, ...VISIBLE }, select: { restaurantId: true, stars: true, note: true, ratedAt: true } });
-  const by = new Map<string, { samples: RatingSample[]; reviews: number }>();
+  const [rows, setting] = await Promise.all([
+    tx.restaurantReview.findMany({ where: { restaurantId: { in: [...restaurantIds] }, ...VISIBLE }, select: { id: true, restaurantId: true, stars: true, note: true, ratedAt: true } }),
+    tx.platformSetting.findUnique({ where: { key: SCORE_EXCLUDED_KEY }, select: { value: true } }),
+  ]);
+  const excluded = parseScoreExcluded(setting?.value);
+  const by = new Map<string, { samples: RatingSample[]; count: number; reviews: number }>();
   for (const r of rows) {
-    const e = by.get(r.restaurantId) ?? { samples: [], reviews: 0 };
-    e.samples.push({ stars: r.stars, createdAt: r.ratedAt });
+    const e = by.get(r.restaurantId) ?? { samples: [], count: 0, reviews: 0 };
+    e.count++;
+    if (excluded.get(r.id) !== r.stars) e.samples.push({ stars: r.stars, createdAt: r.ratedAt });
     if (r.note !== null) e.reviews++;
     by.set(r.restaurantId, e);
   }
   for (const [id, e] of by) {
     const p = publicRating(e.samples, now, cfg);
-    if (p) out.set(id, { ...p, reviews: e.reviews });
+    if (p) out.set(id, { avg: p.avg, count: e.count, reviews: e.reviews });
   }
   return out;
 }
