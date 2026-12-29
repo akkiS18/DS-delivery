@@ -111,10 +111,13 @@ const restaurantLock = (tx: Tx, restaurantId: string) =>
   tx.$queryRaw`SELECT 1::integer AS locked FROM pg_advisory_xact_lock(7016, hashtext(${restaurantId}))`;
 
 // ---- products ----
+/** Only a safety stop for one response, far above a real shop. It was 1 000 while every client was a kitchen with a few dozen dishes; Tinchlik market came
+ *  with 3 277 goods (2026-12-30) and the app, which has no paging, silently lost everything after the first 1 000 names. */
+const MAX_LISTED_PRODUCTS = 10_000;
 export async function listProducts(restaurantId: string, includeArchived: boolean) {
   const rows = await db.product.findMany({
     where: { restaurantId, ...(includeArchived ? {} : { archivedAt: null }) }, // unavailable products ARE included
-    orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 1000, include: { image: { select: { version: true } } },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }], take: MAX_LISTED_PRODUCTS, include: { image: { select: { version: true } } },
   });
   const clock = await clockOf(db, restaurantId);
   return rows.map(p => productView(p, clock, p.image?.version ?? null));

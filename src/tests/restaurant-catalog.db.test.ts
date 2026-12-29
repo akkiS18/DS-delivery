@@ -384,3 +384,17 @@ test('Stage 6F: a live price can only be edited while the restaurant is paused; 
   assert.equal(line.unitSom, 10_000, 'the order line is an immutable snapshot');
   assert.equal((await db.order.findUniqueOrThrow({ where: { id: order.id } })).totalSom, 10_000);
 });
+
+test('a shop with thousands of goods sees all of them, not only the first 1 000 by name', async () => {
+  const mark = `Bulk ${randomUUID().slice(0, 8)}`;
+  await db.product.createMany({ data: Array.from({ length: 3300 }, (_, i) => ({ restaurantId: ids.b!, name: `${mark} ${String(i).padStart(4, '0')}`, priceSom: 1000 })) });
+  try {
+    const r = await call('GET', '/products', tb);
+    assert.equal(r.statusCode, 200);
+    const names = (r.json().products as Array<{ name: string }>).map(p => p.name).filter(n => n.startsWith(mark));
+    assert.equal(names.length, 3300);
+    assert.equal(names.at(-1), `${mark} 3299`, 'the last name of the alphabet is there too');
+  } finally {
+    await db.product.deleteMany({ where: { restaurantId: ids.b!, name: { startsWith: mark } } });
+  }
+});
