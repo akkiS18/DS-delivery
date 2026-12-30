@@ -56,7 +56,7 @@ fun main() {
     check("weight and name apart", listOf(banan.amount, banan.title, bodring.amount, bodring.title), listOf("500 g", "Banan", "200 g", "Bodring"))
     check("a comma in the name stays", banan.copy(name = "Tvorog, 5% yog‘li, 1,5 kg", grams = 1500).let { it.amount + "|" + it.title }, "1,5 kg|Tvorog, 5% yog‘li")
     check("by the unit as before", banan.copy(name = "Non, 500 g", grams = null).let { it.amount + "|" + it.title }, "1×|Non, 500 g")
-    check("receipt", orderReceipt(o.copy(items = listOf(banan)), "X", now, false).single { it.size == ReceiptLine.Size.DISH }.text, "500 g BANAN")
+    check("receipt", orderReceipt(o.copy(items = listOf(banan)), "X", now, false).single { it.size == com.dsdelivery.restaurant.data.print.ReceiptLine.Size.DISH }.text, "500 g BANAN")
 
     println("Lines and dots")
     val len = { s: String -> s.length.toFloat() }
