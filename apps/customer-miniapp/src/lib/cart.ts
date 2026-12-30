@@ -1,6 +1,6 @@
 import { FLAT_PRICING, isPricing, priceLines, referenceUnitPrice, type PricedLine } from './fee';
 import { containersFor, freeUnits, isPromoDef } from './promo';
-import type { CartLine, CartState, PublicPricing } from './types';
+import type { CartLine, CartState, PlaceKind, PublicPricing } from './types';
 
 /** Pure cart logic + tolerant persistence. Prices stored here are only for display: the server re-reads every price at checkout. */
 export const MAX_QTY = 30;
@@ -10,7 +10,7 @@ export const STORAGE_KEY = 'ds.cart.v1';
 export const emptyCart = (pricing?: PublicPricing): CartState => ({ restaurantId: null, restaurantName: null, lines: [], ...(pricing ? { pricing } : {}) });
 
 export type CartAction =
-  | { type: 'add'; restaurantId: string; restaurantName: string; product: { id: string; name: string; priceSom: number; packaging?: CartLine['packaging']; description?: string | null; oldPriceSom?: number | null; imageUrl?: string | null } }
+  | { type: 'add'; restaurantId: string; restaurantName: string; restaurantKind?: PlaceKind | undefined; product: { id: string; name: string; priceSom: number; packaging?: CartLine['packaging']; description?: string | null; oldPriceSom?: number | null; imageUrl?: string | null } }
   | { type: 'inc'; productId: string }
   | { type: 'dec'; productId: string }
   | { type: 'remove'; productId: string }
@@ -26,7 +26,7 @@ export function cartReducer(state: CartState, action: CartAction): CartState {
   switch (action.type) {
     case 'add': {
       // One restaurant per order: adding from another restaurant starts a fresh cart (the UI asks the customer first).
-      const base: CartState = state.restaurantId === action.restaurantId ? state : { ...emptyCart(state.pricing), restaurantId: action.restaurantId, restaurantName: action.restaurantName };
+      const base: CartState = state.restaurantId === action.restaurantId ? state : { ...emptyCart(state.pricing), restaurantId: action.restaurantId, restaurantName: action.restaurantName, ...(action.restaurantKind ? { restaurantKind: action.restaurantKind } : {}) };
       const existing = base.lines.find(l => l.productId === action.product.id);
       if (existing) return { ...base, lines: base.lines.map(l => (l.productId === existing.productId ? { ...l, quantity: Math.min(MAX_QTY, l.quantity + 1) } : l)) };
       if (base.lines.length >= MAX_LINES) return base;
@@ -170,7 +170,7 @@ export function loadCart(storage: Pick<Storage, 'getItem'> | null | undefined): 
     const parsed = JSON.parse(raw) as Partial<CartState>;
     if (typeof parsed.restaurantId !== 'string' || !Array.isArray(parsed.lines)) return emptyCart();
     const lines = parsed.lines.filter(isLine).slice(0, MAX_LINES);
-    return lines.length ? { restaurantId: parsed.restaurantId, restaurantName: typeof parsed.restaurantName === 'string' ? parsed.restaurantName : null, lines, ...(isPricing(parsed.pricing) ? { pricing: parsed.pricing } : {}), ...(Array.isArray(parsed.promos) && parsed.promos.every(isPromoDef) ? { promos: parsed.promos } : {}) } : emptyCart();
+    return lines.length ? { restaurantId: parsed.restaurantId, restaurantName: typeof parsed.restaurantName === 'string' ? parsed.restaurantName : null, ...(parsed.restaurantKind === 'SHOP' ? { restaurantKind: 'SHOP' as const } : {}), lines, ...(isPricing(parsed.pricing) ? { pricing: parsed.pricing } : {}), ...(Array.isArray(parsed.promos) && parsed.promos.every(isPromoDef) ? { promos: parsed.promos } : {}) } : emptyCart();
   } catch { return emptyCart(); }
 }
 

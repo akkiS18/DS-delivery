@@ -39,7 +39,7 @@ export function TopicSheet({ options, go, onClose }: { options: FeedbackOptions;
     </Sheet>
   );
   return (
-    <Sheet title={t('Qaysi restoranga yozasiz?')} onClose={onClose}>
+    <Sheet title={t('Kimga yozasiz?')} onClose={onClose}>
       <div className="stack">
         {options.restaurants.map(r => (
           <button key={r.id} type="button" className="opick" onClick={() => go(r.chatId ? { name: 'feedback', id: r.chatId } : { name: 'feedback', restaurantId: r.id })}><span className="bold">{r.name}</span></button>

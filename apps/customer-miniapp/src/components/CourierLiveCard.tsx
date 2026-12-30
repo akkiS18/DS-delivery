@@ -2,12 +2,12 @@ import { Maximize2, Minimize2, Phone } from 'lucide-react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
-import { t } from '../i18n';
+import { t, textOf } from '../i18n';
 import { MAP_BOUNDS, TOWN_CENTER } from '../lib/mapConfig';
 import { buildVectorStyle, isDarkTheme, loadPaxtachiArchive } from '../lib/pmtilesMap';
 import { apiOrigin } from '../lib/platform';
 import { initials, nameHue } from '../lib/rating';
-import type { CourierLiveInfo } from '../lib/types';
+import type { CourierLiveInfo, PlaceKind } from '../lib/types';
 import { Icon } from './ui';
 
 const SPEED_KMH: Record<string, number> = {
@@ -63,7 +63,8 @@ function formatDistance(meters: number): string {
   return t('{km} km', { km });
 }
 
-function actionStatus(courier: CourierLiveInfo): string {
+function actionStatus(courier: CourierLiveInfo, kind: PlaceKind | undefined): string {
+  const t = textOf(kind);
   if (courier.arrivedAt) return t('Kuryer manzilingizga yetib keldi');
   if (courier.status === 'PICKED_UP') return t('Taomni oldi, sizga kelyapti');
   if (courier.status === 'ASSIGNED') return t('Restoranga ketyapti');
@@ -256,14 +257,14 @@ function CourierLiveMap({ courier }: { courier: CourierLiveInfo }) {
   );
 }
 
-export function CourierLiveCard({ courier }: { courier: CourierLiveInfo }) {
+export function CourierLiveCard({ courier, kind }: { courier: CourierLiveInfo; kind?: PlaceKind | undefined }) {
   const [driverFailed, setDriverFailed] = useState(false);
   const [vehicleFailed, setVehicleFailed] = useState(false);
   const [showVehicleBig, setShowVehicleBig] = useState(false);
 
   const name = courier.name ?? t('DS kuryer');
   const hue = nameHue(name);
-  const actionText = actionStatus(courier);
+  const actionText = actionStatus(courier, kind);
   const etaText = etaSummary(courier);
   const vehicleDesc = [courier.vehicleColor, courier.vehicleModel].filter(Boolean).join(' ')
     || transportLabel(courier.transport);

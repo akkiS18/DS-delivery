@@ -59,19 +59,6 @@ export function categoryArtKey(name: string): ArtKey {
   return 'dish';
 }
 
-/**
- * A shop (Tinchlik market, Asl Market) and not a restaurant: at least three of its groups hold goods no kitchen sells. The server has no such field.
- * A shop's menu says "mahsulot" instead of "taom" and an unknown group gets a basket instead of the covered dish.
- */
-export function isShopMenu(names: readonly string[]): boolean {
-  let goods = 0;
-  for (const name of names) if (SHOP_ONLY.has(categoryArtKey(name)) && ++goods >= 3) return true;
-  return false;
-}
-// Every shop picture except the ones a restaurant's own menu may use too (Turon has "Mevalar", a cafe may have "Choylar" or "Yogurtlar").
-const SHOP_ONLY: ReadonlySet<ArtKey> = new Set((Object.keys(SHOP_ART) as ShopArtKey[])
-  .filter(k => !['fruit', 'tea', 'water', 'soda', 'energy', 'yogurt', 'cheese', 'cookie', 'wafer', 'croissant', 'honey', 'sausage', 'pasta', 'nuts', 'chips'].includes(k)));
-
 /** Card colours: [left (darker, under the text), right]. White text stays readable on the left colour. */
 // Owner 2026-12-02: no candy colours (pink/purple looked like a kids' app); calm tones that sit next to the brand green #087f5b and the dark
 // teal #1b3031, warm and cool in turn so two neighbours never look alike.

@@ -8,9 +8,9 @@ import { som } from '../lib/format';
 import { haptic, pushBackHandler } from '../lib/telegram';
 import type { OrderView, Product, ShortageChange, ShortageQuote } from '../lib/types';
 import { useApp, useLoad } from '../state';
-import { t } from '../i18n';
+import { textOf } from '../i18n';
 
-const refusal = (e: unknown): string => {
+const refusal = (e: unknown, t: ReturnType<typeof textOf>): string => {
   switch (e instanceof ApiError ? e.code : '') {
     case 'NOTHING_LEFT': return t('Kamida bitta taom qolsin yoki menyudan boshqasini tanlang.');
     case 'DISH_UNAVAILABLE': return t('Tanlagan taomingiz hozir yo‘q. Boshqasini tanlang.');
@@ -23,6 +23,7 @@ const refusal = (e: unknown): string => {
 
 /** "Buyurtmani o‘zgartirish": the rest of the order with fewer or more of each, and other dishes from the menu. Every sum comes from the server. */
 export function ShortageEdit({ o, onClose, onDone, onStale }: { o: OrderView; onClose: () => void; onDone: (o: OrderView) => void; onStale: () => void }) {
+  const t = textOf(o.restaurantKind);
   const { toast } = useApp();
   const missing = useMemo(() => new Set(o.shortage!.missing.map(m => m.itemId)), [o.shortage]);
   const dishes = o.items.filter(i => i.id && !i.packaging);
@@ -55,7 +56,7 @@ export function ShortageEdit({ o, onClose, onDone, onStale }: { o: OrderView; on
     const timer = window.setTimeout(() => {
       api.shortageQuote(o.id, change, ac.signal).then(q => { setQuote(q); setProblem(null); }, e => {
         if ((e as { name?: string }).name === 'AbortError') return;
-        if (e instanceof ApiError && e.code === 'STALE') onStale(); else setProblem(refusal(e));
+        if (e instanceof ApiError && e.code === 'STALE') onStale(); else setProblem(refusal(e, t));
       });
     }, 250);
     return () => { window.clearTimeout(timer); ac.abort(); };
@@ -69,7 +70,7 @@ export function ShortageEdit({ o, onClose, onDone, onStale }: { o: OrderView; on
     catch (e) {
       haptic.error();
       if (e instanceof ApiError && e.code === 'STALE') { onStale(); return; }
-      toast(refusal(e));
+      toast(refusal(e, t));
       setBusy(false);
       setAgain(n => n + 1);
     }
@@ -131,6 +132,7 @@ export function ShortageEdit({ o, onClose, onDone, onStale }: { o: OrderView; on
 /** Only the dishes that can be ordered this minute; the ones already in the order have their own + button. */
 function AddDish({ restaurantId, hide, onPick, onClose }: { restaurantId: string; hide: Set<string>; onPick: (p: Product, unitSom: number) => void; onClose: () => void }) {
   const menu = useLoad(signal => api.menu(restaurantId, signal), [restaurantId]);
+  const t = textOf(menu.data?.restaurant.kind);
   const [cat, setCat] = useState<string | null>(null);
   const all = (menu.data?.products ?? []).filter(p => p.isAvailable && !hide.has(p.id));
   const cats = (menu.data?.categories ?? []).filter(c => all.some(p => p.categoryId === c.id));

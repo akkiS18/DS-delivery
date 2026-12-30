@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_COLORS, CATEGORY_ART, categoryArtKey, isShopMenu, normalizeCategoryName } from '../src/lib/categoryArt';
+import { CARD_COLORS, CATEGORY_ART, categoryArtKey, normalizeCategoryName } from '../src/lib/categoryArt';
 
 describe('categoryArtKey', () => {
   it('picks the picture for the category names our restaurants use', () => {
@@ -60,14 +60,6 @@ describe('categoryArtKey', () => {
   it('leaves the names of restaurants alone', () => {
     const cases: Array<[string, string]> = [['Non va choy', 'bread'], ['Kofe va choy', 'coffee'], ['Pishloqli pitsa', 'pizza'], ['File va qanotcha', 'chicken'], ['Pirojniylar', 'dessert'], ['Bolalar uchun', 'dish'], ['Mevalar', 'fruit']];
     for (const [name, key] of cases) expect([name, categoryArtKey(name)]).toEqual([name, key]);
-  });
-
-  it('knows a shop from a restaurant by its groups', () => {
-    expect(isShopMenu(SHOP.map(([name]) => name))).toBe(true);
-    expect(isShopMenu(['AKSIYA', 'Shokoladlar', 'Yormalar va dukkaklilar', 'Un, makaron, lapsha', 'Konservalar', 'Kir yuvish vositalari'])).toBe(true); // Asl Market
-    expect(isShopMenu(['1-taom', '2-taom', 'Somsa', 'Shashlik', 'Salatlar', 'Ichimliklar', 'Non va choy', 'Desert', 'Mevalar', 'Zakuska'])).toBe(false); // Turon
-    expect(isShopMenu(['Tortlar', 'Pirojniylar', 'Non va patir'])).toBe(false);
-    expect(isShopMenu([])).toBe(false);
   });
 
   it('normalizes apostrophes, case and punctuation', () => {

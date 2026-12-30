@@ -7,10 +7,17 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum RestaurantKind {
+  RESTAURANT
+  SHOP
+}
+
 model Restaurant {
   id                  String                @id @default(cuid())
   slug                String                @unique
   name                String
+  /// What customers call it (owner request 2026-12-30): "restoran" or "do‘kon". Words and the home list only; orders and money are the same.
+  kind                RestaurantKind        @default(RESTAURANT)
   isActive            Boolean               @default(true)
   isPaused            Boolean               @default(false)
   /// Timed pause (owner decision 2026-12-22): the restaurant opens again by itself at this moment; NULL = until somebody switches it on.

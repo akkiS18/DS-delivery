@@ -1,6 +1,8 @@
 import { effectiveTotalSom } from '../modules/order-shortage/state.js';
 import type { Telegraf } from 'telegraf';
+import type { RestaurantKind } from '@prisma/client';
 import { db } from '../lib/db.js';
+import { placeText } from '../lib/place-kind.js';
 import { MAX_ATTEMPTS, notificationKey, sendOnce, type NotifyOutcome, type Sender } from '../lib/notify-once.js';
 import { customerStage, platformLineOf } from '../modules/miniapp/views.js';
 import { closeReasonNote, customerCloseReason } from '../modules/restaurant/close-reason.js';
@@ -36,7 +38,7 @@ export interface CardOrder {
   rejectReason: string | null; cancelReason: string | null;
   shortages?: Array<{ status: string; refundSom: number; extraSom: number }>;
   totalSom: number; feeRuleCode: string | null; serviceFeeSom: number | null; courierFeeSom: number | null; taxiFareSom?: number | null; fareOnCardSom?: number | null; deliveryPreference?: string;
-  restaurant: { name: string; pickupAddress: string | null };
+  restaurant: { name: string; kind?: RestaurantKind; pickupAddress: string | null };
   payment: { status: string; method: string } | null;
   taxiDispatches: Array<{ status: string }>;
   courierDeliveries: Array<{ status: string }>;
@@ -84,13 +86,14 @@ function progress(o: CardOrder, state: CardState): string[] {
   const at = STEP[state];
   if (!at) return [];
   const pickup = o.deliveryMode === 'PICKUP';
-  const steps = [o.payment?.method === 'CASH' ? 'Qabul qilindi' : 'To‘landi', 'Tayyorlanmoqda', pickup ? 'Olib ketishga tayyor' : 'Yo‘lda', pickup ? 'Berildi' : 'Yetkazildi'];
+  const steps = [o.payment?.method === 'CASH' ? 'Qabul qilindi' : 'To‘landi', o.restaurant.kind === 'SHOP' ? 'Yig‘ilmoqda' : 'Tayyorlanmoqda', pickup ? 'Olib ketishga tayyor' : 'Yo‘lda', pickup ? 'Berildi' : 'Yetkazildi'];
   return steps.map((name, i) => (i + 1 < at || at === steps.length ? `✅ ${name}` : i + 1 === at ? (at === 1 ? `✅ <b>${name}</b>` : `🟢 <b>${name}</b>`) : `⚪️ ${name}`));
 }
 
 /** `news` replaces the headline when the card is first sent: the exact text the customer always got for that status. */
 export function renderOrderCard(o: CardOrder, news?: string): string {
   const state = cardState(o);
+  const kind = o.restaurant.kind ?? 'RESTAURANT';
   const shown = o.items.slice(0, MAX_LINES);
   const platform = platformLineOf(o.feeRuleCode, o.serviceFeeSom);
   const steps = progress(o, state);
@@ -100,15 +103,15 @@ export function renderOrderCard(o: CardOrder, news?: string): string {
   const way = o.deliveryMode === 'COURIER' && o.courierFeeSom !== null && atDoor === null ? o.courierFeeSom : onCard;
   const door = atDoor === null || onCard === null ? atDoor : atDoor > onCard ? atDoor - onCard : null;
   return [
-    escapeHtml(news ?? headline(o, state)),
+    escapeHtml(news ?? placeText(kind, headline(o, state))),
     '',
-    `🍽 <b>${escapeHtml(o.restaurant.name)}</b>`,
+    `${kind === 'SHOP' ? '🛒' : '🍽'} <b>${escapeHtml(o.restaurant.name)}</b>`,
     ...shown.map(i => `${i.quantity} × ${escapeHtml(i.name.slice(0, 80))} — ${i.subtotalSom > 0 ? som(i.subtotalSom) : 'bepul'}`),
     ...(o.items.length > shown.length ? [`… yana ${o.items.length - shown.length} xil`] : []),
     ...(platform && platform.chargedSom > 0 ? [`Platforma xizmati — ${som(platform.chargedSom)}`] : []),
     ...(way !== null ? [`Yetkazish — ${som(way)}`] : []),
     `<b>Jami: ${som(effectiveTotalSom(o) + (way ?? 0))}</b>`,
-    ...(o.payment?.method === 'CASH' && state !== 'DONE' && state !== 'CANCELLED' ? [`💵 Naqd: ${o.deliveryMode === 'PICKUP' ? 'restoran kassasiga' : o.deliveryMode === 'COURIER' ? 'kuryerga' : o.deliveryMode === 'SELF' ? 'restoran xodimiga' : 'haydovchiga'} berasiz.`] : []),
+    ...(o.payment?.method === 'CASH' && state !== 'DONE' && state !== 'CANCELLED' ? [placeText(kind, `💵 Naqd: ${o.deliveryMode === 'PICKUP' ? 'restoran kassasiga' : o.deliveryMode === 'COURIER' ? 'kuryerga' : o.deliveryMode === 'SELF' ? 'restoran xodimiga' : 'haydovchiga'} berasiz.`)] : []),
     ...(door !== null && (o.deliveryMode === 'TAXI' || o.deliveryMode === 'COURIER') ? [onCard === null ? `Yo‘l haqi ${som(door)}, uni kuryerga berasiz.` : `Manzil o‘zgargani uchun kuryerga yana ${som(door)} berasiz.`] : o.deliveryMode === 'TAXI' && way === null ? ['Taksi haqi bunga kirmaydi.'] : []),
     ...(steps.length ? ['', ...steps] : []),
   ].join('\n');
@@ -117,7 +120,7 @@ export function renderOrderCard(o: CardOrder, news?: string): string {
 const stateSelect = {
   id: true, code: true, status: true, deliveryMode: true, prepChosenMinutes: true, rejectReason: true, cancelReason: true,
   totalSom: true, feeRuleCode: true, serviceFeeSom: true, courierFeeSom: true, taxiFareSom: true, fareOnCardSom: true, deliveryPreference: true,
-  restaurant: { select: { name: true, pickupAddress: true } },
+  restaurant: { select: { name: true, kind: true, pickupAddress: true } },
   customer: { select: { telegramUserId: true } },
   shortages: { select: { status: true, refundSom: true, extraSom: true } },
   payment: { select: { status: true, method: true } },

@@ -6,6 +6,8 @@
 export const RU: Record<string, string> = {
   // ---- navigation / common
   'Restoranlar': 'Рестораны',
+  'Do‘konlar': 'Магазины',
+  'Restoran va do‘konlar · {n}': 'Рестораны и магазины · {n}',
   'Savat': 'Корзина',
   'Yordam': 'Помощь',
   'Profil': 'Профиль',
@@ -57,7 +59,7 @@ export const RU: Record<string, string> = {
   'Bu ilova faqat Telegram ichida ishlaydi. Botdagi “Buyurtma berish” tugmasini bosing.': 'Это приложение работает только внутри Telegram. Нажмите кнопку «Заказать» в боте.',
 
   // ---- home / menu
-  'Taom yoki restoran qidirish': 'Поиск блюда или ресторана',
+  'Taom, restoran yoki do‘kon': 'Блюдо, ресторан или магазин',
   'Bugun nima yeymiz?': 'Что поедим сегодня?',
   'Tozalash': 'Очистить',
   'Kamida 2 ta harf yozing': 'Введите не менее 2 букв',
@@ -67,7 +69,6 @@ export const RU: Record<string, string> = {
   'Keyinroq qaytib keling.': 'Загляните позже.',
   'Boshqa taomlar': 'Другие блюда',
   'Taomlar': 'Блюда',
-  'Boshqa mahsulotlar': 'Другие товары',
   'Chegirmalar': 'Скидки',
   'Toifalar': 'Категории',
   'Buyurtmalar': 'Заказы',
@@ -96,7 +97,6 @@ export const RU: Record<string, string> = {
   '{n} ta oldingi buyurtma': 'Прошлых заказов: {n}',
   'Nimani tanlaysiz?': 'Что выберете?',
   '{n} ta taom': 'Блюд: {n}',
-  '{n} ta mahsulot': 'Товаров: {n}',
   'Bu toifada mahsulot yo‘q': 'В этой категории нет блюд',
   'Mavjud emas': 'Нет в наличии',
   'Tugab qoldi': 'Закончилось',
@@ -507,8 +507,9 @@ export const RU: Record<string, string> = {
   'Avto': 'Авто',
   'Kunduzgi': 'Светлая',
   'Tungi': 'Тёмная',
-  'Taomlar · {n}': 'Блюда · {n}',
+  'Taom va mahsulotlar · {n}': 'Блюда и товары · {n}',
   'Restoranlar · {n}': 'Рестораны · {n}',
+  'Do‘konlar · {n}': 'Магазины · {n}',
   '{n} tasi hozir ochiq': 'Сейчас открыто: {n}',
   // "O‘zim olib ketaman" (pickup, 2026-11-22)
   'O‘zim olib ketaman': 'Заберу сам',
@@ -784,8 +785,8 @@ export const RU: Record<string, string> = {
   'DS jamoasi javob beradi': 'Отвечает команда DS',
   'Oxirgi 3 kunda yetkazilgan buyurtmalar.': 'Заказы, доставленные за последние 3 дня.',
   'Buyurtmasiz yozish': 'Написать без заказа',
-  'Qaysi restoranga yozasiz?': 'Какому ресторану пишете?',
-  'Restoranlar bilan': 'С ресторанами',
+  'Kimga yozasiz?': 'Кому пишете?',
+  'Restoran va do‘konlar bilan': 'С ресторанами и магазинами',
   'Restoran:': 'Ресторан:',
   'Bahoyingiz qabul qilindi': 'Ваша оценка принята',
   'Nima bo‘lganini restoranga yozasizmi? Ular shu yerda javob beradi.': 'Написать ресторану, что случилось? Они ответят здесь.',

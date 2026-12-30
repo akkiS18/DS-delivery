@@ -5,7 +5,7 @@ import { COURIER_FOR_OLD_APP, oldAppStage } from '../courier/old-app.js';
 import { WHOLE_REFUND } from '../refunds/workflow.js';
 import { shortageSelect, shortageView } from '../order-shortage/state.js';
 import { effectiveTotalSom } from '../order-shortage/state.js';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, RestaurantKind } from '@prisma/client';
 import { reorderLines } from './reorder.js';
 import { db } from '../../lib/db.js';
 import { customerWhere, type CustomerOwner } from '../../lib/customer-owner.js';
@@ -31,8 +31,8 @@ import { customerCloseReason } from '../restaurant/close-reason.js';
 /** What the Mini App is allowed to see. Built from real backend rows only; nothing here is demo data. */
 
 // ------------------------------------------------------------------------------------------------ restaurants and menu
-const cardSelect = { id: true, slug: true, name: true, isPaused: true, pausedUntil: true, workingHours: true, timezone: true, defaultPrepMinutes: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } } as const;
-type CardRow = { id: string; slug: string; name: string; isPaused: boolean; pausedUntil: Date | null; workingHours: Prisma.JsonValue | null; timezone: string; defaultPrepMinutes: number; pickupLat: number | null; pickupLng: number | null; image: { version: number } | null; logo?: { version: number } | null; cover?: { version: number } | null };
+const cardSelect = { id: true, slug: true, name: true, kind: true, isPaused: true, pausedUntil: true, workingHours: true, timezone: true, defaultPrepMinutes: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } } as const;
+type CardRow = { id: string; slug: string; name: string; kind: RestaurantKind; isPaused: boolean; pausedUntil: Date | null; workingHours: Prisma.JsonValue | null; timezone: string; defaultPrepMinutes: number; pickupLat: number | null; pickupLng: number | null; image: { version: number } | null; logo?: { version: number } | null; cover?: { version: number } | null };
 
 /** The restaurant card the app shows (open state computed now, rating if there is one). */
 async function toCards(rows: CardRow[], now: Date) {
@@ -41,7 +41,7 @@ async function toCards(rows: CardRow[], now: Date) {
     const hours = openState(r, now);
     const isOpen = !r.isPaused && hours.open;
     return {
-      id: r.id, slug: r.slug, name: r.name, isOpen,
+      id: r.id, slug: r.slug, name: r.name, kind: r.kind, isOpen,
       closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS',
       opensNext: r.isPaused ? pauseOpensNext(r, now) : !hours.open ? hours.opensNext : null,
       closesAt: isOpen && hours.open ? hours.closesAt : null,
@@ -100,7 +100,7 @@ export const restaurantImageUrl = (id: string, version: number | undefined, logo
 export async function restaurantMenu(idOrSlug: string, now = new Date()) {
   const r = await db.restaurant.findFirst({
     where: { isActive: true, OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
-    select: { id: true, slug: true, name: true, isPaused: true, pausedUntil: true, workingHours: true, timezone: true, defaultPrepMinutes: true, reservationsEnabled: true, reservationDepositSom: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } },
+    select: { id: true, slug: true, name: true, kind: true, isPaused: true, pausedUntil: true, workingHours: true, timezone: true, defaultPrepMinutes: true, reservationsEnabled: true, reservationDepositSom: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } },
   });
   if (!r) return null;
   const [categories, products] = await Promise.all([
@@ -122,7 +122,7 @@ export async function restaurantMenu(idOrSlug: string, now = new Date()) {
   const clock = saleClock(r, now);
   const sale = new Map(products.map(p => [p.id, saleState(p, clock)]));
   return {
-    restaurant: { id: r.id, slug: r.slug, name: r.name, isOpen, closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS', opensNext: r.isPaused ? pauseOpensNext(r, now) : !hours.open ? hours.opensNext : null, closesAt: isOpen && hours.open ? hours.closesAt : null, prepMinutes: r.defaultPrepMinutes, imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version, r.cover?.version), rating: (await publicRatings([r.id])).get(r.id) ?? null, latestReview: await latestReview(r.id),
+    restaurant: { id: r.id, slug: r.slug, name: r.name, kind: r.kind, isOpen, closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS', opensNext: r.isPaused ? pauseOpensNext(r, now) : !hours.open ? hours.opensNext : null, closesAt: isOpen && hours.open ? hours.closesAt : null, prepMinutes: r.defaultPrepMinutes, imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version, r.cover?.version), rating: (await publicRatings([r.id])).get(r.id) ?? null, latestReview: await latestReview(r.id),
       // Table reservations: present only while the restaurant takes them (the deposit is what the customer pays to the restaurant's card).
       reservation: r.reservationsEnabled ? { depositSom: r.reservationDepositSom } : null },
     categories: categories.map(({ image, ...c }) => ({ ...c, imageUrl: image ? `/api/v1/miniapp/categories/${c.id}/image?v=${image.version}` : null })),
@@ -215,7 +215,7 @@ export function customerStage(
 }
 
 const orderInclude = {
-  restaurant: { select: { id: true, name: true, defaultPrepMinutes: true, pickupPhone: true, pickupAddress: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } } },
+  restaurant: { select: { id: true, name: true, kind: true, defaultPrepMinutes: true, pickupPhone: true, pickupAddress: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } } },
   taxiCompany: { select: { id: true } },
   items: { where: { supersededAt: null }, select: { id: true, productId: true, name: true, unitSom: true, quantity: true, subtotalSom: true, product: { select: { isPackaging: true, imageUrl: true, image: { select: { version: true } } } } } },
   // number: the approved payee number the customer is shown (payeeNumber() needs it; without it the screen says "not configured").
@@ -348,6 +348,8 @@ export function customerOrderView(o: CustomerOrderRow, now = new Date()) {
     /** What "Shu buyurtmani takrorlash" puts back in the basket. */
     reorder: reorderLines(o.items),
     restaurantName: o.restaurant.name,
+    /** RESTAURANT or SHOP: which words the app uses. */
+    restaurantKind: o.restaurant.kind,
     /** The restaurant's photo (round logo on the order screen); null = none. */
     restaurantImageUrl: restaurantImageUrl(o.restaurant.id, o.restaurant.image?.version, o.restaurant.logo?.version, o.restaurant.cover?.version),
     /** The restaurant's own number, shown where the customer must contact it (a payment that cannot be matched automatically). */
@@ -465,6 +467,6 @@ export async function listCustomerOrders(owner: CustomerOwner, limit = 20) {
   });
   return rows.map(r => {
     const v = customerOrderView(r);
-    return { /** A dish ran out: the order waits for this customer's answer (or for the difference). */ needsAnswer: v.shortage?.state === 'ASKED' || v.shortage?.state === 'PAYING', id: v.id, code: v.code, status: v.status, stage: v.stage, createdAt: v.createdAt, restaurantId: r.restaurantId, reorder: reorderLines(r.items), restaurantName: v.restaurantName, restaurantImageUrl: v.restaurantImageUrl, foodTotalSom: v.foodTotalSom, deliveryFeeSom: v.delivery.feeSom, itemsCount: v.items.reduce((n, i) => n + i.quantity, 0), itemsPreview: v.items.slice(0, 3).map(i => ({ name: i.name, quantity: i.quantity })), itemsMore: Math.max(0, v.items.length - 3), serverNow: v.serverNow, prep: v.prep, taxi: v.taxi, courier: v.courier, method: v.payment?.method ?? 'CARD', deliveryMode: v.deliveryMode, rating: v.rating?.stars ?? null, canRate: v.canRate, rateUntil: v.rateUntil };
+    return { /** A dish ran out: the order waits for this customer's answer (or for the difference). */ needsAnswer: v.shortage?.state === 'ASKED' || v.shortage?.state === 'PAYING', id: v.id, code: v.code, status: v.status, stage: v.stage, createdAt: v.createdAt, restaurantId: r.restaurantId, reorder: reorderLines(r.items), restaurantName: v.restaurantName, restaurantKind: v.restaurantKind, restaurantImageUrl: v.restaurantImageUrl, foodTotalSom: v.foodTotalSom, deliveryFeeSom: v.delivery.feeSom, itemsCount: v.items.reduce((n, i) => n + i.quantity, 0), itemsPreview: v.items.slice(0, 3).map(i => ({ name: i.name, quantity: i.quantity })), itemsMore: Math.max(0, v.items.length - 3), serverNow: v.serverNow, prep: v.prep, taxi: v.taxi, courier: v.courier, method: v.payment?.method ?? 'CARD', deliveryMode: v.deliveryMode, rating: v.rating?.stars ?? null, canRate: v.canRate, rateUntil: v.rateUntil };
   });
 }

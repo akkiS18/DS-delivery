@@ -78,7 +78,7 @@ export interface ReviewView { id: string; stars: number; note: string; reasons: 
 
 /** The reviews screen: the numbers, one page of texts (newest first) and the caller's own review. `null` = no such restaurant. */
 export async function restaurantReviews(idOrSlug: string, customerId: string | null, cursor?: string, tx: Tx = db) {
-  const restaurant = await tx.restaurant.findFirst({ where: { isActive: true, OR: [{ id: idOrSlug }, { slug: idOrSlug }] }, select: { id: true, name: true } });
+  const restaurant = await tx.restaurant.findFirst({ where: { isActive: true, OR: [{ id: idOrSlug }, { slug: idOrSlug }] }, select: { id: true, name: true, kind: true } });
   if (!restaurant) return null;
   const where = { restaurantId: restaurant.id, note: { not: null }, ...VISIBLE } satisfies Prisma.RestaurantReviewWhereInput;
   // An unknown cursor (hidden meanwhile, or made up) starts from the beginning.

@@ -6,9 +6,9 @@ import { api, ApiError } from '../lib/api';
 import { clock, newKey } from '../lib/format';
 import type { Route } from '../lib/router';
 import { TICKET_MAX } from '../lib/support';
-import type { FeedbackThread } from '../lib/types';
+import type { FeedbackThread, PlaceKind } from '../lib/types';
 import { useApp } from '../state';
-import { t } from '../i18n';
+import { textOf } from '../i18n';
 
 const POLL_MS = 5_000;
 
@@ -19,7 +19,8 @@ const POLL_MS = 5_000;
 export function Feedback({ id, orderId, restaurantId, go }: { id?: string | undefined; orderId?: string | undefined; restaurantId?: string | undefined; go: (r: Route, o?: { replace?: boolean }) => void }) {
   const { toast } = useApp();
   const [thread, setThread] = useState<FeedbackThread | null>(null);
-  const [about, setAbout] = useState<{ name: string; code: string | null } | null>(null); // a conversation that has not started yet
+  const [about, setAbout] = useState<{ name: string; code: string | null; kind: PlaceKind | undefined } | null>(null); // a conversation that has not started yet
+  const t = textOf(thread?.chat.restaurantKind ?? about?.kind);
   const [error, setError] = useState<ApiError | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,7 +38,7 @@ export function Feedback({ id, orderId, restaurantId, go }: { id?: string | unde
         const open = order?.chatId ?? place?.chatId;
         if (open) { go({ name: 'feedback', id: open }, { replace: true }); return; }
         if (!order && !place) { setError(new ApiError(404, 'NOT_FOUND')); return; }
-        setAbout(order ? { name: order.restaurantName, code: order.code } : { name: place!.name, code: null });
+        setAbout(order ? { name: order.restaurantName, code: order.code, kind: order.restaurantKind } : { name: place!.name, code: null, kind: place!.kind });
       }
       setError(null);
     } catch (e) { if ((e as { name?: string }).name !== 'AbortError') setError(e instanceof ApiError ? e : new ApiError(0, 'NETWORK')); }

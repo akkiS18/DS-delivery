@@ -5,7 +5,8 @@ import { Button, Sheet } from './ui';
 import { api, ApiError } from '../lib/api';
 import { haptic } from '../lib/telegram';
 import { useApp } from '../state';
-import { t } from '../i18n';
+import { textOf } from '../i18n';
+import type { PlaceKind } from '../lib/types';
 
 const stop = (e: MouseEvent | KeyboardEvent) => e.stopPropagation();
 
@@ -13,7 +14,8 @@ const stop = (e: MouseEvent | KeyboardEvent) => e.stopPropagation();
  * The rating line on a delivered order's card: "Restoran taomini baholang" with five tappable stars. A star opens the review form (2026-12-22: also for
  * 4-5 stars, so that a text can be added). After the 24 h window the given rating is shown but cannot be changed. Nothing here ever pops up on its own.
  */
-export function RateRow({ orderId, rating, canRate, onSaved }: { orderId: string; rating: number | null; canRate: boolean; onSaved: () => void }) {
+export function RateRow({ orderId, kind, rating, canRate, onSaved }: { orderId: string; kind?: PlaceKind | undefined; rating: number | null; canRate: boolean; onSaved: () => void }) {
+  const t = textOf(kind);
   const { toast } = useApp();
   const [picked, setPicked] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);

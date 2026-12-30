@@ -5,7 +5,7 @@ import { planReorder } from './reorder';
 import { confirmDialog } from './telegram';
 import type { Route } from './router';
 import { useApp } from '../state';
-import { t } from '../i18n';
+import { t, textOf } from '../i18n';
 
 /** What a repeat needs from a past order (a list row or the order screen). */
 export interface Reorderable { id: string; restaurantId?: string | undefined; reorder?: Array<{ productId: string; quantity: number }> | undefined }
@@ -20,6 +20,7 @@ export function useReorder(go: (r: Route) => void) {
     setBusy(o.id);
     try {
       const menu = await api.menu(o.restaurantId);
+      const t = textOf(menu.restaurant.kind);
       if (!menu.restaurant.isOpen) { toast(t('Restoran hozir yopiq')); go({ name: 'menu', id: o.restaurantId }); return; }
       const plan = planReorder(menu, o.reorder);
       if (plan.adds.length === 0) { toast(t('Bu taomlar endi menyuda yo‘q')); go({ name: 'menu', id: o.restaurantId }); return; }
@@ -29,7 +30,7 @@ export function useReorder(go: (r: Route) => void) {
       if (menu.pricing) dispatch({ type: 'pricing', pricing: menu.pricing });
       for (const { product, quantity } of plan.adds) {
         for (let i = 0; i < quantity; i++) {
-          dispatch({ type: 'add', restaurantId: menu.restaurant.id, restaurantName: menu.restaurant.name, product: { id: product.id, name: product.name, priceSom: product.priceSom, packaging: product.packaging ?? null, description: product.description, oldPriceSom: product.oldPriceSom ?? null, imageUrl: product.imageUrl ?? null } });
+          dispatch({ type: 'add', restaurantId: menu.restaurant.id, restaurantName: menu.restaurant.name, restaurantKind: menu.restaurant.kind, product: { id: product.id, name: product.name, priceSom: product.priceSom, packaging: product.packaging ?? null, description: product.description, oldPriceSom: product.oldPriceSom ?? null, imageUrl: product.imageUrl ?? null } });
         }
       }
       dispatch(catalogAction(menu));

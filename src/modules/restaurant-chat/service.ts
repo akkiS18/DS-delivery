@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type RestaurantKind } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { REASON_LABEL } from '../ratings/service.js';
 import { requireAdmin } from '../support/service.js';
@@ -35,13 +35,13 @@ const scope = (v: Viewer): Prisma.RestaurantChatWhereInput =>
   v.as === 'RESTAURANT' ? { restaurantId: v.restaurantId, status: { not: 'MOVED' } } : v.as === 'CUSTOMER' ? { customerId: v.customerId, kind: 'FEEDBACK' } : {};
 
 export interface ChatRow {
-  id: string; kind: ChatKind; status: string; restaurantId: string; restaurantName: string; orderId: string | null; orderCode: string | null;
+  id: string; kind: ChatKind; status: string; restaurantId: string; restaurantName: string; restaurantKind: RestaurantKind; orderId: string | null; orderCode: string | null;
   lastText: string; lastFrom: ChatSender; lastAt: string; unread: number; /** A "call me" nobody has answered yet. */ callWaiting: boolean;
 }
 const PREVIEW = 140;
 const rowSelect = {
   id: true, kind: true, status: true, restaurantId: true, orderId: true, lastAt: true, restaurantSeenAt: true, otherSeenAt: true, createdAt: true,
-  restaurant: { select: { name: true } }, order: { select: { code: true } },
+  restaurant: { select: { name: true, kind: true } }, order: { select: { code: true } },
   messages: { orderBy: { createdAt: 'desc' as const }, take: 30, select: { sender: true, text: true, createdAt: true, callState: true } },
 } satisfies Prisma.RestaurantChatSelect;
 type RowSource = Prisma.RestaurantChatGetPayload<{ select: typeof rowSelect }>;
@@ -52,7 +52,7 @@ export function toChatRow(c: RowSource, v: Viewer): ChatRow {
   const seen = v.as === 'RESTAURANT' ? c.restaurantSeenAt : c.otherSeenAt;
   const last = c.messages[0];
   return {
-    id: c.id, kind: c.kind as ChatKind, status: c.status, restaurantId: c.restaurantId, restaurantName: c.restaurant.name, orderId: c.orderId, orderCode: c.order?.code ?? null,
+    id: c.id, kind: c.kind as ChatKind, status: c.status, restaurantId: c.restaurantId, restaurantName: c.restaurant.name, restaurantKind: c.restaurant.kind, orderId: c.orderId, orderCode: c.order?.code ?? null,
     lastText: (last?.text ?? '').slice(0, PREVIEW), lastFrom: (last?.sender ?? 'RESTAURANT') as ChatSender, lastAt: c.lastAt.toISOString(),
     unread: v.as === 'ADMIN' && c.kind === 'FEEDBACK' ? 0 : c.messages.filter(m => m.sender !== mine && (!seen || m.createdAt > seen)).length,
     callWaiting: c.messages.some(m => m.callState === 'WAITING'),
@@ -73,7 +73,7 @@ export interface ChatMessageView {
   call: { phone: string; state: 'WAITING' | 'DONE' | 'CANCELLED' } | null;
 }
 export interface ChatThread {
-  chat: { id: string; kind: ChatKind; status: string; restaurantId: string; restaurantName: string; restaurantPhone: string | null; orderId: string | null; orderCode: string | null; createdAt: string; ticketId: string | null };
+  chat: { id: string; kind: ChatKind; status: string; restaurantId: string; restaurantName: string; restaurantKind: RestaurantKind; restaurantPhone: string | null; orderId: string | null; orderCode: string | null; createdAt: string; ticketId: string | null };
   order: { id: string; code: string; status: string; totalSom: number; items: string } | null;
   /** The customer's stars for this order, for a FEEDBACK conversation. */
   rating: { stars: number; reasons: string[]; note: string | null } | null;
@@ -86,7 +86,7 @@ export async function chatThread(v: Viewer, chatId: string): Promise<ChatThread 
     where: { id: chatId, ...scope(v) },
     select: {
       id: true, kind: true, status: true, restaurantId: true, ticketId: true, createdAt: true, restaurantSeenAt: true, otherSeenAt: true,
-      restaurant: { select: { name: true, pickupPhone: true } },
+      restaurant: { select: { name: true, kind: true, pickupPhone: true } },
       order: { select: { id: true, code: true, status: true, totalSom: true,
         items: { where: { supersededAt: null }, orderBy: { id: 'asc' }, select: { name: true, quantity: true } }, rating: { select: { stars: true, reasons: true, note: true } } } },
       messages: { orderBy: { createdAt: 'desc' }, take: 300, select: { id: true, sender: true, actorId: true, actorName: true, text: true, topic: true, createdAt: true, phone: true, callState: true } },
@@ -98,7 +98,7 @@ export async function chatThread(v: Viewer, chatId: string): Promise<ChatThread 
   }
   const showPhone = v.as === 'ADMIN' && c.kind === 'DS';
   return {
-    chat: { id: c.id, kind: c.kind as ChatKind, status: c.status, restaurantId: c.restaurantId, restaurantName: c.restaurant.name, restaurantPhone: showPhone ? c.restaurant.pickupPhone : null,
+    chat: { id: c.id, kind: c.kind as ChatKind, status: c.status, restaurantId: c.restaurantId, restaurantName: c.restaurant.name, restaurantKind: c.restaurant.kind, restaurantPhone: showPhone ? c.restaurant.pickupPhone : null,
       orderId: c.order?.id ?? null, orderCode: c.order?.code ?? null, createdAt: c.createdAt.toISOString(), ticketId: v.as === 'RESTAURANT' ? null : c.ticketId },
     order: c.order ? { id: c.order.id, code: c.order.code, status: c.order.status, totalSom: c.order.totalSom, items: c.order.items.map(i => `${i.quantity}× ${i.name}`).join(', ') } : null,
     rating: c.kind === 'FEEDBACK' && c.order?.rating ? { stars: c.order.rating.stars, reasons: c.order.rating.reasons.map(r => REASON_LABEL[r as keyof typeof REASON_LABEL] ?? r), note: c.order.rating.note } : null,

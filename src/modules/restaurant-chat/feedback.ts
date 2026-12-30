@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type RestaurantKind } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { addAppCustomerMessage } from '../support/conversation.js';
 import { createAppTicket } from '../support/service.js';
@@ -22,20 +22,20 @@ const eligibleOrder = (customerId: string, now: Date): Prisma.OrderWhereInput =>
 };
 
 export interface FeedbackOptions {
-  orders: Array<{ id: string; code: string; restaurantName: string; deliveredAt: string; items: string; chatId: string | null }>;
-  restaurants: Array<{ id: string; name: string; chatId: string | null }>;
+  orders: Array<{ id: string; code: string; restaurantName: string; restaurantKind: RestaurantKind; deliveredAt: string; items: string; chatId: string | null }>;
+  restaurants: Array<{ id: string; name: string; kind: RestaurantKind; chatId: string | null }>;
 }
 /** What the customer may choose from; both empty = the question "about what?" is not asked at all. */
 export async function feedbackOptions(customerId: string, now = new Date()): Promise<FeedbackOptions> {
   if (!feedbackEnabled()) return { orders: [], restaurants: [] };
   const [orders, restaurants, open] = await Promise.all([
     db.order.findMany({ where: { ...eligibleOrder(customerId, now), restaurant: reachable(now) }, orderBy: { updatedAt: 'desc' }, take: 10,
-      select: { id: true, code: true, updatedAt: true, events: { where: { toStatus: 'COMPLETED' }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } }, restaurant: { select: { name: true } }, items: { where: { supersededAt: null }, orderBy: { id: 'asc' }, select: { name: true, quantity: true } } } }),
-    db.restaurant.findMany({ where: reachable(now), orderBy: { name: 'asc' }, select: { id: true, name: true } }),
+      select: { id: true, code: true, updatedAt: true, events: { where: { toStatus: 'COMPLETED' }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } }, restaurant: { select: { name: true, kind: true } }, items: { where: { supersededAt: null }, orderBy: { id: 'asc' }, select: { name: true, quantity: true } } } }),
+    db.restaurant.findMany({ where: reachable(now), orderBy: { name: 'asc' }, select: { id: true, name: true, kind: true } }),
     db.restaurantChat.findMany({ where: { kind: 'FEEDBACK', customerId, status: 'OPEN' }, select: { id: true, orderId: true, restaurantId: true } }),
   ]);
   return {
-    orders: orders.map(o => ({ id: o.id, code: o.code, restaurantName: o.restaurant.name, deliveredAt: (o.events[0]?.createdAt ?? o.updatedAt).toISOString(),
+    orders: orders.map(o => ({ id: o.id, code: o.code, restaurantName: o.restaurant.name, restaurantKind: o.restaurant.kind, deliveredAt: (o.events[0]?.createdAt ?? o.updatedAt).toISOString(),
       items: o.items.map(i => `${i.quantity}× ${i.name}`).join(', '), chatId: open.find(c => c.orderId === o.id)?.id ?? null })),
     restaurants: restaurants.map(r => ({ ...r, chatId: open.find(c => c.orderId === null && c.restaurantId === r.id)?.id ?? null })),
   };

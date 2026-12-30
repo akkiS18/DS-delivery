@@ -5,7 +5,7 @@ import { cancelReasons, type CancelAnswer, type CancelOffers, type CancelReason 
 import { som } from '../lib/format';
 import { haptic } from '../lib/telegram';
 import type { OrderView } from '../lib/types';
-import { t } from '../i18n';
+import { textOf } from '../i18n';
 
 /** A sum inside a sentence: never broken in the middle of its number. */
 const sum = (n: number) => som(n).replace(/ /g, '\u00a0');
@@ -21,6 +21,7 @@ export function CancelSheet({ o, busy, canBasket, onClose, onCancel, onWay }: {
   o: OrderView; /** What is running now: every button waits for it. */ busy: 'cancel' | CancelWay | null; canBasket: boolean;
   onClose: () => void; onCancel: (answer: CancelAnswer) => void; onWay: (way: CancelWay) => void;
 }) {
+  const t = textOf(o.restaurantKind);
   const [picked, setPicked] = useState<CancelReason | null>(null);
   const [note, setNote] = useState('');
   const [offers, setOffers] = useState<CancelOffers | null>(null); // null while loading, or when it could not be loaded: the answers work without it

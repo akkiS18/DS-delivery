@@ -13,7 +13,7 @@ import { confirmDialog, haptic } from '../lib/telegram';
 import type { Route } from '../lib/router';
 import type { CheckoutIssue, QuoteResponse } from '../lib/types';
 import { useApp } from '../state';
-import { t } from '../i18n';
+import { textOf } from '../i18n';
 
 /** A plate with a fork and a spoon: the empty basket. */
 const Plate = () => (
@@ -25,6 +25,7 @@ const Plate = () => (
 
 export function Cart({ go }: { go: (r: Route) => void }) {
   const { cart, dispatch, toast } = useApp();
+  const t = textOf(cart.restaurantKind);
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -118,7 +119,7 @@ export function Cart({ go }: { go: (r: Route) => void }) {
       )}
       {error && (
         <div className="fnote bad co-note" role="alert"><Icon as={CircleAlert} size={22} /><div>
-          {error.code === 'NETWORK' ? t('Internet yo‘q. Aloqa tiklangach qayta urinib ko‘ring.') : describeCheckoutError(error).message}
+          {error.code === 'NETWORK' ? t('Internet yo‘q. Aloqa tiklangach qayta urinib ko‘ring.') : describeCheckoutError(error, cart.restaurantKind).message}
           <button type="button" className="flink" onClick={() => { setError(null); setTick(n => n + 1); }}>{t('Qayta urinish')}</button>
         </div></div>
       )}

@@ -1,5 +1,6 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
 import { db } from '../lib/db.js';
+import { placeText } from '../lib/place-kind.js';
 import { notificationKey, sendOnce, type Sender } from '../lib/notify-once.js';
 import { escapeHtml } from '../modules/legal/pages.js';
 import { isFcmEnabled, sendFcmData } from '../modules/push/fcm.js';
@@ -14,13 +15,13 @@ const names = (missing: unknown): string => (missing as Array<{ name: string }>)
 export async function deliverShortageNotices<C extends Context>(bot: Telegraf<C>, now = new Date()): Promise<void> {
   const rows = await db.orderShortage.findMany({
     where: { status: 'ASKED', askedAt: { gte: new Date(now.getTime() - FRESH_MS) }, order: { customer: { telegramUserId: { not: null } } } }, take: 50,
-    select: { id: true, missing: true, order: { select: { id: true, code: true, customer: { select: { telegramUserId: true } }, restaurant: { select: { name: true } } } } },
+    select: { id: true, missing: true, order: { select: { id: true, code: true, customer: { select: { telegramUserId: true } }, restaurant: { select: { name: true, kind: true } } } } },
   });
   for (const r of rows) {
     const o = r.order;
     await sendOnce(bot as unknown as Sender, {
       key: notificationKey('shortage-ask', r.id), kind: 'shortage-ask', chatId: o.customer.telegramUserId!, orderId: o.id,
-      text: `😔 Buyurtma <b>#${escapeHtml(o.code)}</b>: ${escapeHtml(names(r.missing))} tugab qolibdi. Uzr so‘raymiz!\nQolganini olasizmi, boshqa taom tanlaysizmi yoki bekor qilasizmi? Javobingizni kutyapmiz, taom hali tayyorlanmayapti.`,
+      text: `😔 Buyurtma <b>#${escapeHtml(o.code)}</b>: ${escapeHtml(names(r.missing))} tugab qolibdi. Uzr so‘raymiz!\n${placeText(o.restaurant.kind, 'Qolganini olasizmi, boshqa taom tanlaysizmi yoki bekor qilasizmi? Javobingizni kutyapmiz, taom hali tayyorlanmayapti.')}`,
       extra: { parse_mode: 'HTML', ...openOrderKeyboard(o.id) },
     }, now);
   }

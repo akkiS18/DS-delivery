@@ -1,4 +1,4 @@
-import { t, T } from '../i18n';
+import { t, T, textOf } from '../i18n';
 import { som } from './format';
 import type { DeliveryFare, FareReason, KnownFare, OrderView } from './types';
 
@@ -53,7 +53,8 @@ export function fareChange(x: { seen: KnownFare | null; foodSom: number; current
 }
 
 /** What the customer hands to the courier at the door, in one or two short lines. Empty = nothing to pay. */
-export function doorPay(o: Pick<OrderView, 'delivery' | 'payment' | 'foodTotalSom'>, dueSom: number): string[] {
+export function doorPay(o: Pick<OrderView, 'delivery' | 'payment' | 'foodTotalSom' | 'restaurantKind'>, dueSom: number): string[] {
+  const t = textOf(o.restaurantKind);
   const cash = o.payment?.method === 'CASH';
   const way = o.delivery.feeSom;
   if (o.delivery.onCardSom !== undefined) return o.delivery.doorSom ? [t('Unga yana {sum} berasiz', { sum: som(o.delivery.doorSom) })] : [];

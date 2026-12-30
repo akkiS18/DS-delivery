@@ -8,7 +8,7 @@ import { AverageStars, RatingLine } from '../components/Stars';
 import { Button, Empty, ErrorBox, Icon, Qty, Sheet } from '../components/ui';
 import { api } from '../lib/api';
 import { cartBase, catalogAction, qtyOf } from '../lib/cart';
-import { CATEGORY_ART, PROMO_COLORS, cardColors, categoryArtKey, isShopMenu, type ArtKey } from '../lib/categoryArt';
+import { CATEGORY_ART, PROMO_COLORS, cardColors, categoryArtKey, type ArtKey } from '../lib/categoryArt';
 import { FLAT_PRICING, referenceUnitPrice, unitPrice } from '../lib/fee';
 import { openUntilText, opensText, som } from '../lib/format';
 import { mediaUrl } from '../lib/platform';
@@ -19,7 +19,7 @@ import { confirmDialog, haptic } from '../lib/telegram';
 import { fromText, menuStartsAt, onSaleFirst, saleBadge } from '../lib/saleHours';
 import type { MenuResponse, Product } from '../lib/types';
 import { useApp, useLoad } from '../state';
-import { t } from '../i18n';
+import { t, textOf } from '../i18n';
 
 /** What the menu says under a dish about its packaging: one per unit, or (sizes) which container holds how many - the app adds them itself. */
 function packagingNote(p: NonNullable<Product['packaging']>): string {
@@ -41,6 +41,8 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
   // A dish that starts at 11:00 lights up at 11:00 on an open screen: the server says when the menu changes next. A refresh that fails keeps what is shown and tries again.
   const [fresh, setFresh] = useState<MenuResponse | null>(null);
   const data = fresh && loaded && fresh.restaurant.id === loaded.restaurant.id ? fresh : loaded;
+  const shop = data?.restaurant.kind === 'SHOP';
+  const t = textOf(data?.restaurant.kind);
   const [retry, setRetry] = useState(0);
   useEffect(() => { setFresh(null); }, [loaded]);
   useEffect(() => {
@@ -61,7 +63,6 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
     if (!data || cart.restaurantId !== data.restaurant.id) return;
     dispatch(catalogAction(data));
   }, [data, cart.restaurantId, dispatch]);
-  const shop = useMemo(() => isShopMenu((data?.categories ?? []).map(c => c.name)), [data]);
   const promoIds = useMemo(() => new Set((data?.promotions ?? []).flatMap(p => p.productIds)), [data]);
 
   // The menu opens on the categories (a grid with the restaurant's photos); a tap opens that category's dishes. The category is part of the route, so
@@ -71,10 +72,10 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
     const named = (data?.categories ?? []).map(c => ({ id: c.id, name: c.name, imageUrl: c.imageUrl ?? null, count: products.filter(p => p.categoryId === c.id).length })).filter(g => g.count > 0);
     const known = new Set((data?.categories ?? []).map(c => c.id));
     const loose = products.filter(p => !p.categoryId || !known.has(p.categoryId)).length;
-    const all = loose > 0 ? [...named, { id: OTHER_CATEGORY, name: shop ? t('Boshqa mahsulotlar') : named.length ? t('Boshqa taomlar') : t('Taomlar'), imageUrl: null, count: loose }] : named;
+    const all = loose > 0 ? [...named, { id: OTHER_CATEGORY, name: named.length ? t('Boshqa taomlar') : t('Taomlar'), imageUrl: null, count: loose }] : named;
     const offered = products.filter(p => promoIds.has(p.id)).length;
     return offered > 0 ? [{ id: PROMO_CATEGORY, name: t('Chegirmalar'), imageUrl: null, count: offered }, ...all] : all;
-  }, [data, promoIds, shop]);
+  }, [data, promoIds, t]);
   const showGrid = groups.length > 1;
   const active = showGrid ? groups.find(g => g.id === cat) ?? null : null;
   const visible = useMemo(() => {
@@ -97,14 +98,13 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
       const ok = await confirmDialog(t('Savatda boshqa restorandan mahsulotlar bor. Savatni tozalab, bu restorandan boshlaymizmi?'));
       if (!ok) return;
     }
-    dispatch({ type: 'add', restaurantId: r.id, restaurantName: r.name, product: { id: p.id, name: p.name, priceSom: p.priceSom, packaging: p.packaging ?? null, description: p.description, oldPriceSom: p.oldPriceSom ?? null, imageUrl: p.imageUrl ?? null } });
+    dispatch({ type: 'add', restaurantId: r.id, restaurantName: r.name, restaurantKind: r.kind, product: { id: p.id, name: p.name, priceSom: p.priceSom, packaging: p.packaging ?? null, description: p.description, oldPriceSom: p.oldPriceSom ?? null, imageUrl: p.imageUrl ?? null } });
   };
   const inThisCart = cart.restaurantId === r.id;
   const pricing = data.pricing ?? cart.pricing ?? FLAT_PRICING;
   const base = inThisCart ? cartBase(cart) : 0;
 
   const stateLabel = r.isOpen ? openUntilText(r.closesAt) : r.closedReason === 'PAUSED' ? t('Vaqtincha yopiq') : t('Yopiq');
-  const countText = (n: number) => (shop ? t('{n} ta mahsulot', { n }) : t('{n} ta taom', { n }));
   /** A group's picture: an offer badge, the drawing its name asks for, or (nothing fits) a plate of food; a shop gets its basket there. */
   const artOf = (g: { id: string; name: string }): ArtKey => {
     if (g.id === PROMO_CATEGORY) return 'oneplus';
@@ -194,7 +194,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
                 <button key={g.id} type="button" role="listitem" className="cat-card" style={{ '--cc': c, '--cc2': c2 } as CSSProperties} onClick={() => go?.({ name: 'menu', id, cat: g.id })}>
                   <span className="cat-card-text">
                     <span className="cat-card-name">{g.name}</span>
-                    <span className="cat-card-n">{countText(g.count)}</span>
+                    <span className="cat-card-n">{t('{n} ta taom', { n: g.count })}</span>
                   </span>
                   <svg className="cat-card-art" viewBox="0 0 120 120" aria-hidden dangerouslySetInnerHTML={{ __html: CATEGORY_ART[artOf(g)] }} />
                 </button>
@@ -206,7 +206,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
       {showGrid && active && (
         <div className="row between cat-title-row">
           <h2>{active.name}</h2>
-          <span className="sub small">{countText(active.count)}</span>
+          <span className="sub small">{t('{n} ta taom', { n: active.count })}</span>
         </div>
       )}
       {(!showGrid || active) && visible.length === 0 && <Empty icon={<Icon as={UtensilsCrossed} size={44} />} title={t('Bu toifada mahsulot yo‘q')} />}

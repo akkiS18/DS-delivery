@@ -11,7 +11,7 @@ import { itemsLine, TICKET_LABEL } from '../lib/support';
 import { STAGE_LABEL } from '../lib/order';
 import { TopicSheet } from '../components/TopicSheet';
 import type { FeedbackChat, FeedbackOptions, OrderSummary, TicketSummary } from '../lib/types';
-import { t } from '../i18n';
+import { t, T, textOf } from '../i18n';
 
 const POLL_MS = 15_000;
 
@@ -65,16 +65,16 @@ export function Support({ go }: { go: (r: Route) => void }) {
       {error &&<div className="banner warn" role="status">{t('Yangilab bo‘lmadi. Oxirgi ma’lumot ko‘rsatilmoqda.')}</div>}
 
       {chats.length > 0 && (
-        <section className="stack" aria-label={t('Restoranlar bilan')} style={{ marginBottom: 20 }}>
-          <h2 className="sec-title">{t('Restoranlar bilan')}</h2>
+        <section className="stack" aria-label={t('Restoran va do‘konlar bilan')} style={{ marginBottom: 20 }}>
+          <h2 className="sec-title">{t('Restoran va do‘konlar bilan')}</h2>
           {chats.map(c => (
             <button key={c.id} type="button" className={`tcard ${c.unread > 0 ? 'unread' : ''}`} style={{ textAlign: 'left', width: '100%' }} onClick={() => go({ name: 'feedback', id: c.id })}>
               <span className="tcard-head">
                 <span className="tcard-name">{c.orderCode ? `#${c.orderCode} • ` : ''}{c.restaurantName}</span>
                 {c.unread > 0 && <span className="tbadge new">{t('Yangi javob')}</span>}
               </span>
-              <span className="tcard-last" style={{ display: 'block' }}><b className={c.lastFrom === 'RESTAURANT' ? 'them' : ''}>{c.lastFrom === 'RESTAURANT' ? t('Restoran:') : t('Siz:')}</b> {c.lastText}</span>
-              <span className="tcard-meta" style={{ display: 'block' }}>{t('taom haqida')} • {clock(c.lastAt)}</span>
+              <span className="tcard-last" style={{ display: 'block' }}><b className={c.lastFrom === 'RESTAURANT' ? 'them' : ''}>{c.lastFrom === 'RESTAURANT' ? textOf(c.restaurantKind)(T('Restoran:')) : t('Siz:')}</b> {c.lastText}</span>
+              <span className="tcard-meta" style={{ display: 'block' }}>{textOf(c.restaurantKind)(T('taom haqida'))} • {clock(c.lastAt)}</span>
             </button>
           ))}
         </section>

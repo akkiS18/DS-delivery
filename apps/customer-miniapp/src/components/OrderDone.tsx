@@ -8,7 +8,7 @@ import { NOTE_MAX, RATING_REASONS, needsReasons, type ReasonCode } from '../lib/
 import { haptic } from '../lib/telegram';
 import type { OrderView } from '../lib/types';
 import { useApp } from '../state';
-import { t, T } from '../i18n';
+import { T, textOf } from '../i18n';
 
 const WORDS = [T('Yomon'), T('Qoniqarsiz'), T('O‘rtacha'), T('Yaxshi'), T('A’lo')];
 
@@ -16,6 +16,7 @@ const WORDS = [T('Yomon'), T('Qoniqarsiz'), T('O‘rtacha'), T('Yaxshi'), T('A�
 export function OrderDone({ o, back, info, adopt, repeat, repeating }: {
   o: OrderView; back: () => void; info: React.ReactNode; adopt: (o: OrderView) => void; repeat: (() => void) | null; repeating: boolean;
 }) {
+  const t = textOf(o.restaurantKind);
   const { toast } = useApp();
   const [stars, setStars] = useState(o.rating?.stars ?? 0);
   const [reasons, setReasons] = useState<ReasonCode[]>(() => RATING_REASONS.map(r => r.code).filter(c => o.rating?.reasons?.includes(c)));

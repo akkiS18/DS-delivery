@@ -6,7 +6,7 @@ import { heroSteps, STAGE_LABEL } from '../lib/order';
 import { groupOrders } from '../lib/orderList';
 import type { Route } from '../lib/router';
 import { useLoad } from '../state';
-import { t } from '../i18n';
+import { t, T, textOf } from '../i18n';
 
 /**
  * Home: the order that is on its way, as one dark strip above the offers (a quiet failure shows nothing). One active order opens its tracking
@@ -20,7 +20,7 @@ export function ActiveOrderStrip({ go, onActive }: { go: (r: Route) => void; onA
   useEffect(() => { onActive?.(any); }, [any, onActive]);
   if (!first) return null;
   const steps = heroSteps(first.stage, first.deliveryMode === 'PICKUP');
-  const stage = first.needsAnswer ? t('Taom tugabdi: javobingiz kerak') : t(STAGE_LABEL[first.stage]);
+  const stage = textOf(first.restaurantKind)(first.needsAnswer ? T('Taom tugabdi: javobingiz kerak') : STAGE_LABEL[first.stage]);
   const open = () => go(active.length === 1 || first.needsAnswer ? { name: 'order', id: first.id } : { name: 'orders' });
   return (
     <button type="button" className="live-strip" onClick={open}

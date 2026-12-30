@@ -6,10 +6,14 @@ export interface OpensNext { dayOffset: number; dayOfWeek: number; time: string 
  *  SOLD_OUT = its hours are over or "Bugun tugadi", OFF = switched off; null = on sale. */
 export interface SaleInfo { saleNote?: 'LATER' | 'SOLD_OUT' | 'OFF' | null; saleNext?: OpensNext | null }
 
+/** What customers call the place: "restoran" or "do‘kon". Absent on an older backend = a restaurant. */
+export type PlaceKind = 'RESTAURANT' | 'SHOP';
+
 export interface Restaurant {
   id: string;
   slug: string;
   name: string;
+  kind?: PlaceKind;
   isOpen: boolean;
   closedReason: 'PAUSED' | 'HOURS' | null;
   /** Next opening by the working hours, or the end of a timed pause (PAUSED; null = the end is not known). */
@@ -30,7 +34,7 @@ export interface Restaurant {
 /** One public review. The author is never named; `ordered` = has a delivered order from this restaurant. */
 export interface Review { id: string; stars: number; note: string; reasons: string[]; at: string; ordered: boolean; dishes: string[] }
 export interface ReviewsResponse {
-  restaurant: { id: string; name: string };
+  restaurant: { id: string; name: string; kind?: PlaceKind };
   rating: { avg: number; count: number; reviews: number } | null;
   stars: Record<1 | 2 | 3 | 4 | 5, number>;
   items: Review[];
@@ -249,6 +253,7 @@ export interface OrderView {
   closeReason?: CloseReason | null;
   createdAt: string;
   restaurantName: string;
+  restaurantKind?: PlaceKind;
   /** For "Shu buyurtmani takrorlash"; an older backend omits both. */
   restaurantId?: string;
   reorder?: Array<{ productId: string; quantity: number }>;
@@ -315,6 +320,7 @@ export interface OrderView {
 }
 
 export interface OrderSummary {
+  restaurantKind?: PlaceKind;
   /** A dish ran out and the restaurant waits for the customer. */
   needsAnswer?: boolean;
   id: string;
@@ -354,7 +360,7 @@ export interface OrderSummary {
  */
 export interface Packaging { id: string; name: string; priceSom: number; sizes?: Array<{ id: string; name: string; priceSom: number; capacity: number; /** The container's icon; null/absent = none. */ imageUrl?: string | null }> }
 export interface CartLine { productId: string; name: string; priceSom: number; quantity: number; packaging?: Packaging | null; /** What the dish is (e.g. what a set contains) and its earlier price: display only, filled from the menu. */ description?: string | null; oldPriceSom?: number | null; /** The dish's photo (undefined = a cart saved before photos were kept: read from the menu once). */ imageUrl?: string | null }
-export interface CartState { restaurantId: string | null; restaurantName: string | null; lines: CartLine[]; pricing?: PublicPricing; /** 1+1 offers of the cart's restaurant (from its menu). */ promos?: Array<{ id: string; maxFreePerOrder: number | null; productIds: string[] }> }
+export interface CartState { restaurantId: string | null; restaurantName: string | null; restaurantKind?: PlaceKind; lines: CartLine[]; pricing?: PublicPricing; /** 1+1 offers of the cart's restaurant (from its menu). */ promos?: Array<{ id: string; maxFreePerOrder: number | null; productIds: string[] }> }
 
 /** Support chat (the customer's side; the admins answer in Telegram). `lastFrom` tells whose message is newest. */
 export type TicketStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
@@ -370,17 +376,17 @@ export interface TicketThread {
 
 /** Conversations with restaurants about the food. The restaurant does not see who writes. */
 export interface FeedbackChat {
-  id: string; status: 'OPEN' | 'MOVED' | 'CLOSED'; restaurantId: string; restaurantName: string; orderId: string | null; orderCode: string | null;
+  id: string; status: 'OPEN' | 'MOVED' | 'CLOSED'; restaurantId: string; restaurantName: string; restaurantKind?: PlaceKind; orderId: string | null; orderCode: string | null;
   lastText: string; lastFrom: 'CUSTOMER' | 'RESTAURANT'; lastAt: string; unread: number;
 }
 export interface FeedbackOptions {
   /** Delivered in the last three days; chatId = already being talked about. */
-  orders: Array<{ id: string; code: string; restaurantName: string; deliveredAt: string; items: string; chatId: string | null }>;
-  restaurants: Array<{ id: string; name: string; chatId: string | null }>;
+  orders: Array<{ id: string; code: string; restaurantName: string; restaurantKind?: PlaceKind; deliveredAt: string; items: string; chatId: string | null }>;
+  restaurants: Array<{ id: string; name: string; kind?: PlaceKind; chatId: string | null }>;
 }
 export interface FeedbackThread {
   /** ticketId = the DS conversation this one was passed on to. */
-  chat: { id: string; status: 'OPEN' | 'MOVED' | 'CLOSED'; restaurantName: string; orderId: string | null; orderCode: string | null; ticketId: string | null };
+  chat: { id: string; status: 'OPEN' | 'MOVED' | 'CLOSED'; restaurantName: string; restaurantKind?: PlaceKind; orderId: string | null; orderCode: string | null; ticketId: string | null };
   messages: Array<{ id: string; from: 'CUSTOMER' | 'RESTAURANT'; text: string; at: string; seen: boolean }>;
 }
 

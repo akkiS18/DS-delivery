@@ -1,6 +1,6 @@
-import { t } from '../i18n';
+import { textOf } from '../i18n';
 import { ApiError } from './api';
-import type { CheckoutIssue, PublicPricing, QuoteLine } from './types';
+import type { CheckoutIssue, PlaceKind, PublicPricing, QuoteLine } from './types';
 import { opensText, som } from './format';
 
 export type ErrorKind = 'PRICE' | 'CLOSED' | 'UNAVAILABLE' | 'PHONE' | 'NETWORK' | 'AUTH' | 'LIMIT' | 'NO_TAXI' | 'NO_PICKUP' | 'NO_COURIER' | 'CASH' | 'VALIDATION' | 'OTHER';
@@ -17,7 +17,8 @@ export interface Described {
 }
 
 /** One place that turns every backend refusal into a customer message and the action the screen should take. */
-export function describeCheckoutError(e: unknown): Described {
+export function describeCheckoutError(e: unknown, kind?: PlaceKind | null): Described {
+  const t = textOf(kind);
   if (!(e instanceof ApiError)) return { kind: 'OTHER', message: t('Kutilmagan xatolik. Qayta urinib ko‘ring.'), retryable: true };
   const d = (e.details ?? {}) as { currentLines?: QuoteLine[]; currentTotalSom?: number; currentDeliveryFeeSom?: number | null; pricing?: PublicPricing; issues?: CheckoutIssue[] };
   switch (e.code) {

@@ -20,7 +20,7 @@ import type { Route } from '../lib/router';
 import { haptic } from '../lib/telegram';
 import { formatPhone, groupPhone, hasErrors, localDigits, normalizePhone, validateAddress } from '../lib/validation';
 import { useApp } from '../state';
-import { t } from '../i18n';
+import { t, textOf } from '../i18n';
 
 const KEY_STORAGE = 'ds.checkoutKey.v1';
 /** One idempotency key per cart content: a double tap, a retry after a lost response or a reload re-uses it and can never create a second order. */
@@ -38,6 +38,7 @@ const forgetKey = () => { try { window.sessionStorage.removeItem(KEY_STORAGE); }
 
 export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => void }) {
   const { cart, dispatch, profile, refreshProfile } = useApp();
+  const t = textOf(cart.restaurantKind);
   const [selected, setSelected] = useState<string | 'new' | null>(null);
   const [text, setText] = useState('');
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -220,7 +221,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
       go({ name: 'order', id: order.id }, { replace: true });
     } catch (e) {
       haptic.error();
-      const d = describeCheckoutError(e);
+      const d = describeCheckoutError(e, cart.restaurantKind);
       if (d.kind === 'PRICE' && d.pricing) dispatch({ type: 'pricing', pricing: d.pricing });
       if (d.kind === 'PRICE' && d.currentLines) dispatch({ type: 'reprice', lines: d.currentLines.filter(l => !l.free && !l.packaging).map(l => ({ productId: l.productId, unitSom: l.baseUnitSom ?? l.unitSom })) });
       if (d.kind === 'PRICE' || d.kind === 'NO_COURIER') setQuoteTick(n => n + 1);

@@ -4,6 +4,7 @@ import { staffOrderPresentation } from './restaurant.js';
 import { expireWaitingOrders } from '../modules/restaurant/acceptance.js';
 import { deliverRefundNotices } from './refunds.js';
 import { resumeTimedPauses } from '../modules/restaurant-operations/pause.js';
+import { placeText } from '../lib/place-kind.js';
 import { restaurantTelegramEnabled } from '../lib/features.js';
 import { isDelivered, notificationKey, sendOnce } from '../lib/notify-once.js';
 import { autoAdvanceMockOrders, autoConfirmRealOrders } from '../modules/restaurant-orders/auto.js';
@@ -65,7 +66,7 @@ export function startRestaurantOrderNotifier(bot: Telegraf<any>): () => void {
         },
         orderBy: { updatedAt: 'desc' }, take: 200,
         include: {
-          restaurant: { select: { staffTelegramUserId: true, staffLinkedAt: true, name: true, pickupAddress: true } },
+          restaurant: { select: { staffTelegramUserId: true, staffLinkedAt: true, name: true, kind: true, pickupAddress: true } },
           customer: { select: { telegramUserId: true } },
           payment: { select: { method: true } },
         },
@@ -121,7 +122,7 @@ export function startRestaurantOrderNotifier(bot: Telegraf<any>): () => void {
           }
           try {
             // The first good news comes as the order's card (dishes, sum, progress); it is then kept up to date by syncOrderCards below.
-            const outcome = await sendCustomerNews(bot, { orderId: order.id, status: order.status, chatId: customerChat, text: messages[order.status]!,
+            const outcome = await sendCustomerNews(bot, { orderId: order.id, status: order.status, chatId: customerChat, text: placeText(order.restaurant.kind, messages[order.status]!),
               card: order.status === 'PAYMENT_CONFIRMED' || order.status === 'PREPARING' });
             if (isDelivered(outcome)) await db.order.updateMany({ where: { id: order.id, status: order.status }, data: { customerLastNotifiedStatus: order.status } });
           } catch (err) {

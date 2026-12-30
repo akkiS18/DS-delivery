@@ -26,7 +26,7 @@ import { pushBackHandler } from '../lib/telegram';
 import type { Route } from '../lib/router';
 import type { PublicPricing, Restaurant, SearchDish, SearchResponse } from '../lib/types';
 import { useLoad } from '../state';
-import { t } from '../i18n';
+import { t, T } from '../i18n';
 
 /** Survives Home unmounting (menu -> back) so the customer returns to the same search. Cleared with the page, not persisted. */
 let rememberedSearch = '';
@@ -156,8 +156,9 @@ export function Home({ go }: { go: (r: Route) => void }) {
   const waiting = searching && found.loading;
   const clear = () => { setText(''); setQ(''); input.current?.focus(); };
 
-  const open = list.data?.restaurants.filter(r => r.isOpen) ?? [];
-  const closed = list.data?.restaurants.filter(r => !r.isOpen) ?? [];
+  // Restaurants first, then the shops under a title of their own (owner request 2026-12-30); inside each the server's order, the open ones on top.
+  const sections = [{ title: t('Restoranlar'), kind: 'RESTAURANT' }, { title: t('Do‘konlar'), kind: 'SHOP' }]
+    .map(s => ({ ...s, places: (list.data?.restaurants ?? []).filter(r => (r.kind ?? 'RESTAURANT') === s.kind) })).filter(s => s.places.length > 0);
 
   return (
     <>
@@ -172,7 +173,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
         <div key="box" className="searchbox">
           <Icon as={Search} size={20} className="searchbox-icon" />
           <input ref={input} className="searchbox-input" type="search" inputMode="search" enterKeyHint="search" autoComplete="off" autoCorrect="off" spellCheck={false} maxLength={60}
-            placeholder={t('Taom yoki restoran qidirish')} aria-label={t('Taom yoki restoran qidirish')} value={text} onFocus={() => setActive(true)} onChange={e => setText(e.target.value)} />
+            placeholder={t('Taom, restoran yoki do‘kon')} aria-label={t('Taom, restoran yoki do‘kon')} value={text} onFocus={() => setActive(true)} onChange={e => setText(e.target.value)} />
           {/* preventDefault on pointer down: the tap must not take focus from the field, or the keyboard stays up while the app thinks it closed. */}
           {text && <button type="button" className="searchbox-clear" onPointerDown={e => e.preventDefault()} onMouseDown={e => e.preventDefault()} onClick={clear} aria-label={t('Tozalash')}><Icon as={X} size={18} /></button>}
         </div>
@@ -188,13 +189,16 @@ export function Home({ go }: { go: (r: Route) => void }) {
           {list.loading && !list.data && <HomeRestaurantsSkeleton />}
           {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
           {list.data && list.data.restaurants.length === 0 && <Empty icon={<Icon as={Search} size={44} />} title={t('Hozircha restoranlar yo‘q')} hint={t('Keyinroq qaytib keling.')} />}
-          {list.data && list.data.restaurants.length > 0 && (
-            <section className="stack" style={{ gap: 12 }} aria-label={t('Restoranlar')}>
-              <div className="row between sec-row"><h2 className="sec-title">{t('Restoranlar')}</h2>{open.length > 0 && <span className="sec-note">{t('{n} tasi hozir ochiq', { n: open.length })}</span>}</div>
-              {open.map(r => <RestaurantCard key={r.id} r={r} go={go} />)}
-              {closed.map(r => <ClosedRow key={r.id} r={r} go={go} />)}
-            </section>
-          )}
+          {sections.map(s => {
+            const open = s.places.filter(r => r.isOpen);
+            return (
+              <section key={s.kind} className="stack" style={{ gap: 12 }} aria-label={s.title}>
+                <div className="row between sec-row"><h2 className="sec-title">{s.title}</h2>{open.length > 0 && <span className="sec-note">{t('{n} tasi hozir ochiq', { n: open.length })}</span>}</div>
+                {open.map(r => <RestaurantCard key={r.id} r={r} go={go} />)}
+                {s.places.filter(r => !r.isOpen).map(r => <ClosedRow key={r.id} r={r} go={go} />)}
+              </section>
+            );
+          })}
         </>
       )}
 
@@ -209,13 +213,13 @@ export function Home({ go }: { go: (r: Route) => void }) {
           )}
           {answer && answer.dishes.length > 0 && (
             <section className="stack" style={{ gap: 0 }}>
-              <h2 className="sec-cap">{t('Taomlar · {n}', { n: answer.dishes.length })}</h2>
+              <h2 className="sec-cap">{t('Taom va mahsulotlar · {n}', { n: answer.dishes.length })}</h2>
               {answer.dishes.map(d => <DishRow key={d.id} d={d} q={q} pricing={answer.pricing ?? FLAT_PRICING} go={go} />)}
             </section>
           )}
           {answer && answer.restaurants.length > 0 && (
             <section className="stack" style={{ gap: 0 }}>
-              <h2 className="sec-cap">{t('Restoranlar · {n}', { n: answer.restaurants.length })}</h2>
+              <h2 className="sec-cap">{t(answer.restaurants.every(r => r.kind !== 'SHOP') ? T('Restoranlar · {n}') : answer.restaurants.every(r => r.kind === 'SHOP') ? T('Do‘konlar · {n}') : T('Restoran va do‘konlar · {n}'), { n: answer.restaurants.length })}</h2>
               {answer.restaurants.map(r => <RestaurantRow key={r.id} r={r} q={q} go={go} />)}
             </section>
           )}

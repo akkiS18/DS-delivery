@@ -11,7 +11,7 @@ import type { Route } from '../lib/router';
 import { haptic } from '../lib/telegram';
 import type { Review, ReviewsResponse } from '../lib/types';
 import { useApp, useLoad } from '../state';
-import { t } from '../i18n';
+import { t, T, textOf } from '../i18n';
 
 const reasonLabel = (code: string): string | null => { const r = RATING_REASONS.find(x => x.code === code); return r ? t(r.label) : null; };
 
@@ -85,7 +85,7 @@ export function Reviews({ id, go }: { id: string; go: (r: Route) => void }) {
             </div>
           </section>
         )}
-        <p className="sub small">{t('Restoranda ovqatlangan yoki buyurtma qilgan har kim baho bera oladi.')}</p>
+        <p className="sub small">{textOf(data.restaurant.kind)(T('Restoranda ovqatlangan yoki buyurtma qilgan har kim baho bera oladi.'))}</p>
         {data.items.length === 0
           ? <Empty icon={<Icon as={rating ? MessageCircle : Star} size={44} />} title={rating ? t('Hali yozma sharh yo‘q') : t('Hali baho yo‘q')} hint={t('Birinchi bo‘lib fikringizni yozing.')} />
           : <><h2 className="review-h">{t('{n} ta sharh', { n: rating?.reviews ?? data.items.length })}</h2>{data.items.map(r => <ReviewCard key={r.id} r={r} nowMs={nowMs} />)}</>}

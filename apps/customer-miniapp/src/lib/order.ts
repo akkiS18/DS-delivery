@@ -1,4 +1,4 @@
-import { t, T } from '../i18n';
+import { t, T, textOf } from '../i18n';
 import type { CloseReason, CustomerStage, OrderView } from './types';
 
 /**
@@ -81,9 +81,9 @@ const CLOSE_REASON: Record<CloseReason, string> = {
 };
 
 /** One sentence under "Bekor qilingan": the restaurant closed the order, and why. null = nothing to say (customer cancelled, older backend, unknown code). */
-export function closeReasonText(o: Pick<OrderView, 'stage' | 'closeReason'>): string | null {
+export function closeReasonText(o: Pick<OrderView, 'stage' | 'closeReason' | 'restaurantKind'>): string | null {
   const key = o.stage === 'CANCELLED' && o.closeReason ? (CLOSE_REASON[o.closeReason] as string | undefined) : undefined;
-  return key ? t(key) : null;
+  return key ? textOf(o.restaurantKind)(key) : null;
 }
 
 const ORDER: CustomerStage[] = [

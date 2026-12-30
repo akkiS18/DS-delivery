@@ -4,10 +4,11 @@ import { Icon } from './ui';
 import { clock, som } from '../lib/format';
 import { formatPhone } from '../lib/validation';
 import type { OrderView } from '../lib/types';
-import { t } from '../i18n';
+import { textOf } from '../i18n';
 
 /** Everything about the order that the big screen leaves out: dishes, sums, address, and the ways out (call, write, cancel). */
 export function OrderInfoSheet({ o, onClose, onWrite, onCancel }: { o: OrderView; onClose: () => void; onWrite: () => void; onCancel: (() => void) | null }) {
+  const t = textOf(o.restaurantKind);
   const pickup = o.deliveryMode === 'PICKUP';
   const line = o.platformLine?.chargedSom ?? 0;
   // A price is known for a DS courier and, by the km tariff, for a taxi. Paid by card it is in the sum; paid at the door it stands apart.

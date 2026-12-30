@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { RU, UZ_CYRL_OVERRIDES } from './dictionary';
+import { isShop, shopRu, shopUz } from './shop';
 import { uzLatinToCyrillic } from './translit';
+import type { PlaceKind } from '../lib/types';
 
 /**
  * The app's languages. The source text of every screen is Uzbek Latin and IS the translation key: t('Restoran qidirish') returns that very text in
@@ -80,13 +82,18 @@ const cyrl = (key: string): string => {
   return v;
 };
 
-/** Translate a text written in Uzbek Latin into the current language. */
-export function translate(lang: Lang, key: string, params?: Record<string, string | number>): string {
-  let s = lang === 'ru' ? (RU[key] ?? key) : lang === 'uz-Cyrl' ? cyrl(key) : key;
+/** Translate a text written in Uzbek Latin into the current language; for a shop in a shop's words (shop.ts). */
+export function translate(lang: Lang, key: string, params?: Record<string, string | number>, kind?: PlaceKind | null): string {
+  const shop = isShop(kind);
+  const uz = shop ? shopUz(key) : key;
+  let s = lang === 'ru' ? (shop ? shopRu(key, RU[key] ?? uz) : RU[key] ?? key) : lang === 'uz-Cyrl' ? cyrl(uz) : uz;
   if (params) s = s.replace(/\{(\w+)\}/g, (m: string, name: string) => (name in params ? String(params[name]) : m));
   return s;
 }
 export const t = (key: string, params?: Record<string, string | number>): string => translate(current, key, params);
+const tShop: typeof t = (key, params) => translate(current, key, params, 'SHOP');
+/** t() for texts about one place: `const t = textOf(order.restaurantKind)` at the top of a screen. Unknown (an older backend) = a restaurant. */
+export const textOf = (kind: PlaceKind | null | undefined): typeof t => (isShop(kind) ? tShop : t);
 
 /**
  * Marks a text that is stored in a constant (labels in a table) and shown later through t(). It returns the text unchanged; its only job is to

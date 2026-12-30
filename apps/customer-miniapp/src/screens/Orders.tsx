@@ -9,7 +9,7 @@ import { groupOrders, needsAttention, nextAction } from '../lib/orderList';
 import type { Route } from '../lib/router';
 import type { CustomerStage, OrderSummary } from '../lib/types';
 import { useOrders } from '../lib/useOrders';
-import { t } from '../i18n';
+import { t, T, textOf } from '../i18n';
 
 const STAGE_ICON: Record<CustomerStage, LucideIcon> = {
   PAYMENT_PENDING: CreditCard, PAYMENT_CHECKING: Clock3, PREPARING: ChefHat, READY: PackageCheck, SELF_DELIVERY: Footprints, PICKUP_READY: ShoppingBag,
@@ -39,7 +39,7 @@ export function Orders({ go }: { go: (r: Route) => void }) {
       ? t('Kuryer: {name}', { name: o.courier.name })
       : o.stage.startsWith('TAXI_') && o.taxi ? t('Kuryer') : null;
     const attn = o.needsAnswer || needsAttention(o.stage, o.method);
-    const stage = o.needsAnswer ? t('Taom tugabdi: javobingiz kerak') : t(STAGE_LABEL[o.stage]);
+    const stage = textOf(o.restaurantKind)(o.needsAnswer ? T('Taom tugabdi: javobingiz kerak') : STAGE_LABEL[o.stage]);
     const steps = attn ? null : heroSteps(o.stage, o.deliveryMode === 'PICKUP');
     return (
       <div key={o.id} className={`ocard ${attn ? 'pay' : 'live'}`} role="button" tabIndex={0} onClick={() => open(o)} onKeyDown={key(o)}

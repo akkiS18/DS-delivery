@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Ban, Bike, Check, ChefHat, CircleDollarSign, Clock, Copy, CreditCard, Footprints, HeartHandshake, House, Map as MapIcon, MessageCircle, Navigation, Pencil, Phone, PhoneCall, ReceiptText, Search, ShoppingBag, Timer, TimerOff, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Ban, Bike, Check, ChefHat, CircleDollarSign, Clock, Copy, CreditCard, Footprints, HeartHandshake, House, Map as MapIcon, MessageCircle, Navigation, PackageCheck, Pencil, Phone, PhoneCall, ReceiptText, Search, ShoppingBag, Timer, TimerOff, type LucideIcon } from 'lucide-react';
 import { ErrorBox, Icon } from '../components/ui';
 import { DishPic, FlowButton, FlowHead, FlowLink, FlowQuick, FlowSheet, GreenScreen, IconArt, RingArt } from '../components/Flow';
 import { OrderDone } from '../components/OrderDone';
@@ -24,7 +24,7 @@ import type { Route } from '../lib/router';
 import type { CustomerStage, OrderView } from '../lib/types';
 import { canReorder, useReorder } from '../lib/useReorder';
 import { useApp, useNow } from '../state';
-import { t, T } from '../i18n';
+import { t, T, textOf } from '../i18n';
 
 // The map library is large: it comes only with an order that is really on its way.
 const WayMap = lazy(() => import('../components/WayMap'));
@@ -47,6 +47,7 @@ const Bag = () => (
 export function OrderScreen({ id, go }: { id: string; go: (r: Route, o?: { replace?: boolean }) => void }) {
   const { config, toast } = useApp();
   const [order, setOrder] = useState<OrderView | null>(null);
+  const t = textOf(order?.restaurantKind);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState<'pay' | 'cancel' | 'back' | 'received' | 'notReceived' | null>(null);
@@ -144,7 +145,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route, o?: { repla
   };
   const notSaved = () => t('Saqlab bo‘lmadi. Qayta urinib ko‘ring');
   const mockPay = () => void act('pay', () => api.mockPay(o.id), e => (e instanceof ApiError && e.status === 429 ? t('Biroz kuting va qayta urinib ko‘ring') : t('To‘lovni qayd etib bo‘lmadi')));
-  const payCash = () => void act('pay', () => api.payCash(o.id), e => describeCheckoutError(e).message, t('Naqd to‘lov: restoran tasdiqlashini kuting'));
+  const payCash = () => void act('pay', () => api.payCash(o.id), e => describeCheckoutError(e, o.restaurantKind).message, t('Naqd to‘lov: restoran tasdiqlashini kuting'));
   const received = () => void act('received', () => api.confirmReceived(o.id), notSaved);
   const notReceived = () => void act('notReceived', () => api.reportNotReceived(o.id), notSaved);
   const cancel = () => { setConfirmCancel(false); void act('cancel', () => (asked ? api.shortageCancel(o.id) : api.cancelOrder(o.id, { reasonCode: 'CHANGED_MIND' })), () => t('Bekor qilib bo‘lmadi')); };
@@ -172,7 +173,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route, o?: { repla
     } catch (e) {
       haptic.error();
       const code = e instanceof ApiError ? e.code : '';
-      toast(w === 'BASKET' ? t('Bekor qilib bo‘lmadi') : code === 'NARX_OZGARGAN' || code === 'MAHSULOT_MAVJUD_EMAS' ? t('Narx yoki menyu o‘zgargan, almashtirib bo‘lmadi. Buyurtmangiz joyida turibdi.') : describeCheckoutError(e).message);
+      toast(w === 'BASKET' ? t('Bekor qilib bo‘lmadi') : code === 'NARX_OZGARGAN' || code === 'MAHSULOT_MAVJUD_EMAS' ? t('Narx yoki menyu o‘zgargan, almashtirib bo‘lmadi. Buyurtmangiz joyida turibdi.') : describeCheckoutError(e, o.restaurantKind).message);
       void refresh();
     } finally { if (alive.current) setWay(null); }
   };
@@ -336,7 +337,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route, o?: { repla
               const walking = x.key === 'ROAD' && face === 'WALKING';
               return (
                 <li key={x.key} className={x.state} aria-current={x.state === 'current' ? 'step' : undefined}>
-                  <span><Icon as={x.state === 'done' ? Check : walking ? Footprints : pickup && x.key === 'HOME' ? ShoppingBag : STEP[x.key].icon} size={22} /></span>
+                  <span><Icon as={x.state === 'done' ? Check : walking ? Footprints : pickup && x.key === 'HOME' ? ShoppingBag : x.key === 'COOK' && o.restaurantKind === 'SHOP' ? PackageCheck : STEP[x.key].icon} size={22} /></span>
                   {pickup && x.key === 'HOME' ? t('Olib ketish') : t(STEP[x.key].label)}
                 </li>
               );
@@ -358,7 +359,7 @@ export function OrderScreen({ id, go }: { id: string; go: (r: Route, o?: { repla
   function still(f: OrderFace): Still {
     const pic = (part: number | null): ReactNode => <RingArt part={part}><DishPic url={o.items.find(i => i.imageUrl)?.imageUrl ?? o.restaurantImageUrl} name={o.items[0]?.name ?? name} width={640} /></RingArt>;
     const quick = <FlowQuick items={[pickup && o.pickupPoint ? { icon: MapIcon, label: t('Xarita'), onClick: () => openMapPoint(o.pickupPoint!) } : null, callQuick, helpQuick]} />;
-    const courier = o.courier?.name ? <Suspense fallback={null}><CourierLiveCard courier={o.courier} /></Suspense> : null;
+    const courier = o.courier?.name ? <Suspense fallback={null}><CourierLiveCard courier={o.courier} kind={o.restaurantKind} /></Suspense> : null;
     const way = (walk: boolean): ReactNode => {
       const icon = <IconArt icon={walk ? Footprints : Bike} />;
       const from = o.mapPoints?.restaurant; const to = o.mapPoints?.customer;

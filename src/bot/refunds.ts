@@ -1,6 +1,7 @@
 import { Markup, type Context, type Telegraf } from 'telegraf';
 import { dangerButton, okButton } from './buttons.js';
 import { db } from '../lib/db.js';
+import { placeText } from '../lib/place-kind.js';
 import type { PaymentEngineV3 } from '../modules/payment/engine.js';
 import { withAdminTopic } from './admin-topics.js';
 import { isSupportAdmin, supportAdminIds } from '../modules/support/service.js';
@@ -184,7 +185,7 @@ export async function deliverRefundNotices<C extends Context>(bot: Telegraf<C>):
     ] },
     orderBy: { requestedAt: 'asc' }, take: 30,
     include: {
-      order: { select: { code: true, customer: { select: { telegramUserId: true } }, restaurant: { select: { name: true, staffTelegramUserId: true } } } },
+      order: { select: { code: true, customer: { select: { telegramUserId: true } }, restaurant: { select: { name: true, kind: true, staffTelegramUserId: true } } } },
       payment: { select: { method: true, card: { select: { restaurantId: true } } } },
     },
   });
@@ -210,11 +211,11 @@ export async function deliverRefundNotices<C extends Context>(bot: Telegraf<C>):
       } catch (err) { failed(key); console.error('[REFUND ADMIN NOTICE]', err instanceof Error ? err.message : 'Unknown error'); }
     }
     if (['APPROVED', 'REJECTED'].includes(r.status) && !r.customerDecisionNotifiedAt) {
-      await send(`cdec:${r.id}`, r.order.customer.telegramUserId, r.kind === 'PARTIAL'
+      await send(`cdec:${r.id}`, r.order.customer.telegramUserId, placeText(r.order.restaurant.kind, r.kind === 'PARTIAL'
         ? `✅ ${head}: buyurtmangiz yangilandi va davom etadi. Tugagan taom uchun ${amount} sizga qaytariladi.`
         : r.status === 'APPROVED'
         ? `✅ ${head}: ${r.requestedByType === 'RESTAURANT_STAFF' ? `restoran buyurtmani bekor qildi.${closeReasonNote(customerCloseReason({ status: 'CANCELLED', rejectReason: null, cancelReason: `RESTAURANT_${r.reasonCode}` }))}` : 'buyurtma bekor qilindi.'} Qaytariladigan summa: ${amount}. Pulni DS Delivery qaytaradi; qaytarilgach sizdan tasdiq so‘raladi. Muddat va’da qilinmagan.`
-        : `🚫 ${head}: restoran bekor qilish so‘rovini rad etdi (${REASON_LABEL[r.rejectReason ?? ''] ?? r.rejectReason}). Buyurtma davom etadi. Savol bo‘lsa /support.`,
+        : `🚫 ${head}: restoran bekor qilish so‘rovini rad etdi (${REASON_LABEL[r.rejectReason ?? ''] ?? r.rejectReason}). Buyurtma davom etadi. Savol bo‘lsa /support.`),
         undefined, () => db.refundRequest.updateMany({ where: { id: r.id, customerDecisionNotifiedAt: null }, data: { customerDecisionNotifiedAt: new Date() } }), true);
     }
     if (r.status === 'SENT' && !r.customerSentNotifiedAt) {
