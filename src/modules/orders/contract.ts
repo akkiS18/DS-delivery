@@ -9,6 +9,7 @@ import { CANCEL_NOTE_MAX } from './cancel-event.js';
 import { paymentOptions, type PaymentOptions } from '../payment/options.js';
 import { loadFeeConfig } from '../pricing/config.js';
 import { publicPricing, type PublicPricing } from '../pricing/fee.js';
+import { weighedItemsOk } from '../pricing/weight.js';
 import { validateCheckout, type CheckoutIssue, type CheckoutLine, type PlaceOrderInput } from './service.js';
 import { nearbyOf, walkingOffered, type Nearby } from './nearby.js';
 import { pickupAvailable, pickupOpen } from './pickup.js';
@@ -25,7 +26,9 @@ import { pickupAvailable, pickupOpen } from './pickup.js';
  *  - cancellation takes at most a reason code - never a bank account, card number or reference.
  */
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-const items = z.array(z.object({ productId: id, quantity: z.number().int().min(1).max(30) }).strict()).min(1).max(20);
+// grams / sumSom: a good sold by weight, one piece (orders/service.ts checks the limits and the price).
+const items = z.array(z.object({ productId: id, quantity: z.number().int().min(1).max(30), grams: z.number().int().min(10).max(10_000).optional(), sumSom: z.number().int().min(100).max(100_000_000).optional() }).strict()).min(1).max(20)
+  .refine(weighedItemsOk, { message: 'items' });
 
 export const quoteRequestSchema = z.object({
   restaurantId: id,

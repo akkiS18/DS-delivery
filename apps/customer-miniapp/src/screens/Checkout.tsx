@@ -20,6 +20,7 @@ import type { Route } from '../lib/router';
 import { haptic } from '../lib/telegram';
 import { formatPhone, groupPhone, hasErrors, localDigits, normalizePhone, validateAddress } from '../lib/validation';
 import { useApp } from '../state';
+import { linesKey, orderItems } from '../lib/weight';
 import { t, textOf } from '../i18n';
 
 const KEY_STORAGE = 'ds.checkoutKey.v1';
@@ -98,11 +99,11 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
     ? coords
     : (savedAddress?.lat != null && savedAddress?.lng != null ? { lat: savedAddress.lat, lng: savedAddress.lng } : null);
 
-  const itemsKey = useMemo(() => cart.lines.map(l => `${l.productId}:${l.quantity}`).join(','), [cart.lines]);
+  const itemsKey = useMemo(() => linesKey(cart.lines), [cart.lines]);
   useEffect(() => {
     if (!cart.restaurantId || cart.lines.length === 0) return;
     const ac = new AbortController();
-    api.quote(cart.restaurantId, cart.lines.map(l => ({ productId: l.productId, quantity: l.quantity })), activeCoords, ac.signal)
+    api.quote(cart.restaurantId, orderItems(cart.lines), activeCoords, ac.signal)
       .then(q => {
         setQuoted(true);
         setPayOptions(q.ok ? q.paymentOptions ?? null : null);
@@ -195,7 +196,7 @@ export function Checkout({ go }: { go: (r: Route, o?: { replace?: boolean }) => 
     const body: CheckoutBody = {
       checkoutKey: keyFor(signature),
       restaurantId: cart.restaurantId!,
-      items: cart.lines.map(l => ({ productId: l.productId, quantity: l.quantity })),
+      items: orderItems(cart.lines),
       expectedTotalSom: total,
       expectedUnitPrices: Object.fromEntries(view.lines.map(l => [l.productId, l.unitSom])),
       ...(pickup ? {} : selected === 'new'

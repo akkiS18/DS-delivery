@@ -18,7 +18,7 @@ export function OrderInfoSheet({ o, onClose, onWrite, onCancel }: { o: OrderView
   return (
     <FlowSheet title={t('Buyurtma #{code}', { code: o.code })} onClose={onClose}>
       <p className="fsheet-p" style={{ marginTop: -8 }}>{o.restaurantName}, {clock(o.createdAt)}{o.isTest ? ' • TEST' : ''}</p>
-      {o.items.map((it, i) => <div key={i} className="fsum"><span>{it.quantity} × {it.name}</span><span className="mono">{som(it.subtotalSom)}</span></div>)}
+      {o.items.map((it, i) => <div key={i} className="fsum"><span>{it.grams ? it.name : `${it.quantity} × ${it.name}`}</span><span className="mono">{som(it.subtotalSom)}</span></div>)}
       {line > 0 && <div className="fsum soft"><span>{t('Platforma xizmati')}</span><span className="mono">{som(line)}</span></div>}
       {inTotal > 0 && <div className="fsum soft"><span>{t('Yetkazish')}</span><span className="mono">{som(inTotal)}</span></div>}
       <div className="fsum total"><span>{t('Jami')}</span><span className="mono">{som(o.foodTotalSom + inTotal)}</span></div>

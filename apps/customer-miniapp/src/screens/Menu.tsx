@@ -19,6 +19,8 @@ import { confirmDialog, haptic } from '../lib/telegram';
 import { fromText, menuStartsAt, onSaleFirst, saleBadge } from '../lib/saleHours';
 import type { MenuResponse, Product } from '../lib/types';
 import { useApp, useLoad } from '../state';
+import { WeightSheet, weightText } from '../components/WeightSheet';
+import { firstWeight, looseName } from '../lib/weight';
 import { t, textOf } from '../i18n';
 
 /** What the menu says under a dish about its packaging: one per unit, or (sizes) which container holds how many - the app adds them itself. */
@@ -54,6 +56,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
     }, Math.min(seconds + 1, 7 * 86_400 / 2) * 1000);
     return () => { window.clearTimeout(timer); ac.abort(); };
   }, [data, id, retry]);
+  const [weighing, setWeighing] = useState<string | null>(null); // id of the weighed good whose amount is being picked
   const [detail, setDetail] = useState<string | null>(null); // id of the dish whose big card is open
 
   // The fee model is part of the menu: keep the cart pricing in step with what the server uses now.
@@ -92,15 +95,18 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
   const r = data.restaurant;
   const startsAt = r.isOpen ? menuStartsAt(data.products) : null;
 
+  /** One place per order: a basket from somewhere else is emptied only with the customer's word. */
+  const mayAdd = async (): Promise<boolean> => !(cart.restaurantId && cart.restaurantId !== r.id && cart.lines.length > 0)
+    || confirmDialog(t('Savatda boshqa restorandan mahsulotlar bor. Savatni tozalab, bu restorandan boshlaymizmi?'));
   const add = async (p: Product) => {
     if (!r.isOpen || !p.isAvailable) return;
-    if (cart.restaurantId && cart.restaurantId !== r.id && cart.lines.length > 0) {
-      const ok = await confirmDialog(t('Savatda boshqa restorandan mahsulotlar bor. Savatni tozalab, bu restorandan boshlaymizmi?'));
-      if (!ok) return;
-    }
+    if (p.weight) { setDetail(null); setWeighing(p.id); return; }
+    if (!(await mayAdd())) return;
     dispatch({ type: 'add', restaurantId: r.id, restaurantName: r.name, restaurantKind: r.kind, product: { id: p.id, name: p.name, priceSom: p.priceSom, packaging: p.packaging ?? null, description: p.description, oldPriceSom: p.oldPriceSom ?? null, imageUrl: p.imageUrl ?? null } });
   };
   const inThisCart = cart.restaurantId === r.id;
+  /** The piece of a weighed good that is in the basket now. */
+  const pieceOf = (p: Product) => (inThisCart ? cart.lines.find(l => l.productId === p.id)?.weight : undefined);
   const pricing = data.pricing ?? cart.pricing ?? FLAT_PRICING;
   const base = inThisCart ? cartBase(cart) : 0;
 
@@ -217,6 +223,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
         // The price the dish has at the current basket (the first-rate price while the basket is empty); the earlier price is crossed out once it got cheaper.
         const first = referenceUnitPrice(p.priceSom, pricing);
         const unit = base > 0 ? unitPrice(p.priceSom, base, pricing) : first;
+        const piece = pieceOf(p);
         return (
           <div key={p.id} className={`card product menu-dish ${p.isAvailable ? '' : 'muted'}`} onClick={() => setDetail(p.id)}>
             {p.imageUrl
@@ -226,13 +233,14 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
                 ? <div className="img" aria-hidden><svg className="img-art" viewBox="0 0 120 120" dangerouslySetInnerHTML={{ __html: CATEGORY_ART[active ? artOf(active) : 'basket'] }} /></div>
                 : <div className="img" aria-hidden><Icon as={UtensilsCrossed} size={30} /></div>}
             <div className="grow stack" style={{ gap: 4 }}>
-              <div className="bold"><button type="button" className="dishlink" onClick={e => { e.stopPropagation(); setDetail(p.id); }} aria-haspopup="dialog">{p.name}</button>{promoIds.has(p.id) && <span className="badge promo-badge">1+1</span>}</div>
+              <div className="bold"><button type="button" className="dishlink" onClick={e => { e.stopPropagation(); setDetail(p.id); }} aria-haspopup="dialog">{p.weight ? looseName(p.name) : p.name}</button>{promoIds.has(p.id) && <span className="badge promo-badge">1+1</span>}</div>
               {p.description && <div className="desc">{p.description}</div>}
               {p.packaging && <div className="sub small">{packagingNote(p.packaging)}</div>}
               {p.isAvailable && p.saleEndsAt && <div className="sale-ends"><Icon as={Clock3} size={13} />{t('{time} gacha', { time: p.saleEndsAt })}</div>}
               <div className="row between" style={{ marginTop: 'auto' }} onClick={e => e.stopPropagation()}>
-                <PriceTag unitSom={unit} referenceSom={Math.max(first, unit, p.oldPriceSom && p.oldPriceSom > p.priceSom ? referenceUnitPrice(p.oldPriceSom, pricing) : 0)} />
+                <PriceTag unitSom={unit} referenceSom={Math.max(first, unit, p.oldPriceSom && p.oldPriceSom > p.priceSom ? referenceUnitPrice(p.oldPriceSom, pricing) : 0)} per={p.weight ? t('kg') : undefined} />
                 {badge ? <span className={`badge closed ${badge.later ? 'later' : ''}`}>{badge.later && <Icon as={Clock3} size={13} />}{badge.text}</span>
+                  : piece ? <button type="button" className="wchip" aria-label={`${looseName(p.name)} — ${t('Miqdor')}`} onClick={() => { haptic.tap(); setWeighing(p.id); }}>{piece.by === 'g' ? weightText(piece.value) : som(piece.value)}</button>
                   : q > 0 ? <Qty value={q} onInc={() => dispatch({ type: 'inc', productId: p.id })} onDec={() => dispatch({ type: 'dec', productId: p.id })} />
                   : <button type="button" className="addfab" disabled={!orderable} aria-label={`${p.name} — ${t('Qo‘shish')}`} onClick={() => { haptic.tap(); void add(p); if (!r.isOpen) toast(t('Restoran hozir yopiq')); }}><Icon as={Plus} size={22} /></button>}
               </div>
@@ -241,6 +249,19 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
         );
       })}
       </div>
+      {weighing && (() => {
+        const p = (data.products ?? []).find(x => x.id === weighing);
+        if (!p?.weight) return null;
+        const group = groups.find(g => g.id === p.categoryId);
+        return (
+          <WeightSheet name={p.name} start={{ ...(pieceOf(p) ?? firstWeight(p)), kgSom: p.priceSom, minGrams: p.weight.minGrams }} onClose={() => setWeighing(null)}
+            picture={p.imageUrl ? <img className="wpic" src={mediaUrl(p.imageUrl, 160) ?? ''} alt="" referrerPolicy="no-referrer" /> : <span className="wpic" aria-hidden><svg viewBox="0 0 120 120" dangerouslySetInnerHTML={{ __html: CATEGORY_ART[group ? artOf(group) : 'basket'] }} /></span>}
+            onDone={weight => {
+              setWeighing(null);
+              void mayAdd().then(ok => { if (ok) dispatch({ type: 'weigh', restaurantId: r.id, restaurantName: r.name, restaurantKind: r.kind, product: { id: p.id, name: p.name, packaging: p.packaging ?? null, description: p.description, imageUrl: p.imageUrl ?? null }, weight }); });
+            }} />
+        );
+      })()}
       {detail && (() => {
         const p = (data.products ?? []).find(x => x.id === detail);
         if (!p) return null;
@@ -250,18 +271,18 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
         const first = referenceUnitPrice(p.priceSom, pricing);
         const unit = base > 0 ? unitPrice(p.priceSom, base, pricing) : first;
         return (
-          <Sheet title={p.name} onClose={() => setDetail(null)}>
+          <Sheet title={p.weight ? looseName(p.name) : p.name} onClose={() => setDetail(null)}>
             <div className="stack">
               {p.imageUrl && <SmoothImage className="dish-photo" src={mediaUrl(p.imageUrl, 720) ?? ''} alt="" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
               <div className="row between">
-                <PriceTag unitSom={unit} referenceSom={Math.max(first, unit, p.oldPriceSom && p.oldPriceSom > p.priceSom ? referenceUnitPrice(p.oldPriceSom, pricing) : 0)} />
+                <PriceTag unitSom={unit} referenceSom={Math.max(first, unit, p.oldPriceSom && p.oldPriceSom > p.priceSom ? referenceUnitPrice(p.oldPriceSom, pricing) : 0)} per={p.weight ? t('kg') : undefined} />
                 {promoIds.has(p.id) && <span className="badge promo-badge">1+1</span>}
               </div>
               {p.description && <p className="dish-desc">{p.description}</p>}
               {p.packaging && <div className="dish-extra"><span>{packagingNote(p.packaging)}</span></div>}
               {badge ? <span className={`badge closed ${badge.later ? 'later' : ''}`}>{badge.later && <Icon as={Clock3} size={13} />}{badge.text}</span> : p.saleEndsAt && <div className="sale-ends"><Icon as={Clock3} size={13} />{t('{time} gacha', { time: p.saleEndsAt })}</div>}
               {p.isAvailable && !r.isOpen && <div className="banner warn" role="status">{t('Restoran hozir yopiq')}</div>}
-              {q > 0
+              {q > 0 && !p.weight
                 ? <div className="dish-actions"><Qty value={q} onInc={() => dispatch({ type: 'inc', productId: p.id })} onDec={() => dispatch({ type: 'dec', productId: p.id })} /><Button onClick={() => setDetail(null)}>{t('Tayyor')}</Button></div>
                 : <Button disabled={!orderable} onClick={() => { void add(p); }}>{t('Savatga qo‘shish')}</Button>}
             </div>

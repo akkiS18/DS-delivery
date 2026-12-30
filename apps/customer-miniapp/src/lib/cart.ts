@@ -1,6 +1,7 @@
 import { FLAT_PRICING, isPricing, priceLines, referenceUnitPrice, type PricedLine } from './fee';
 import { containersFor, freeUnits, isPromoDef } from './promo';
-import type { CartLine, CartState, PlaceKind, PublicPricing } from './types';
+import type { CartLine, CartState, LineWeight, PlaceKind, PublicPricing } from './types';
+import { fitValue, looseName, piecePrice, stepValue } from './weight';
 
 /** Pure cart logic + tolerant persistence. Prices stored here are only for display: the server re-reads every price at checkout. */
 export const MAX_QTY = 30;
@@ -11,6 +12,8 @@ export const emptyCart = (pricing?: PublicPricing): CartState => ({ restaurantId
 
 export type CartAction =
   | { type: 'add'; restaurantId: string; restaurantName: string; restaurantKind?: PlaceKind | undefined; product: { id: string; name: string; priceSom: number; packaging?: CartLine['packaging']; description?: string | null; oldPriceSom?: number | null; imageUrl?: string | null } }
+  /** A good sold by weight: puts the asked piece in the cart, or changes the one that is there. product.priceSom = the price of 1 kg. */
+  | { type: 'weigh'; restaurantId: string; restaurantName: string; restaurantKind?: PlaceKind | undefined; product: { id: string; name: string; packaging?: CartLine['packaging']; description?: string | null; imageUrl?: string | null }; weight: LineWeight }
   | { type: 'inc'; productId: string }
   | { type: 'dec'; productId: string }
   | { type: 'remove'; productId: string }
@@ -18,9 +21,14 @@ export type CartAction =
   /** The restaurant's menu as it is now: its 1+1 offers and the packaging of each dish (keeps the cart's extra lines in step with the server). */
   | { type: 'catalog'; restaurantId: string; promos: NonNullable<CartState['promos']>; packaging: Record<string, CartLine['packaging']>; details?: Record<string, { description: string | null; oldPriceSom: number | null; imageUrl?: string | null }> }
   /** unitSom here is the restaurant's own price (the server's baseUnitSom). */
-  | { type: 'reprice'; lines: Array<{ productId: string; unitSom: number }> }
+  | { type: 'reprice'; lines: Array<{ productId: string; unitSom: number; /** A weighed good: the price of 1 kg now. */ kgSom?: number | undefined }> }
   | { type: 'drop'; productIds: string[] }
   | { type: 'clear' };
+
+/** A piece of a weighed good as a cart line: one unit at the price of the piece, so everything that adds lines up stays as it is. */
+const weighed = (l: CartLine, weight: LineWeight): CartLine => ({ ...l, weight, quantity: 1, priceSom: piecePrice(weight) });
+/** One step less; at the smallest piece the line goes away. */
+const lighter = (l: CartLine, w: LineWeight): CartLine[] => { const value = stepValue(w, -1); return value === null ? [] : [weighed(l, { ...w, value })]; };
 
 export function cartReducer(state: CartState, action: CartAction): CartState {
   switch (action.type) {
@@ -32,10 +40,17 @@ export function cartReducer(state: CartState, action: CartAction): CartState {
       if (base.lines.length >= MAX_LINES) return base;
       return { ...base, lines: [...base.lines, { productId: action.product.id, name: action.product.name, priceSom: action.product.priceSom, quantity: 1, ...(action.product.packaging ? { packaging: action.product.packaging } : {}), ...(action.product.description !== undefined ? { description: action.product.description } : {}), ...(action.product.oldPriceSom !== undefined ? { oldPriceSom: action.product.oldPriceSom } : {}), ...(action.product.imageUrl !== undefined ? { imageUrl: action.product.imageUrl } : {}) }] };
     }
+    case 'weigh': {
+      const base: CartState = state.restaurantId === action.restaurantId ? state : { ...emptyCart(state.pricing), restaurantId: action.restaurantId, restaurantName: action.restaurantName, ...(action.restaurantKind ? { restaurantKind: action.restaurantKind } : {}) };
+      const { id, name, ...rest } = action.product;
+      const line: CartLine = weighed({ ...rest, productId: id, name: looseName(name), priceSom: 0, quantity: 1 }, { ...action.weight, value: fitValue(action.weight) });
+      if (base.lines.some(l => l.productId === id)) return { ...base, lines: base.lines.map(l => (l.productId === id ? line : l)) };
+      return base.lines.length >= MAX_LINES ? base : { ...base, lines: [...base.lines, line] };
+    }
     case 'inc':
-      return { ...state, lines: state.lines.map(l => (l.productId === action.productId ? { ...l, quantity: Math.min(MAX_QTY, l.quantity + 1) } : l)) };
+      return { ...state, lines: state.lines.map(l => (l.productId === action.productId && l.weight ? weighed(l, { ...l.weight, value: stepValue(l.weight, 1)! }) : l.productId === action.productId ? { ...l, quantity: Math.min(MAX_QTY, l.quantity + 1) } : l)) };
     case 'dec': {
-      const lines = state.lines.flatMap(l => (l.productId !== action.productId ? [l] : l.quantity > 1 ? [{ ...l, quantity: l.quantity - 1 }] : []));
+      const lines = state.lines.flatMap(l => (l.productId !== action.productId ? [l] : l.weight ? lighter(l, l.weight) : l.quantity > 1 ? [{ ...l, quantity: l.quantity - 1 }] : []));
       return lines.length ? { ...state, lines } : emptyCart(state.pricing);
     }
     case 'remove': {
@@ -59,8 +74,11 @@ export function cartReducer(state: CartState, action: CartAction): CartState {
       return same ? state : { ...state, lines, promos: action.promos };
     }
     case 'reprice': {
-      const price = new Map(action.lines.map(l => [l.productId, l.unitSom]));
-      return { ...state, lines: state.lines.map(l => (price.has(l.productId) ? { ...l, priceSom: price.get(l.productId)! } : l)) };
+      const now = new Map(action.lines.map(l => [l.productId, l]));
+      return { ...state, lines: state.lines.map(l => {
+        const n = now.get(l.productId);
+        return n ? { ...l, priceSom: n.unitSom, ...(l.weight && n.kgSom ? { weight: { ...l.weight, kgSom: n.kgSom } } : {}) } : l;
+      }) };
     }
     case 'drop': {
       const lines = state.lines.filter(l => !action.productIds.includes(l.productId));
@@ -104,7 +122,7 @@ export interface CartView {
 }
 export function cartView(c: CartState): CartView {
   const stored = c.pricing ?? FLAT_PRICING;
-  const free = freeUnits(c.lines.map(l => ({ productId: l.productId, baseUnitSom: l.priceSom, quantity: l.quantity })), (c.promos ?? []).map(p => ({ ...p })));
+  const free = freeUnits(c.lines.filter(l => !l.weight).map(l => ({ productId: l.productId, baseUnitSom: l.priceSom, quantity: l.quantity })), (c.promos ?? []).map(p => ({ ...p })));
   const freeCount = [...free.values()].reduce((n, q) => n + q, 0);
   const pricing: PublicPricing = freeCount > 0 && stored.mode === 'LINE' && !stored.lineWaived ? { ...stored, lineWaived: true } : stored;
   const packList = packagingLines(c.lines);
@@ -152,11 +170,13 @@ export function packagingLines(lines: CartLine[]): Array<{ id: string; name: str
 export const cartBase = (c: CartState): number => c.lines.reduce((n, l) => n + l.priceSom * l.quantity, 0);
 export const qtyOf = (c: CartState, productId: string): number => c.lines.find(l => l.productId === productId)?.quantity ?? 0;
 
+const isWeight = (w: LineWeight | null): boolean => !!w && (w.by === 'g' || w.by === 's') && [w.value, w.kgSom, w.minGrams].every(n => Number.isSafeInteger(n) && n > 0);
 const isLine = (x: unknown): x is CartLine => {
   const l = x as CartLine;
   return !!l && typeof l.productId === 'string' && typeof l.name === 'string' && Number.isSafeInteger(l.priceSom) && l.priceSom >= 0
     && Number.isSafeInteger(l.quantity) && l.quantity >= 1 && l.quantity <= MAX_QTY
     && (l.description == null || typeof l.description === 'string') && (l.oldPriceSom == null || Number.isSafeInteger(l.oldPriceSom)) && (l.imageUrl == null || typeof l.imageUrl === 'string')
+    && (l.weight === undefined || isWeight(l.weight))
     && (l.packaging == null || (typeof l.packaging.id === 'string' && typeof l.packaging.name === 'string' && Number.isSafeInteger(l.packaging.priceSom) && l.packaging.priceSom >= 0
       && (l.packaging.sizes === undefined || (Array.isArray(l.packaging.sizes) && l.packaging.sizes.every(s => !!s && typeof s.id === 'string' && typeof s.name === 'string'
         && Number.isSafeInteger(s.priceSom) && s.priceSom >= 0 && Number.isSafeInteger(s.capacity) && s.capacity >= 1 && (s.imageUrl == null || typeof s.imageUrl === 'string'))))));

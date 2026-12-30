@@ -13,6 +13,8 @@ import { confirmDialog, haptic } from '../lib/telegram';
 import type { Route } from '../lib/router';
 import type { CheckoutIssue, QuoteResponse } from '../lib/types';
 import { useApp } from '../state';
+import { linesKey, MAX_GRAMS, orderItems, pieceGrams } from '../lib/weight';
+import { WeightSheet, weightText } from '../components/WeightSheet';
 import { textOf } from '../i18n';
 
 /** A plate with a fork and a spoon: the empty basket. */
@@ -26,6 +28,7 @@ const Plate = () => (
 export function Cart({ go }: { go: (r: Route) => void }) {
   const { cart, dispatch, toast } = useApp();
   const t = textOf(cart.restaurantKind);
+  const [weighing, setWeighing] = useState<string | null>(null); // the weighed good whose amount is being changed
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
@@ -33,13 +36,13 @@ export function Cart({ go }: { go: (r: Route) => void }) {
   const [repriced, setRepriced] = useState<Array<{ id: string; name: string; was: number }>>([]); // `was` = the restaurant price the customer saw before
 
   // Server-side revalidation of availability, hours and CURRENT prices whenever the cart changes (debounced).
-  const signature = cart.lines.map(l => `${l.productId}:${l.quantity}`).join(',');
+  const signature = linesKey(cart.lines);
   useEffect(() => {
     if (!cart.restaurantId || cart.lines.length === 0) { setQuote(null); return; }
     const ac = new AbortController();
     setChecking(true);
     const timer = window.setTimeout(() => {
-      api.quote(cart.restaurantId!, cart.lines.map(l => ({ productId: l.productId, quantity: l.quantity })), ac.signal)
+      api.quote(cart.restaurantId!, orderItems(cart.lines), ac.signal)
         .then(q => {
           setQuote(q); setError(null);
           if (q.pricing) dispatch({ type: 'pricing', pricing: q.pricing });
@@ -47,11 +50,11 @@ export function Cart({ go }: { go: (r: Route) => void }) {
           const baseOf = (sl: { unitSom: number; baseUnitSom?: number }) => sl.baseUnitSom ?? sl.unitSom;
           const moved = q.lines.filter(sl => !sl.free && !sl.packaging).flatMap(sl => {
             const l = cart.lines.find(x => x.productId === sl.productId);
-            return l && l.priceSom !== baseOf(sl) ? [{ id: sl.productId, name: sl.name, was: l.priceSom, now: baseOf(sl) }] : [];
+            return l && (l.priceSom !== baseOf(sl) || (l.weight && sl.kgSom && l.weight.kgSom !== sl.kgSom)) ? [{ id: sl.productId, name: l.name, was: l.priceSom, now: baseOf(sl), kgSom: sl.kgSom }] : [];
           });
           if (moved.length) {
-            dispatch({ type: 'reprice', lines: moved.map(m => ({ productId: m.id, unitSom: m.now })) });
-            setRepriced(moved);
+            dispatch({ type: 'reprice', lines: moved.map(m => ({ productId: m.id, unitSom: m.now, kgSom: m.kgSom })) });
+            setRepriced(moved.filter(m => m.was !== m.now)); // for a named sum only the grams changed
           }
         })
         .catch(e => { if ((e as { name?: string }).name !== 'AbortError') setError(e instanceof ApiError ? e : new ApiError(0, 'NETWORK')); })
@@ -142,11 +145,13 @@ export function Cart({ go }: { go: (r: Route) => void }) {
                   : <>
                       {l.freeQty > 0 && <p className="citem-note free">{t('{n} ta bepul (1+1 aksiya)', { n: l.freeQty })}</p>}
                       <div className="citem-foot">
-                        <span className="citem-sum mono">{was !== undefined && was !== l.priceSom && <s>{som(was * l.quantity)}</s>}{som(l.subtotalSom)}</span>
-                        <div className="fstep" role="group" aria-label={t('Miqdor')}>
+                        <span className="citem-sum mono">{was !== undefined && was !== l.priceSom && <s>{som(was * l.quantity)}</s>}{l.weight?.by === 's' ? t('{weight} atrofida', { weight: weightText(pieceGrams(l.weight)) }) : som(l.subtotalSom)}</span>
+                        <div className={`fstep ${l.weight ? 'weighed' : ''}`} role="group" aria-label={t('Miqdor')}>
                           <button type="button" aria-label={t('Kamaytirish')} onClick={() => { haptic.tap(); dispatch({ type: 'dec', productId: l.productId }); }}><Icon as={Minus} size={18} /></button>
-                          <span className="mono" aria-live="polite">{l.quantity}</span>
-                          <button type="button" aria-label={t('Ko‘paytirish')} disabled={l.quantity >= MAX_QTY} onClick={() => { haptic.tap(); dispatch({ type: 'inc', productId: l.productId }); }}><Icon as={Plus} size={18} /></button>
+                          {l.weight
+                            ? <button type="button" className="fstep-w" aria-haspopup="dialog" onClick={() => { haptic.tap(); setWeighing(l.productId); }}>{l.weight.by === 'g' ? weightText(l.weight.value) : som(l.weight.value)}</button>
+                            : <span className="mono" aria-live="polite">{l.quantity}</span>}
+                          <button type="button" aria-label={t('Ko‘paytirish')} disabled={l.weight ? pieceGrams(l.weight) >= MAX_GRAMS : l.quantity >= MAX_QTY} onClick={() => { haptic.tap(); dispatch({ type: 'inc', productId: l.productId }); }}><Icon as={Plus} size={18} /></button>
                         </div>
                       </div>
                     </>}
@@ -167,6 +172,12 @@ export function Cart({ go }: { go: (r: Route) => void }) {
       )}
       <div style={{ padding: '12px 20px 0' }}><FeeProgress base={cartBase(cart)} pricing={view.pricing} /></div>
 
+      {(() => {
+        const l = weighing === null ? undefined : cart.lines.find(x => x.productId === weighing);
+        if (!l?.weight || !cart.restaurantId) return null;
+        return <WeightSheet name={l.name} start={l.weight} picture={<DishPic className="wpic" url={l.imageUrl} name={l.name} />} onClose={() => setWeighing(null)}
+          onDone={weight => { setWeighing(null); dispatch({ type: 'weigh', restaurantId: cart.restaurantId!, restaurantName: cart.restaurantName ?? '', restaurantKind: cart.restaurantKind, product: { id: l.productId, name: l.name, packaging: l.packaging ?? null, description: l.description ?? null, imageUrl: l.imageUrl ?? null }, weight }); }} />;
+      })()}
       <FlowBar raised>
         {closed ? <FlowButton tone="wait" disabled label={closed.kind === 'RESTAURANT_CLOSED' && closed.opensNext ? opensText(closed.opensNext) : t('Hozir buyurtma olinmaydi')} />
           : unavailable.size > 0

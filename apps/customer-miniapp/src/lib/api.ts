@@ -72,7 +72,7 @@ export async function request<T>(path: string, opts: Opts = {}, retried = false)
 export interface CheckoutBody {
   checkoutKey: string;
   restaurantId: string;
-  items: Array<{ productId: string; quantity: number }>;
+  items: Array<{ productId: string; quantity: number; grams?: number; sumSom?: number }>;
   expectedTotalSom: number;
   expectedUnitPrices: Record<string, number>;
   addressId?: string;
@@ -120,7 +120,7 @@ export const api = {
   menu: (id: string, signal?: AbortSignal) => request<MenuResponse>(`/restaurants/${encodeURIComponent(id)}/menu`, { signal }),
   quote: (
     restaurantId: string,
-    items: Array<{ productId: string; quantity: number }>,
+    items: Array<{ productId: string; quantity: number; grams?: number; sumSom?: number }>,
     coordsOrSignal?: { lat: number; lng: number } | AbortSignal | null,
     signal?: AbortSignal,
   ) => {

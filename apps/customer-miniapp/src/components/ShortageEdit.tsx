@@ -101,7 +101,7 @@ export function ShortageEdit({ o, onClose, onDone, onStale }: { o: OrderView; on
             <article key={i.id} className="citem">
               <DishPic url={i.imageUrl} name={i.name} />
               <div className="citem-body"><h2>{i.name}</h2><p className="citem-note mono">{som(i.unitSom)}</p></div>
-              {stepper(i.name, n, () => step(i.id!, n - 1), i.productId ? () => step(i.id!, n + 1) : null)}
+              {stepper(i.name, n, () => step(i.id!, n - 1), i.productId && !i.grams ? () => step(i.id!, n + 1) : null)}
             </article>
           );
         })}
@@ -134,7 +134,7 @@ function AddDish({ restaurantId, hide, onPick, onClose }: { restaurantId: string
   const menu = useLoad(signal => api.menu(restaurantId, signal), [restaurantId]);
   const t = textOf(menu.data?.restaurant.kind);
   const [cat, setCat] = useState<string | null>(null);
-  const all = (menu.data?.products ?? []).filter(p => p.isAvailable && !hide.has(p.id));
+  const all = (menu.data?.products ?? []).filter(p => p.isAvailable && !p.weight && !hide.has(p.id)); // a weighed good needs its own question, not one more unit
   const cats = (menu.data?.categories ?? []).filter(c => all.some(p => p.categoryId === c.id));
   const base = menu.data?.pricing ?? FLAT_PRICING;
   return (

@@ -19,11 +19,12 @@ export function FeeProgress({ base, pricing }: { base: number; pricing: PublicPr
 }
 
 /** A dish price: the current one, and — once the basket made it cheaper — the earlier one crossed out with the difference. */
-export function PriceTag({ unitSom, referenceSom }: { unitSom: number; referenceSom: number }) {
+/** per = the unit the price is for ("kg"), when it is not one piece. */
+export function PriceTag({ unitSom, referenceSom, per }: { unitSom: number; referenceSom: number; per?: string | undefined }) {
   const saved = referenceSom - unitSom;
   return (
     <span className="pricetag">
-      <span className="price">{som(unitSom)}</span>
+      <span className="price">{som(unitSom)}{per && <small className="per"> / {per}</small>}</span>
       {saved > 0 && <><s className="was">{som(referenceSom)}</s><b className="off">−{som(saved)}</b></>}
     </span>
   );

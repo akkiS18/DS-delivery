@@ -1,0 +1,18 @@
+[
+  { "kg": 30000, "min": 100, "ask": { "grams": 500 }, "piece": { "grams": 500, "askedSom": null, "priceSom": 15000 } },
+  { "kg": 30000, "min": 100, "ask": { "sumSom": 10000 }, "piece": { "grams": 330, "askedSom": 10000, "priceSom": 10000 } },
+  { "kg": 50000, "min": 100, "ask": { "sumSom": 10000 }, "piece": { "grams": 200, "askedSom": 10000, "priceSom": 10000 } },
+  { "kg": 135000, "min": 100, "ask": { "grams": 1500 }, "piece": { "grams": 1500, "askedSom": null, "priceSom": 202500 } },
+  { "kg": 98000, "min": 100, "ask": { "grams": 330 }, "piece": { "grams": 330, "askedSom": null, "priceSom": 32300 } },
+  { "kg": 8000, "min": 100, "ask": { "grams": 100 }, "piece": { "grams": 100, "askedSom": null, "priceSom": 800 } },
+  { "kg": 17600, "min": 100, "ask": { "sumSom": 1800 }, "piece": { "grams": 100, "askedSom": 1800, "priceSom": 1800 } },
+  { "kg": 11400, "min": 100, "ask": { "sumSom": 1100 }, "piece": { "grams": 100, "askedSom": 1100, "priceSom": 1100 } },
+  { "kg": 30000, "min": 100, "ask": { "sumSom": 300000 }, "piece": { "grams": 10000, "askedSom": 300000, "priceSom": 300000 } },
+  { "kg": 30000, "min": 100, "ask": { "grams": 90 }, "piece": null },
+  { "kg": 30000, "min": 100, "ask": { "grams": 505 }, "piece": null },
+  { "kg": 30000, "min": 100, "ask": { "grams": 10010 }, "piece": null },
+  { "kg": 30000, "min": 100, "ask": { "sumSom": 2900 }, "piece": null },
+  { "kg": 30000, "min": 100, "ask": { "sumSom": 10050 }, "piece": null },
+  { "kg": 30000, "min": 100, "ask": { "sumSom": 300100 }, "piece": null },
+  { "kg": 135000, "min": 300, "ask": { "grams": 200 }, "piece": null }
+]

@@ -1,3 +1,4 @@
+import { pieceName, weighedItemsOk, weighedPiece, type OrderedItem, type WeighedPiece } from '../pricing/weight.js';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
@@ -39,7 +40,7 @@ export const orderSchema = z.object({
   checkoutKey: z.string().uuid().optional(),
   createdViaBot: z.boolean().default(false),
   allowTaxiFallback: z.boolean().default(false),
-  items: z.array(z.object({ productId: z.string().min(1), quantity: z.number().int().min(1).max(30) })).min(1).max(20),
+  items: z.array(z.object({ productId: z.string().min(1), quantity: z.number().int().min(1).max(30), grams: z.number().int().optional(), sumSom: z.number().int().optional() })).min(1).max(20).refine(weighedItemsOk, { message: 'items' }),
   paymentMode: z.enum(['MOCK', 'REAL']).default('MOCK'),
   /** CARD: transfer to the restaurant card (matched from the bank e-mail). CASH: the customer pays the taxi driver on delivery; the restaurant must accept the order first. */
   paymentMethod: z.enum(['CARD', 'CASH']).default('CARD'),
@@ -86,7 +87,9 @@ export class CheckoutError extends Error {
  * unitSom/subtotalSom are what the CUSTOMER pays (service fee included when one applies); baseUnitSom is the restaurant's own menu price.
  * free = the free unit(s) of a 1+1 promotion (priced 0, same productId as the paid line); packaging = the dish's packaging line the server added.
  */
-export type CheckoutLine = { productId: string; name: string; unitSom: number; baseUnitSom: number; quantity: number; subtotalSom: number; free?: boolean; packaging?: boolean };
+export type CheckoutLine = { productId: string; name: string; unitSom: number; baseUnitSom: number; quantity: number; subtotalSom: number; free?: boolean; packaging?: boolean;
+  /** A weighed line: quantity 1, unitSom is the price of the piece. kgSom = the price of 1 kg now. */
+  grams?: number; askedSom?: number | null; kgSom?: number };
 /** The platform's share baked into the prices; ruleCode null = legacy flat commission (nothing was added to the customer's price). promoDiscountSom = menu value of the free units. */
 export type CheckoutFee = { baseTotalSom: number; feeSom: number; ruleCode: string | null; pricing?: PublicPricing; promoDiscountSom?: number };
 export type CheckoutIssue =
@@ -118,7 +121,7 @@ async function guestCustomer(tx: Prisma.TransactionClient, customerId: string, d
  * Pure read; creates nothing. `now` is for tests: the server's clock decides.
  */
 export async function validateCheckout(tx: Tx, input: {
-  restaurantId: string; items: Array<{ productId: string; quantity: number }>;
+  restaurantId: string; items: OrderedItem[];
   expectedTotalSom?: number | undefined; expectedUnitPrices?: Record<string, number> | undefined;
 }, now = new Date()): Promise<{ ok: true; lines: CheckoutLine[]; totalSom: number; fee: CheckoutFee; restaurant: { defaultPrepMinutes: number; pickupAddress: string | null; pickupLat: number | null; pickupLng: number | null; walkingDeliveryEnabled: boolean; customerPickupEnabled: boolean; collectsToPlatform: boolean } }
   | { ok: false; issues: CheckoutIssue[]; lines: CheckoutLine[]; totalSom: number; fee: CheckoutFee }> {
@@ -148,6 +151,15 @@ export async function validateCheckout(tx: Tx, input: {
   // Packaging ("soboy idishi") is never ordered on its own: whatever the client sent for it is ignored and the server adds it for each dish that has packaging:
   // one unit per dish unit, or - when the packaging has sizes (Bobosher, 2026-11-28) - the cheapest set of containers that holds every portion.
   // A packaging product that is switched off or archived is simply not added (the dish can still be ordered).
+  // A weighed good: the line is one piece with its own price. An app that knows nothing of weights still orders it by the kilogram, as before.
+  const pieces = new Map<string, WeighedPiece>();
+  for (const i of input.items) {
+    if (i.grams === undefined && i.sumSom === undefined) continue;
+    const p = found.get(i.productId);
+    if (!p) continue; // already refused above
+    const piece = p.soldByWeight ? weighedPiece(p, i.grams !== undefined ? { grams: i.grams } : { sumSom: i.sumSom! }) : null;
+    if (piece) pieces.set(p.id, piece); else issues.push({ kind: 'PRODUCT_UNAVAILABLE', productId: p.id });
+  }
   const dishes = products.filter(p => !p.isPackaging);
   // A basket of nothing but packaging is not an order.
   if (dishes.length === 0 && issues.length === 0) for (const id of amounts.keys()) issues.push({ kind: 'PRODUCT_UNAVAILABLE', productId: id });
@@ -161,14 +173,18 @@ export async function validateCheckout(tx: Tx, input: {
   const packById = new Map(packRows.map(p => [p.id, p]));
   // 1+1: the cheaper unit of every pair of a promotion's products is free (a line priced 0 next to the paid one). The restaurant bears it.
   const promos = await loadActivePromotions(tx, input.restaurantId);
-  const free = promos.length ? freeUnits(dishes.map(p => ({ productId: p.id, baseUnitSom: p.priceSom, quantity: amounts.get(p.id)! })), promos) : new Map<string, number>();
+  const free = promos.length ? freeUnits(dishes.filter(p => !pieces.has(p.id)).map(p => ({ productId: p.id, baseUnitSom: p.priceSom, quantity: amounts.get(p.id)! })), promos) : new Map<string, number>();
   const freeCount = [...free.values()].reduce((s, n) => s + n, 0);
   // The platform fee is part of the price the customer pays: computed here from the restaurant's own prices and the current fee mode, never from the client.
   const cfgNow = await loadFeeConfig(tx);
   // An order with a free unit carries no platform line: it is shown crossed out as a discount (owner decision 2026-11-01).
   const cfg = freeCount > 0 && cfgNow.mode === 'LINE' && !cfgNow.lineWaived ? { ...cfgNow, lineWaived: true } : cfgNow;
-  const paid = [
-    ...dishes.map(p => ({ productId: p.id, name: p.name, baseUnitSom: p.priceSom, quantity: amounts.get(p.id)! - (free.get(p.id) ?? 0), packaging: false })).filter(l => l.quantity > 0),
+  const paid: Array<{ productId: string; name: string; baseUnitSom: number; quantity: number; packaging: boolean; grams?: number; askedSom?: number | null; kgSom?: number }> = [
+    ...dishes.map(p => {
+      const w = pieces.get(p.id);
+      return w ? { productId: p.id, name: pieceName(p.name, w), baseUnitSom: w.priceSom, quantity: 1, packaging: false, grams: w.grams, askedSom: w.askedSom, kgSom: p.priceSom }
+        : { productId: p.id, name: p.name, baseUnitSom: p.priceSom, quantity: amounts.get(p.id)! - (free.get(p.id) ?? 0), packaging: false };
+    }).filter(l => l.quantity > 0),
     ...[...packNeeded].map(([id, quantity]) => ({ productId: id, name: packById.get(id)!.name, baseUnitSom: packById.get(id)!.priceSom, quantity, packaging: true })),
   ];
   const priced = priceBasket(paid, cfg);
@@ -176,7 +192,7 @@ export async function validateCheckout(tx: Tx, input: {
   // Such an order is accepted at the server's total only when that total is not higher than what the app showed: the sizes can only make it cheaper.
   const legacyPack = legacyPackaging(bases, packLines, sizes, packById);
   const legacyTotalSom = legacyPack ? priceBasket([...paid.filter(l => !l.packaging), ...legacyPack], cfg).totalSom : null;
-  const lines: CheckoutLine[] = priced.lines.map(l => ({ productId: l.productId, name: l.name, unitSom: l.unitSom, baseUnitSom: l.baseUnitSom, quantity: l.quantity, subtotalSom: l.subtotalSom, ...(l.packaging ? { packaging: true } : {}) }));
+  const lines: CheckoutLine[] = priced.lines.map(l => ({ productId: l.productId, name: l.name, unitSom: l.unitSom, baseUnitSom: l.baseUnitSom, quantity: l.quantity, subtotalSom: l.subtotalSom, ...(l.packaging ? { packaging: true } : {}), ...(l.grams !== undefined ? { grams: l.grams, askedSom: l.askedSom ?? null, kgSom: l.kgSom! } : {}) }));
   let promoDiscountSom = 0;
   for (const p of dishes) {
     const n = free.get(p.id) ?? 0;
@@ -460,7 +476,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
           // A fee order keeps the restaurant's own prices next to what the customer pays, and the platform's frozen share (the commission later).
           ...(fee.ruleCode ? { baseTotalSom: fee.baseTotalSom, serviceFeeSom: fee.feeSom, feeRuleCode: fee.ruleCode } : {}),
           ...(fee.promoDiscountSom ? { promoDiscountSom: fee.promoDiscountSom } : {}),
-          items: { create: lines.map(l => ({ productId: l.productId, name: l.name, unitSom: l.unitSom, quantity: l.quantity, subtotalSom: l.subtotalSom, ...(fee.ruleCode ? { baseUnitSom: l.baseUnitSom } : {}) })) },
+          items: { create: lines.map(l => ({ productId: l.productId, name: l.name, unitSom: l.unitSom, quantity: l.quantity, subtotalSom: l.subtotalSom, ...(l.grams ? { grams: l.grams, askedSom: l.askedSom ?? null } : {}), ...(fee.ruleCode ? { baseUnitSom: l.baseUnitSom } : {}) })) },
           paymentIsTest: data.paymentMode === 'MOCK', restaurantDeadlineAt: deadline,
           // The preparation time the customer is told at checkout; cooking later reuses exactly this value.
           ...(waiting ? {} : { estimatedPrepMinutes: checked.restaurant.defaultPrepMinutes }),

@@ -66,6 +66,8 @@ export interface Product extends SaleInfo {
   imageUrl: string | null;
   /** Packaging that goes with the dish ("soboy idishi"): the server adds one per unit (or by size, see Packaging); the app shows it as its own cart line. Absent from an older backend. */
   packaging?: Packaging | null;
+  /** Sold by weight: priceSom is the price of 1 kg, the customer picks grams or a sum. Absent = by the piece. */
+  weight?: { minGrams: number } | null;
 }
 
 /** A 1+1 offer that is on now (the cheaper of every two units of these products is free). */
@@ -110,7 +112,7 @@ export interface AppConfig {
 }
 
 /** unitSom / subtotalSom are what the customer pays; baseUnitSom is the restaurant's own price (absent from an older backend: then they are the same). */
-export interface QuoteLine { productId: string; name: string; unitSom: number; baseUnitSom?: number; quantity: number; subtotalSom: number; free?: boolean; packaging?: boolean }
+export interface QuoteLine { productId: string; name: string; unitSom: number; baseUnitSom?: number; quantity: number; subtotalSom: number; free?: boolean; packaging?: boolean; /** A weighed line; kgSom = the price of 1 kg now. */ grams?: number; kgSom?: number }
 export type CheckoutIssue =
   | { kind: 'RESTAURANT_UNAVAILABLE' }
   | { kind: 'RESTAURANT_CLOSED'; opensNext: OpensNext | null }
@@ -256,12 +258,12 @@ export interface OrderView {
   restaurantKind?: PlaceKind;
   /** For "Shu buyurtmani takrorlash"; an older backend omits both. */
   restaurantId?: string;
-  reorder?: Array<{ productId: string; quantity: number }>;
+  reorder?: Array<{ productId: string; quantity: number; grams?: number; sumSom?: number }>;
   /** The restaurant's photo (relative URL) for the round logo; null/absent = none (an older backend omits it). */
   restaurantImageUrl?: string | null;
   /** The restaurant's phone, for "contact the restaurant" notes (null/absent on an older backend or when not set). */
   restaurantPhone?: string | null;
-  items: Array<{ id?: string; productId?: string | null; packaging?: boolean; name: string; unitSom: number; quantity: number; subtotalSom: number; /** The dish's photo (absent from an older backend). */ imageUrl?: string | null }>;
+  items: Array<{ id?: string; productId?: string | null; packaging?: boolean; name: string; unitSom: number; quantity: number; subtotalSom: number; /** A weighed piece (its name says the weight). */ grams?: number | null; /** The dish's photo (absent from an older backend). */ imageUrl?: string | null }>;
   /** null/absent = no dish ran out. */
   shortage?: OrderShortage | null;
   foodTotalSom: number;
@@ -359,7 +361,9 @@ export interface OrderSummary {
  * dish unit) means containers hold several portions (Bobosher 2026-11-28: 3 osh = 5 000, 6 osh = 10 000) and the app picks them like the server.
  */
 export interface Packaging { id: string; name: string; priceSom: number; sizes?: Array<{ id: string; name: string; priceSom: number; capacity: number; /** The container's icon; null/absent = none. */ imageUrl?: string | null }> }
-export interface CartLine { productId: string; name: string; priceSom: number; quantity: number; packaging?: Packaging | null; /** What the dish is (e.g. what a set contains) and its earlier price: display only, filled from the menu. */ description?: string | null; oldPriceSom?: number | null; /** The dish's photo (undefined = a cart saved before photos were kept: read from the menu once). */ imageUrl?: string | null }
+/** How much of a weighed good was asked: grams (by 'g') or a sum (by 's'). Its cart line is one piece: quantity 1, priceSom = the price of the piece. */
+export interface LineWeight { by: 'g' | 's'; value: number; kgSom: number; minGrams: number }
+export interface CartLine { weight?: LineWeight; productId: string; name: string; priceSom: number; quantity: number; packaging?: Packaging | null; /** What the dish is (e.g. what a set contains) and its earlier price: display only, filled from the menu. */ description?: string | null; oldPriceSom?: number | null; /** The dish's photo (undefined = a cart saved before photos were kept: read from the menu once). */ imageUrl?: string | null }
 export interface CartState { restaurantId: string | null; restaurantName: string | null; restaurantKind?: PlaceKind; lines: CartLine[]; pricing?: PublicPricing; /** 1+1 offers of the cart's restaurant (from its menu). */ promos?: Array<{ id: string; maxFreePerOrder: number | null; productIds: string[] }> }
 
 /** Support chat (the customer's side; the admins answer in Telegram). `lastFrom` tells whose message is newest. */

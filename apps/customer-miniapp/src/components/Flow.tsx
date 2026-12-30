@@ -119,7 +119,8 @@ export function IconArt({ icon, tone = 'acc' }: { icon: LucideIcon; tone?: 'acc'
 }
 
 /** A bottom sheet of the flow. The first field or button gets no automatic focus: on phones that would throw the keyboard up. */
-export function FlowSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** `head` replaces the plain title row (the title stays the dialog's name). */
+export function FlowSheet({ title, head, onClose, children }: { title: string; head?: ReactNode; onClose: () => void; children: ReactNode }) {
   const close = useRef(onClose); close.current = onClose;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
@@ -130,7 +131,7 @@ export function FlowSheet({ title, onClose, children }: { title: string; onClose
   return (
     <div className="sheet-back" onClick={onClose} role="presentation">
       <div className="fsheet" role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}>
-        <div className="fsheet-head"><h2>{title}</h2></div>
+        {head ?? <div className="fsheet-head"><h2>{title}</h2></div>}
         {children}
       </div>
     </div>

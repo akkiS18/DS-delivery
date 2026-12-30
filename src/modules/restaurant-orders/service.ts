@@ -123,7 +123,7 @@ const detailSelect = {
   restaurant: { select: { defaultPrepMinutes: true, isPaused: true, pickupLat: true, pickupLng: true } },
   customer: { select: { displayName: true } },
   taxiCompany: { select: { name: true } },
-  items: { where: { supersededAt: null }, select: { id: true, productId: true, name: true, unitSom: true, baseUnitSom: true, quantity: true, subtotalSom: true, product: { select: { isPackaging: true } } } },
+  items: { where: { supersededAt: null }, select: { id: true, productId: true, name: true, unitSom: true, baseUnitSom: true, quantity: true, subtotalSom: true, grams: true, askedSom: true, product: { select: { isPackaging: true } } } },
   shortages: shortageSelect,
   payment: { select: { number: true, status: true, method: true, expiresAt: true, isTest: true, amountTiyin: true, assignedAt: true, matchedAt: true, matchedTransactionId: true, card: { select: { last4: true } } } },
   taxiDispatches: { orderBy: { attemptNo: 'desc' }, take: 1, select: {
@@ -253,7 +253,7 @@ export function orderView(o: Row, extras: Extras = NO_EXTRAS, now = new Date()) 
     defaultPrepMinutes: o.estimatedPrepMinutes ?? o.restaurant.defaultPrepMinutes,
     // The restaurant sees its OWN menu prices; what the customer pays is the sum of these plus the platform's service share (totalSom, which is also
     // the amount to look for on the card). Legacy/FLAT orders: serviceFeeSom is 0 and the lines are the prices as before.
-    items: o.items.map(({ id, name, unitSom, baseUnitSom, quantity, subtotalSom, product }) => ({ id, packaging: product?.isPackaging ?? false, ...(baseUnitSom === null
+    items: o.items.map(({ id, name, unitSom, baseUnitSom, quantity, subtotalSom, grams, askedSom, product }) => ({ id, packaging: product?.isPackaging ?? false, ...(grams ? { grams, askedSom } : {}), ...(baseUnitSom === null
       ? { name, unitSom, quantity, subtotalSom }
       : { name, unitSom: baseUnitSom, quantity, subtotalSom: baseUnitSom * quantity }) })),
     serviceFeeSom: (o.serviceFeeSom ?? 0) + o.shortages.reduce((s, x) => s + (x.status === 'KEPT' ? x.feeDeltaSom : 0), 0),

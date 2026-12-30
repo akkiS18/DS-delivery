@@ -107,7 +107,7 @@ export async function restaurantMenu(idOrSlug: string, now = new Date()) {
     db.category.findMany({ where: { restaurantId: r.id }, orderBy: [{ position: 'asc' }, { name: 'asc' }], select: { id: true, name: true, image: { select: { version: true } } } }),
     db.product.findMany({
       where: { restaurantId: r.id, archivedAt: null }, orderBy: [{ position: 'asc' }, { name: 'asc' }],
-      select: { id: true, name: true, description: true, priceSom: true, oldPriceSom: true, ...SALE_SELECT, categoryId: true, imageUrl: true, isPackaging: true, packagingProductId: true, packagingCapacity: true, packagingBaseId: true, image: { select: { version: true } } },
+      select: { id: true, name: true, description: true, priceSom: true, oldPriceSom: true, soldByWeight: true, minGrams: true, ...SALE_SELECT, categoryId: true, imageUrl: true, isPackaging: true, packagingProductId: true, packagingCapacity: true, packagingBaseId: true, image: { select: { version: true } } },
     }),
   ]);
   // Packaging ("soboy idishi") is not a menu item: each dish that has it says so, and the server adds it at checkout (one per unit, or by size).
@@ -126,10 +126,12 @@ export async function restaurantMenu(idOrSlug: string, now = new Date()) {
       // Table reservations: present only while the restaurant takes them (the deposit is what the customer pays to the restaurant's card).
       reservation: r.reservationsEnabled ? { depositSom: r.reservationDepositSom } : null },
     categories: categories.map(({ image, ...c }) => ({ ...c, imageUrl: image ? `/api/v1/miniapp/categories/${c.id}/image?v=${image.version}` : null })),
-    products: products.filter(p => !p.isPackaging).map(({ image, isPackaging, packagingProductId, archivedAt, saleHours, saleOverride, saleOverrideUntil, ...p }) => ({
+    products: products.filter(p => !p.isPackaging).map(({ image, isPackaging, packagingProductId, archivedAt, saleHours, saleOverride, saleOverrideUntil, soldByWeight, minGrams, ...p }) => ({
       ...(image ? { ...p, imageUrl: `/api/v1/miniapp/products/${p.id}/image?v=${image.version}` } : p),
       isAvailable: sale.get(p.id)!.onSale, ...customerSale(sale.get(p.id)!, now),
       packaging: packagingProductId ? packaging(packagingProductId) : null,
+      // Sold by weight: priceSom is the price of 1 kg. An older app ignores this and sells the kilogram.
+      ...(soldByWeight ? { weight: { minGrams } } : {}),
     })),
     /** The app loads the menu again after this many seconds (a dish starts or ends). null = nothing changes by itself. */
     nextChangeInSeconds: nextChangeInSeconds([...sale.values()], now),
@@ -217,7 +219,7 @@ export function customerStage(
 const orderInclude = {
   restaurant: { select: { id: true, name: true, kind: true, defaultPrepMinutes: true, pickupPhone: true, pickupAddress: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } } },
   taxiCompany: { select: { id: true } },
-  items: { where: { supersededAt: null }, select: { id: true, productId: true, name: true, unitSom: true, quantity: true, subtotalSom: true, product: { select: { isPackaging: true, imageUrl: true, image: { select: { version: true } } } } } },
+  items: { where: { supersededAt: null }, select: { id: true, productId: true, name: true, unitSom: true, quantity: true, subtotalSom: true, grams: true, askedSom: true, product: { select: { isPackaging: true, imageUrl: true, image: { select: { version: true } } } } } },
   // number: the approved payee number the customer is shown (payeeNumber() needs it; without it the screen says "not configured").
   payment: { include: { card: { select: { last4: true, isTest: true, number: true, holderName: true } } } },
   taxiDispatches: { orderBy: { attemptNo: 'desc' as const }, take: 1, select: { status: true, deliveredAt: true, arrivedAt: true } },

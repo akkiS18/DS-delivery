@@ -127,6 +127,9 @@ model Product {
   position     Int         @default(0)
   /// Display only: the earlier price, shown crossed out next to priceSom (a set offer, 2026-11-06). Never used to charge; cleared when the restaurant changes priceSom.
   oldPriceSom  Int?
+  /// Sold by weight (owner request 2026-12-30): priceSom is the price of 1 kg; the customer picks grams or a sum, minGrams is the smallest piece (pricing/weight.ts).
+  soldByWeight Boolean     @default(false)
+  minGrams     Int         @default(100)
   /// Weekly sale hours { ranges: [{ days, from, to }] }; NULL = whenever the restaurant is open. Written only through saleHoursSchema, read only through
   /// saleState() (restaurant-catalog/sale-hours.ts). Never set on packaging (DB CHECK).
   saleHours          Json?
@@ -442,6 +445,9 @@ model OrderItem {
   unitSom      Int
   quantity     Int
   subtotalSom  Int
+  /// A weighed line (quantity 1, unitSom = the price of the whole piece): what to weigh; askedSom = the sum the customer named, NULL = picked by grams.
+  grams        Int?
+  askedSom     Int?
   /// The restaurant's own menu price when unitSom includes the service fee; null = unitSom is the menu price.
   baseUnitSom  Int?
   // Stage 4B-2: a consented price revision replaces the lines; old lines are kept, only marked superseded.

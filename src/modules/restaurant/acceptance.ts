@@ -30,7 +30,7 @@ export type SnapshotProblem =
 
 /** Pure: the order lines (snapshot taken at placement) must still match the live menu. */
 export function validateSnapshot(
-  lines: Array<{ productId: string | null; name: string; unitSom: number }>,
+  lines: Array<{ productId: string | null; name: string; unitSom: number; grams?: number | null; askedSom?: number | null }>,
   products: Map<string, { restaurantId: string; isAvailable: boolean; priceSom: number }>,
   restaurantId: string,
 ): SnapshotProblem[] {
@@ -39,7 +39,7 @@ export function validateSnapshot(
     const p = line.productId ? products.get(line.productId) : undefined;
     if (!p || p.restaurantId !== restaurantId) problems.push({ kind: 'MISSING', name: line.name });
     else if (!p.isAvailable) problems.push({ kind: 'UNAVAILABLE', name: line.name });
-    else if (p.priceSom !== line.unitSom) {
+    else if (!line.grams && p.priceSom !== line.unitSom) { // a weighed line is the price of a piece, not of the kilogram
       problems.push({ kind: 'PRICE_CHANGED', name: line.name, snapshotSom: line.unitSom, currentSom: p.priceSom });
     }
   }

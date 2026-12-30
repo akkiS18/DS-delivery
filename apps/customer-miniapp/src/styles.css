@@ -160,6 +160,9 @@ h1, h2, h3, p { margin: 0; }
 .addfab:disabled { opacity: 0.45; }
 .product .desc { color: var(--ink-soft); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .price { font-weight: 800; color: var(--primary-text); }
+.price .per { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+/* A weighed good that is in the basket: what was picked, a tap changes it. */
+.wchip { flex: none; min-height: 44px; padding: 0 16px; border: 0; border-radius: 22px; background: var(--mint-soft); color: var(--primary-text); font-size: 15px; font-weight: 700; white-space: nowrap; }
 
 .qty { display: inline-flex; align-items: center; gap: 4px; background: var(--mint-soft); border-radius: 999px; padding: 3px; }
 .qty button { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--card); color: var(--primary-text); display: inline-flex; align-items: center; justify-content: center; }

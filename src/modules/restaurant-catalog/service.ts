@@ -14,6 +14,8 @@ const name = z.string().trim().min(2).max(100);
 const version = z.number().int().min(0).max(2_000_000_000);
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const idSchema = id;
+/** The smallest piece of a good sold by weight. */
+const minGrams = z.number().int().min(10).max(5000).multipleOf(10);
 export const productCreateSchema = z.object({
   name,
   description: z.string().trim().max(1000).nullable().optional(),
@@ -21,12 +23,17 @@ export const productCreateSchema = z.object({
   categoryId: id.nullable().optional(),
   isAvailable: z.boolean().optional(),
   saleHours: saleHoursSchema.nullable().optional(),
+  soldByWeight: z.boolean().optional(),
+  minGrams: minGrams.optional(),
 }).strict();
 export const productUpdateSchema = z.object({
   name,
   description: z.string().trim().max(1000).nullable(),
   priceSom: z.number().int().min(100).max(100_000_000),
   categoryId: id.nullable(),
+  /** Omitted (an older app) = stays as it is. */
+  soldByWeight: z.boolean().optional(),
+  minGrams: minGrams.optional(),
   version,
 }).strict();
 export const availabilitySchema = z.object({ isAvailable: z.boolean(), version: version.optional() }).strict();
@@ -53,7 +60,7 @@ const productView = (p: Product, clock: SaleClock, imageVersion: number | null =
   id: p.id, name: p.name, description: p.description, priceSom: p.priceSom, isAvailable: p.isAvailable,
   categoryId: p.categoryId, imageUrl: imageVersion === null ? p.imageUrl : `/api/v1/miniapp/products/${p.id}/image?v=${imageVersion}`, archivedAt: p.archivedAt?.toISOString() ?? null,
   version: p.version, createdAt: p.createdAt.toISOString(), updatedAt: p.updatedAt.toISOString(),
-  isPackaging: p.isPackaging, saleHours: readSaleHours(p.saleHours), saleState: saleStateView(p, clock),
+  isPackaging: p.isPackaging, soldByWeight: p.soldByWeight, minGrams: p.minGrams, saleHours: readSaleHours(p.saleHours), saleState: saleStateView(p, clock),
 });
 function saleStateView(p: Product, clock: SaleClock) {
   const s = saleState(p, clock);
@@ -66,7 +73,7 @@ const categoryView = (c: Category, productCount?: number, imageVersion: number |
   imageUrl: imageVersion === null ? null : `/api/v1/miniapp/categories/${c.id}/image?v=${imageVersion}`,
 });
 const snap = (p: Product) => ({ name: p.name, description: p.description, priceSom: p.priceSom, categoryId: p.categoryId,
-  isAvailable: p.isAvailable, archivedAt: p.archivedAt, version: p.version,
+  isAvailable: p.isAvailable, archivedAt: p.archivedAt, version: p.version, soldByWeight: p.soldByWeight, minGrams: p.minGrams,
   saleHours: p.saleHours ?? null, saleOverride: p.saleOverride, saleOverrideUntil: p.saleOverrideUntil });
 
 type Tx = Prisma.TransactionClient;
@@ -129,6 +136,7 @@ export async function createProduct(restaurantId: string, sessionId: string, inp
     const p = await tx.product.create({ data: {
       restaurantId, name: input.name, description: input.description ?? null, priceSom: input.priceSom,
       categoryId: input.categoryId ?? null, isAvailable: input.isAvailable ?? true, saleHours: jsonOrNull(input.saleHours ?? null),
+      ...(input.soldByWeight ? { soldByWeight: true, minGrams: input.minGrams ?? 100 } : {}),
     } });
     await event(tx, restaurantId, sessionId, 'PRODUCT', p.id, 'PRODUCT_CREATED', null, snap(p));
     return productView(p, await clockOf(tx, restaurantId));
@@ -154,6 +162,7 @@ export async function updateProduct(restaurantId: string, sessionId: string, pro
     await assertCategory(tx, restaurantId, input.categoryId);
     const after = await tx.product.update({ where: { id: productId }, data: {
       name: input.name, description: input.description, priceSom: input.priceSom, categoryId: input.categoryId,
+      ...(input.soldByWeight !== undefined ? { soldByWeight: input.soldByWeight } : {}), ...(input.minGrams !== undefined ? { minGrams: input.minGrams } : {}),
       // a new menu price ends a "was X" offer: the crossed-out earlier price would be stale
       ...(input.priceSom !== before.priceSom ? { oldPriceSom: null } : {}),
       version: { increment: 1 },

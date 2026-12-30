@@ -1,14 +1,14 @@
 import { useCallback, useState } from 'react';
 import { api } from './api';
 import { catalogAction } from './cart';
-import { planReorder } from './reorder';
+import { planReorder, type ReorderLine } from './reorder';
 import { confirmDialog } from './telegram';
 import type { Route } from './router';
 import { useApp } from '../state';
 import { t, textOf } from '../i18n';
 
 /** What a repeat needs from a past order (a list row or the order screen). */
-export interface Reorderable { id: string; restaurantId?: string | undefined; reorder?: Array<{ productId: string; quantity: number }> | undefined }
+export interface Reorderable { id: string; restaurantId?: string | undefined; reorder?: ReorderLine[] | undefined }
 export const canReorder = (o: Reorderable): boolean => Boolean(o.restaurantId && o.reorder && o.reorder.length > 0);
 
 /** "Yana buyurtma berish": puts the dishes of a past order that are still on the menu into the basket and opens it. Prices come from today's menu. */
@@ -28,7 +28,8 @@ export function useReorder(go: (r: Route) => void) {
         if (!(await confirmDialog(t('Savatda boshqa restorandan mahsulotlar bor. Savatni tozalab, bu restorandan boshlaymizmi?')))) return;
       }
       if (menu.pricing) dispatch({ type: 'pricing', pricing: menu.pricing });
-      for (const { product, quantity } of plan.adds) {
+      for (const { product, quantity, weight } of plan.adds) {
+        if (weight) { dispatch({ type: 'weigh', restaurantId: menu.restaurant.id, restaurantName: menu.restaurant.name, restaurantKind: menu.restaurant.kind, product: { id: product.id, name: product.name, packaging: product.packaging ?? null, description: product.description, imageUrl: product.imageUrl ?? null }, weight }); continue; }
         for (let i = 0; i < quantity; i++) {
           dispatch({ type: 'add', restaurantId: menu.restaurant.id, restaurantName: menu.restaurant.name, restaurantKind: menu.restaurant.kind, product: { id: product.id, name: product.name, priceSom: product.priceSom, packaging: product.packaging ?? null, description: product.description, oldPriceSom: product.oldPriceSom ?? null, imageUrl: product.imageUrl ?? null } });
         }

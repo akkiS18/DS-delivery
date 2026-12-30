@@ -34,7 +34,7 @@ export function replacementKey(orderId: string, to: ReplaceTo): string {
 const loadOwned = (owner: CustomerOwner, orderId: string) => db.order.findFirst({
   where: { id: orderId, createdViaBot: true, customer: customerWhere(owner) },
   include: {
-    items: { where: { supersededAt: null }, select: { productId: true, quantity: true, product: { select: { isPackaging: true } } } },
+    items: { where: { supersededAt: null }, select: { productId: true, quantity: true, grams: true, askedSom: true, product: { select: { isPackaging: true } } } },
     payment: { select: { method: true, status: true } },
     restaurant: { select: { customerPickupEnabled: true, pickupAddress: true } },
   },
