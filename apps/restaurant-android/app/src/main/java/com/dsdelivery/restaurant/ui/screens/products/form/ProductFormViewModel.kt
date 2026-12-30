@@ -66,6 +66,8 @@ class ProductFormViewModel(
                                     saleHours = product.saleHours,
                                     savedSaleHours = product.saleHours,
                                     hoursAllowed = product.canHaveHours,
+                                    soldByWeight = product.soldByWeight.takeIf { !product.isPackaging },
+                                    minGrams = product.minGrams,
                                     imageUrl = repository.absoluteUrl(product.imageUrl),
                                     version = product.version
                                 )
@@ -93,6 +95,7 @@ class ProductFormViewModel(
                 _uiState.update {
                     it.copy(
                         isLoadingProduct = false,
+                        soldByWeight = it.soldByWeight ?: false,
                         categoryId = it.categoryId ?: it.categories.firstOrNull()?.id
                     )
                 }
@@ -122,6 +125,10 @@ class ProductFormViewModel(
     fun onAvailabilityChange(isAvailable: Boolean) {
         _uiState.update { it.copy(isAvailable = isAvailable) }
     }
+
+    fun onWeightChange(on: Boolean) = _uiState.update { it.copy(soldByWeight = on) }
+
+    fun onMinGramsChange(grams: Int) = _uiState.update { it.copy(minGrams = grams) }
 
     fun showHours(show: Boolean) = _uiState.update { it.copy(showHoursSheet = show) }
 
@@ -227,7 +234,9 @@ class ProductFormViewModel(
                     priceSom = price,
                     description = description,
                     categoryId = categoryId,
-                    version = current.version
+                    version = current.version,
+                    soldByWeight = current.soldByWeight,
+                    minGrams = current.minGrams.takeIf { current.soldByWeight == true }
                 ).let { if (it is Resource.Success) saveExtras(it.data, current) else it }
             } else {
                 repository.createProduct(
@@ -235,7 +244,9 @@ class ProductFormViewModel(
                     priceSom = price,
                     description = description,
                     categoryId = categoryId,
-                    isAvailable = isAvailable
+                    isAvailable = isAvailable,
+                    soldByWeight = true.takeIf { current.soldByWeight == true }, // left out otherwise: an older server refuses unknown keys
+                    minGrams = current.minGrams.takeIf { current.soldByWeight == true }
                 )
             }
 

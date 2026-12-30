@@ -30,7 +30,12 @@ data class ProductDto(
     @SerializedName("saleHours")
     val saleHours: SaleHoursDto? = null,
     @SerializedName("saleState")
-    val saleState: SaleStateDto? = null
+    val saleState: SaleStateDto? = null,
+    // null = an older server that knows nothing of weights
+    @SerializedName("soldByWeight")
+    val soldByWeight: Boolean? = null,
+    @SerializedName("minGrams")
+    val minGrams: Int? = null
 )
 
 /** The answer to a dish-photo upload: the new versioned (relative) URL. */

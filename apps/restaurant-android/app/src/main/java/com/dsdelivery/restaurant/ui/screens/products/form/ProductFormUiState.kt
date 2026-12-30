@@ -21,6 +21,9 @@ data class ProductFormUiState(
     /** Hidden for containers and for an older server. */
     val hoursAllowed: Boolean = false,
     val showHoursSheet: Boolean = false,
+    /** "Kilolab sotiladi": the price is for 1 kg. Null = not offered (a container, or an older server). */
+    val soldByWeight: Boolean? = null,
+    val minGrams: Int = 100,
     /** The photo the server holds, as a full address (null = none). */
     val imageUrl: String? = null,
     /** A photo picked while creating a dish: uploaded right after the dish is saved. */

@@ -78,6 +78,7 @@ import coil.request.ImageRequest
 import com.dsdelivery.restaurant.ui.components.LoadingView
 import com.dsdelivery.restaurant.ui.components.BackBar
 import com.dsdelivery.restaurant.ui.components.DsPill
+import com.dsdelivery.restaurant.data.model.weightText
 import com.dsdelivery.restaurant.ui.theme.ErrorText
 import androidx.compose.material.icons.filled.Delete
 import com.dsdelivery.restaurant.ui.preview.SampleData
@@ -118,6 +119,8 @@ fun ProductFormScreen(
         onReload = viewModel::loadInitialData,
         onDismissError = viewModel::dismissError,
         onOpenHours = { viewModel.showHours(true) },
+        onWeightChange = viewModel::onWeightChange,
+        onMinGramsChange = viewModel::onMinGramsChange,
         onDelete = onDelete,
         modifier = modifier
     )
@@ -145,7 +148,9 @@ fun ProductFormContent(
     onImagePicked: (ByteArray) -> Unit = {},
     onImageRemoved: () -> Unit = {},
     onImageProblem: (String) -> Unit = {},
-    onOpenHours: () -> Unit = {}
+    onOpenHours: () -> Unit = {},
+    onWeightChange: (Boolean) -> Unit = {},
+    onMinGramsChange: (Int) -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     val context = LocalContext.current
@@ -250,7 +255,7 @@ fun ProductFormContent(
             OutlinedTextField(
                 value = state.priceInput,
                 onValueChange = onPriceChange,
-                label = { Text("Narxi") },
+                label = { Text(if (state.soldByWeight == true) "1 kg narxi" else "Narxi") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 trailingIcon = { Text("so‘m", modifier = Modifier.padding(end = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) },
@@ -270,6 +275,32 @@ fun ProductFormContent(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // Sold by weight: the price above is for 1 kg, the customer picks grams or a sum
+            if (state.soldByWeight != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                ) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Kilolab sotiladi", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = state.soldByWeight, onCheckedChange = onWeightChange,
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = BrandPrimary)
+                        )
+                    }
+                    if (state.soldByWeight) {
+                        HorizontalDivider()
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Eng kami", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // A value set elsewhere stays visible and chosen
+                                (listOf(50, 100, 300, 500) + state.minGrams).distinct().sorted().forEach { g -> DsPill(weightText(g), state.minGrams == g) { onMinGramsChange(g) } }
+                            }
+                        }
+                    }
+                }
+            }
 
             // Category Selection Row
             if (state.categories.isNotEmpty()) {

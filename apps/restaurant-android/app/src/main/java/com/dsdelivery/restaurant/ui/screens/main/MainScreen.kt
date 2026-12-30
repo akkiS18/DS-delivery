@@ -225,7 +225,7 @@ fun MainScreen(
 
     val menuState by productManagementViewModel.uiState.collectAsState()
     val photos = remember(menuState.products) { menuState.products.associate { it.name to it.imageUrl } }
-    val photoOf: (String) -> String? = remember(photos) { { dish -> photos[dish] } }
+    val photoOf: (String) -> String? = remember(photos) { { dish -> photos[dish] ?: photos[dish.replace(Regex(", [\\d,]+ k?g( \\([^)]*\\))?$"), " (1 kg)")] } } // "Banan, 500 g" is the menu's "Banan (1 kg)"
 
     Scaffold(
         bottomBar = {

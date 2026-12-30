@@ -150,11 +150,11 @@ private fun IncomingOrderPage(
                             order.items.forEach { item ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        "${item.quantity}×", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
+                                        item.amount, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center,
                                         modifier = Modifier.widthIn(min = 42.dp).background(BrandPrimary, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                     Spacer(Modifier.width(12.dp))
-                                    Text(item.name, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text(item.title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                                 }
                             }
                             if (order.items.isEmpty()) Text("${order.itemsCount} ta mahsulot", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)

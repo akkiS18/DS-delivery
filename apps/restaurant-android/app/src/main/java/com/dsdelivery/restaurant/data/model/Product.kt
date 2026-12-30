@@ -17,7 +17,10 @@ data class Product(
     /** The weekly sale hours; null = whenever the restaurant is open. */
     val saleHours: SaleHours? = null,
     /** On sale now or not, as the server computed it; null = an older server without sale hours. */
-    val sale: SaleState? = null
+    val sale: SaleState? = null,
+    /** Sold by weight: [priceSom] is the price of 1 kg, the customer picks grams (from [minGrams]) or a sum. Null = an older server. */
+    val soldByWeight: Boolean? = null,
+    val minGrams: Int = 100
 ) {
     val formattedPrice: String
         get() {

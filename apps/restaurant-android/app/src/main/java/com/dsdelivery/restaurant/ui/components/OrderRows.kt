@@ -85,7 +85,7 @@ private fun dishesText(order: Order) = buildAnnotatedString {
     if (order.items.isEmpty()) append("${order.itemsCount} ta mahsulot")
     order.items.forEachIndexed { i, item ->
         if (i > 0) append(", ")
-        val text = "${item.quantity}× ${item.name}"
+        val text = "${item.amount} ${item.title}"
         if (item.id != null && item.id in gone) withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(text) } else append(text)
     }
 }

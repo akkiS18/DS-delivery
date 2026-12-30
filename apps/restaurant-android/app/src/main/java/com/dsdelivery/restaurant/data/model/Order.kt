@@ -192,6 +192,12 @@ enum class RejectReason(val code: String, val title: String) {
     OTHER("OTHER", "Boshqa sabab")
 }
 
+private val WEIGHT_IN_NAME = Regex(", [\\d,]+ k?g( \\([^)]*\\))?$")
+
+/** 500 -> "500 g", 1500 -> "1,5 kg". */
+fun weightText(grams: Int): String =
+    if (grams < 1000) "$grams g" else "${(grams / 1000.0).toBigDecimal().stripTrailingZeros().toPlainString().replace('.', ',')} kg"
+
 data class OrderItem(
     val name: String,
     val unitSom: Int,
@@ -200,8 +206,18 @@ data class OrderItem(
     /** The order line: names it when the dish ran out. Null from an older server. */
     val id: String? = null,
     /** Packaging the server added, not a dish. */
-    val packaging: Boolean = false
+    val packaging: Boolean = false,
+    /** A piece of a good sold by weight: how much to weigh. Null = sold by the unit. */
+    val grams: Int? = null,
+    /** The sum the customer named ("10 000 so‘mlik"); null = picked by grams. */
+    val askedSom: Int? = null
 ) {
+    /** What stands in front of the name: "2×", or "500 g" for a weighed good. */
+    val amount: String get() = grams?.let(::weightText) ?: "$quantity×"
+
+    /** The server puts the weight into the name for older apps; next to [amount] it would be said twice. */
+    val title: String get() = if (grams == null) name else name.replace(WEIGHT_IN_NAME, "")
+
     val formattedSubtotal: String
         get() {
             val fmt = NumberFormat.getNumberInstance(Locale("uz", "UZ"))

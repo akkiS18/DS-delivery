@@ -40,7 +40,7 @@ fun orderReceipt(o: Order, restaurantName: String, nowMillis: Long, updated: Boo
     add(ReceiptLine("#${o.code}", center = true, bold = true, size = ReceiptLine.Size.CODE))
     add(ReceiptLine(stamp(o.createdAtMillis ?: nowMillis), center = true))
     add(RULE)
-    o.items.forEach { add(ReceiptLine("${it.quantity} x ${it.name.uppercase()}", bold = true, size = ReceiptLine.Size.DISH)) }
+    o.items.forEach { add(ReceiptLine(if (it.grams == null) "${it.quantity} x ${it.name.uppercase()}" else "${it.amount} ${it.title.uppercase()}", bold = true, size = ReceiptLine.Size.DISH)) }
     add(RULE)
     add(ReceiptLine("Taomlar", money(o.items.sumOf { it.subtotalSom })))
     if (o.serviceFeeSom > 0) add(ReceiptLine("Xizmat", money(o.serviceFeeSom)))

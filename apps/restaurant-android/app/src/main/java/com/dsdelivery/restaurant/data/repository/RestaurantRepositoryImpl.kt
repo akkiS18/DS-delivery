@@ -264,7 +264,9 @@ class RestaurantRepositoryImpl(
         version = version,
         isPackaging = isPackaging,
         saleHours = saleHours?.toDomain(),
-        sale = saleState?.toDomain()
+        sale = saleState?.toDomain(),
+        soldByWeight = soldByWeight,
+        minGrams = minGrams ?: 100
     )
 
     override suspend fun getProducts(includeArchived: Boolean): Resource<List<Product>> {
@@ -328,7 +330,9 @@ class RestaurantRepositoryImpl(
         description: String?,
         categoryId: String?,
         isAvailable: Boolean,
-        saleHours: SaleHours?
+        saleHours: SaleHours?,
+        soldByWeight: Boolean?,
+        minGrams: Int?
     ): Resource<Product> {
         return try {
             // Strict payload: no imageUrl or id (per Stage 5B contract)
@@ -338,7 +342,9 @@ class RestaurantRepositoryImpl(
                 description = description?.trim()?.ifBlank { null },
                 categoryId = categoryId,
                 isAvailable = isAvailable,
-                saleHours = saleHours?.toDto()
+                saleHours = saleHours?.toDto(),
+                soldByWeight = soldByWeight,
+                minGrams = minGrams
             )
             val dto = apiClient.service.createProduct(payload)
             Resource.Success(dto.toDomain())
@@ -355,7 +361,9 @@ class RestaurantRepositoryImpl(
         priceSom: Int,
         description: String?,
         categoryId: String?,
-        version: Int
+        version: Int,
+        soldByWeight: Boolean?,
+        minGrams: Int?
     ): Resource<Product> {
         return try {
             // Strict payload: requires version, no imageUrl
@@ -364,7 +372,9 @@ class RestaurantRepositoryImpl(
                 priceSom = priceSom,
                 description = description?.trim()?.ifBlank { null },
                 categoryId = categoryId,
-                version = version
+                version = version,
+                soldByWeight = soldByWeight,
+                minGrams = minGrams
             )
             val dto = apiClient.service.updateProduct(id, payload)
             Resource.Success(dto.toDomain())

@@ -53,7 +53,9 @@ data class OrderItemDto(
     @SerializedName("name") val name: String,
     @SerializedName("unitSom") val unitSom: Int,
     @SerializedName("quantity") val quantity: Int,
-    @SerializedName("subtotalSom") val subtotalSom: Int
+    @SerializedName("subtotalSom") val subtotalSom: Int,
+    @SerializedName("grams") val grams: Int? = null,
+    @SerializedName("askedSom") val askedSom: Int? = null
 )
 
 data class OrderPaymentDto(
@@ -363,6 +365,8 @@ fun OrderItemDto.toDomain(): OrderItem {
         name = name,
         unitSom = unitSom,
         quantity = quantity,
-        subtotalSom = subtotalSom
+        subtotalSom = subtotalSom,
+        grams = grams,
+        askedSom = askedSom
     )
 }

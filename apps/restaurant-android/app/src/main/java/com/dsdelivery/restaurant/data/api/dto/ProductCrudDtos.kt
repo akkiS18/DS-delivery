@@ -20,7 +20,11 @@ data class CreateProductRequestDto(
     val isAvailable: Boolean = true,
     // left out of the JSON when null, so an older server still accepts the request
     @SerializedName("saleHours")
-    val saleHours: SaleHoursDto? = null
+    val saleHours: SaleHoursDto? = null,
+    @SerializedName("soldByWeight")
+    val soldByWeight: Boolean? = null,
+    @SerializedName("minGrams")
+    val minGrams: Int? = null
 )
 
 // Stage 5B strict product update payload: requires version for optimistic concurrency; no imageUrl.
@@ -38,7 +42,10 @@ data class UpdateProductRequestDto(
     @SerializedName("categoryId")
     val categoryId: String? = null,
     @SerializedName("version")
-    val version: Int
+    val version: Int,
+    // null = not sent, stays as it is on the server
+    val soldByWeight: Boolean? = null,
+    val minGrams: Int? = null
 )
 
 // Stage 5B strict availability patch: idempotent set
@@ -67,7 +74,7 @@ data class UpdateCategoryRequestDto(
     val version: Int
 )
 
-/** Writes all five keys of the update contract, emitting explicit JSON null for a cleared description/category. */
+/** Writes the keys of the update contract (the weight ones only when set), emitting explicit JSON null for a cleared description/category. */
 class UpdateProductRequestAdapter : TypeAdapter<UpdateProductRequestDto>() {
     override fun write(out: JsonWriter, value: UpdateProductRequestDto?) {
         if (value == null) {
@@ -83,6 +90,8 @@ class UpdateProductRequestAdapter : TypeAdapter<UpdateProductRequestDto>() {
             out.name("description").value(value.description)
             out.name("categoryId").value(value.categoryId)
             out.name("version").value(value.version.toLong())
+            value.soldByWeight?.let { out.name("soldByWeight").value(it) }
+            value.minGrams?.let { out.name("minGrams").value(it.toLong()) }
             out.endObject()
         } finally {
             out.serializeNulls = previous

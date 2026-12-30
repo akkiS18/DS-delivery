@@ -22,6 +22,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Close
@@ -290,6 +294,10 @@ fun OrderDetailContent(
                         }
                     }
 
+                    // A shop gathers a long order from the shelves: a tap ticks what is already in the bag. Only a help on this phone, nothing is sent.
+                    val gathering = order.status == OrderStatus.PREPARING && order.items.any { it.grams != null }
+                    var gathered by rememberSaveable(order.id) { mutableStateOf("") }
+                    val inBag = gathered.split(' ').filter { it.isNotEmpty() }.toSet()
                     // Order Items Card: the dishes are what the kitchen reads first, so the card is tinted green and the quantities are big
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -309,7 +317,7 @@ fun OrderDetailContent(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "${order.itemsCount} ta mahsulot",
+                                    text = if (gathering) "${inBag.size} / ${order.items.size}" else "${order.itemsCount} ta mahsulot",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -318,14 +326,25 @@ fun OrderDetailContent(
                             Spacer(modifier = Modifier.height(12.dp))
 
                             order.items.forEachIndexed { index, item ->
+                                val key = index.toString()
+                                val done = gathering && key in inBag
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().then(
+                                        if (gathering) Modifier.toggleable(value = done, role = Role.Checkbox) { on -> gathered = (if (on) inBag + key else inBag - key).joinToString(" ") }.heightIn(min = 48.dp) else Modifier
+                                    ),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.Top
                                 ) {
+                                    if (gathering) {
+                                        Icon(
+                                            if (done) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked, contentDescription = null,
+                                            tint = if (done) BrandPrimary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp).size(28.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                    }
                                     androidx.compose.material3.Surface(shape = RoundedCornerShape(8.dp), color = BrandPrimary) {
                                         Text(
-                                            text = "${item.quantity}×",
+                                            text = item.amount,
                                             style = MaterialTheme.typography.titleLarge,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = androidx.compose.ui.graphics.Color.White,
@@ -335,13 +354,13 @@ fun OrderDetailContent(
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = item.name,
+                                            text = item.title,
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "${item.quantity} x ${item.formattedUnit}",
+                                            text = if (item.grams == null) "${item.quantity} x ${item.formattedUnit}" else if (item.askedSom != null) "${item.formattedSubtotal}lik" else "Tortib beriladi",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

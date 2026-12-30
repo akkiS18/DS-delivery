@@ -43,8 +43,8 @@ class OrdersWidgetService : RemoteViewsService() {
             val shown = if (order.items.size > limit) limit - 1 else order.items.size
             for (item in order.items.take(shown)) {
                 val line = RemoteViews(context.packageName, R.layout.widget_order_item)
-                line.setTextViewText(R.id.item_qty, "${item.quantity}×")
-                line.setTextViewText(R.id.item_name, item.name)
+                line.setTextViewText(R.id.item_qty, item.amount)
+                line.setTextViewText(R.id.item_name, item.title)
                 views.addView(R.id.card_items, line)
             }
             val hidden = order.items.size - shown

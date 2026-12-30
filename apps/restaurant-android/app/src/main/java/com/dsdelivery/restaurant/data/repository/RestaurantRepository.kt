@@ -40,7 +40,9 @@ interface RestaurantRepository {
         description: String?,
         categoryId: String?,
         isAvailable: Boolean = true,
-        saleHours: SaleHours? = null
+        saleHours: SaleHours? = null,
+        soldByWeight: Boolean? = null,
+        minGrams: Int? = null
     ): Resource<Product>
     suspend fun updateProduct(
         id: String,
@@ -48,7 +50,9 @@ interface RestaurantRepository {
         priceSom: Int,
         description: String?,
         categoryId: String?,
-        version: Int
+        version: Int,
+        soldByWeight: Boolean? = null,
+        minGrams: Int? = null
     ): Resource<Product>
     suspend fun updateProductAvailability(
         id: String,
