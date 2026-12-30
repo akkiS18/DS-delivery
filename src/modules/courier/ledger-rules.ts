@@ -6,6 +6,9 @@ import type { CourierBalanceSummary } from './runtime-rules.js';
  *  - cardEarningDeltaSom: card delivery net fee (+DELIVERY_CARD, +DELIVERY_NO_SHOW, -PAYOUT)
  *  - cashFoodDeltaSom: food cash collected by courier for DS (+DELIVERY_CASH, -CASH_HANDOVER)
  *  - dsShareDebtDeltaSom: DS's rounded share owed by courier from cash-fee orders (+DELIVERY_CASH, -CASH_HANDOVER, -PAYOUT)
+ *
+ * Owner 2026-12-30: for people there is ONE account, like in Yandex: balance = card - food - share (accountBalanceSom). DS's share comes off it, card
+ * money and top-ups go onto it, the courier may take it out or leave it. Below zero is only a warning: nothing here or in dispatch stops his work.
  */
 
 export type LedgerEntryKind =
@@ -21,6 +24,38 @@ export interface LedgerSums {
   cardEarningDeltaSom: number;
   cashFoodDeltaSom: number;
   dsShareDebtDeltaSom: number;
+}
+
+/** What the courier has with DS right now; below zero = he owes DS. The three buckets are only bookkeeping and may each have any sign. */
+export function accountBalanceSom(sums: LedgerSums): number {
+  return sums.cardEarningDeltaSom - sums.cashFoodDeltaSom - sums.dsShareDebtDeltaSom;
+}
+
+/** The largest single top-up or withdrawal: a guard against a mistyped zero. */
+export const ACCOUNT_MOVE_MAX_SOM = 10_000_000;
+
+export type AccountMove = 'TOPUP' | 'WITHDRAW';
+
+/** A top-up is booked as money received from the courier (CASH_HANDOVER), a withdrawal as money sent to him (PAYOUT): no new kinds in the ledger. */
+export function planAccountMove(input: { move: AccountMove; amountSom: number; balanceSom: number }): { kind: 'CASH_HANDOVER' | 'PAYOUT' } & LedgerSums {
+  if (!Number.isInteger(input.amountSom) || input.amountSom <= 0 || input.amountSom > ACCOUNT_MOVE_MAX_SOM) throw new Error('SUMMA_NOTOGRI');
+  if (input.move === 'TOPUP') return { kind: 'CASH_HANDOVER', cardEarningDeltaSom: input.amountSom, cashFoodDeltaSom: 0, dsShareDebtDeltaSom: 0 };
+  if (input.amountSom > input.balanceSom) throw new Error('HISOBDA_YETARLI_EMAS');
+  return { kind: 'PAYOUT', cardEarningDeltaSom: -input.amountSom, cashFoodDeltaSom: 0, dsShareDebtDeltaSom: 0 };
+}
+
+export type AccountLineKind = 'CARD' | 'CASH' | 'NO_SHOW' | 'LOST' | 'TOPUP' | 'WITHDRAW';
+const LINE_KIND: Record<LedgerEntryKind, AccountLineKind> = {
+  DELIVERY_CARD: 'CARD', DELIVERY_CASH: 'CASH', DELIVERY_NO_SHOW: 'NO_SHOW', LOST_ORDER: 'LOST', CASH_HANDOVER: 'TOPUP', PAYOUT: 'WITHDRAW',
+};
+
+/** One line of the account's history. For a delivery `amountSom` = `cardSom` (what came onto the account) - `dsShareSom` (what DS took). */
+export function accountLine(e: { kind: string; dsShareSom: number | null } & LedgerSums): { kind: AccountLineKind; amountSom: number; cardSom: number; dsShareSom: number } {
+  const kind = LINE_KIND[e.kind as LedgerEntryKind];
+  const amountSom = accountBalanceSom(e);
+  if (kind !== 'CARD' && kind !== 'CASH' && kind !== 'NO_SHOW') return { kind, amountSom, cardSom: 0, dsShareSom: 0 };
+  const dsShareSom = e.dsShareSom ?? 0;
+  return { kind, amountSom, cardSom: Math.max(0, amountSom + dsShareSom), dsShareSom };
 }
 
 export function deliveryLedgerDeltas(input: {
@@ -57,23 +92,26 @@ export function deliveryLedgerDeltas(input: {
   };
 }
 
+/**
+ * The account as the apps read it. `balanceSom` is the whole truth. The older fields say the same with two numbers of which one is always 0, so an app
+ * installed before 2026-12-30 no longer shows a debt and an earning side by side: cardEarningDue = netPayoutDue = above zero, dsShareDebt = cashHeldTotal = below zero.
+ */
 export function summarizeCourierLedger(input: {
   sums: LedgerSums;
   earnedTodaySom: number;
   cashLimitSom: number;
 }): CourierBalanceSummary {
-  const cardEarningDueSom = Math.max(0, input.sums.cardEarningDeltaSom);
-  const cashFoodHeldSom = Math.max(0, input.sums.cashFoodDeltaSom);
-  const dsShareDebtSom = Math.max(0, input.sums.dsShareDebtDeltaSom);
-  const cashHeldTotalSom = cashFoodHeldSom + dsShareDebtSom;
-  const netPayoutDueSom = Math.max(0, cardEarningDueSom - dsShareDebtSom);
+  const balanceSom = accountBalanceSom(input.sums);
+  const above = Math.max(0, balanceSom);
+  const below = Math.max(0, -balanceSom);
   return {
+    balanceSom,
     earnedTodaySom: input.earnedTodaySom,
-    cashFoodHeldSom,
-    dsShareDebtSom,
-    cashHeldTotalSom,
-    cardEarningDueSom,
-    netPayoutDueSom,
+    cashFoodHeldSom: 0,
+    dsShareDebtSom: below,
+    cashHeldTotalSom: below,
+    cardEarningDueSom: above,
+    netPayoutDueSom: above,
     cashLimitSom: input.cashLimitSom,
     cashBlocked: false,
   };

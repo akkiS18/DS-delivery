@@ -130,7 +130,7 @@ const detailSelect = {
     status: true, attemptNo: true, acceptedAt: true, dispatchedAt: true, deliveredAt: true, taxiCompany: { select: { name: true } },
   } },
   courierDeliveries: { orderBy: { createdAt: 'desc' }, take: 1, select: {
-    status: true, assignedAt: true, pickedUpAt: true, deliveredAt: true, courierId: true, transport: true, assignedLat: true, assignedLng: true, handoverCode: true,
+    status: true, assignedAt: true, pickedUpAt: true, deliveredAt: true, courierId: true, transport: true, assignedLat: true, assignedLng: true,
     courier: { select: { name: true, phone: true, lastLat: true, lastLng: true, lastLocationAt: true } },
   } },
   refundRequests: { where: WHOLE_REFUND, orderBy: { number: 'desc' }, take: 1, select: {
@@ -298,9 +298,10 @@ export function orderView(o: Row, extras: Extras = NO_EXTRAS, now = new Date()) 
       assignedAt: iso(c.assignedAt),
       pickedUpAt: iso(c.pickedUpAt),
       deliveredAt: iso(c.deliveredAt),
-      /** While he is on the way to the restaurant: when he comes, and the digits the restaurant tells him. */
+      /** While he is on the way to the restaurant: when he comes. */
       arrival: c.status === 'ASSIGNED' ? extras.arrival ?? null : null,
-      handoverCode: c.status === 'ASSIGNED' ? c.handoverCode : null,
+      /** Not used since 2026-12-30 (the owner removed it); null hides the card in the installed restaurant app. */
+      handoverCode: null,
     } : null,
     taxiCompanyName: o.taxiCompany?.name ?? null,
     /** Walking delivery. preference: what the customer allowed (TAXI | WALK_OK); mode: what happens (TAXI | SELF, fixed at "Tayyor").

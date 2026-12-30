@@ -1,4 +1,3 @@
-import { newHandoverCode } from './arrival.js';
 import { WHOLE_REFUND } from '../refunds/workflow.js';
 import { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
@@ -70,7 +69,7 @@ const deliveryOrderSelect = {
   fareOnCardSom: true,
   readyAt: true,
   paymentIsTest: true,
-  restaurant: { select: { id: true, name: true, pickupAddress: true, pickupPhone: true, pickupLat: true, pickupLng: true, chatAppSeenAt: true } },
+  restaurant: { select: { id: true, name: true, pickupAddress: true, pickupPhone: true, pickupLat: true, pickupLng: true } },
   payment: { select: { method: true } },
 } satisfies Prisma.OrderSelect;
 
@@ -159,8 +158,8 @@ async function toDeliveryView(d: DeliveryRow, landmarks: readonly LandmarkPoint[
     pickedUpAt: iso(d.pickedUpAt),
     arrivedAt: iso(d.arrivedAt),
     noShowAvailableAt,
-    /** Ask the courier for the restaurant's three digits. Only when the restaurant's app is new enough to show them. The code itself is never sent here. */
-    handoverCodeNeeded: d.status === 'ASSIGNED' && d.handoverCode !== null && r.chatAppSeenAt !== null,
+    /** Always false since 2026-12-30: the owner removed the restaurant's code. The installed courier apps ask for it only on `true`. */
+    handoverCodeNeeded: false,
     deliveredAt: iso(d.deliveredAt),
     noShowAt: iso(d.noShowAt),
     deliveryFeeSom: d.deliveryFeeSom,
@@ -363,7 +362,7 @@ export async function acceptCourierOffer(input: { courierId: string; offerId: st
         courierId: input.courierId,
         assignedAt: now,
         transport: courier.transport,
-        handoverCode: newHandoverCode(),
+        handoverCode: null,
         ...(pt ? { assignedLat: pt[0], assignedLng: pt[1] } : {}),
       },
     });
@@ -420,11 +419,7 @@ export async function declineCourierOffer(input: { courierId: string; offerId: s
   });
 }
 
-/**
- * `code` = the three digits the restaurant told the courier. A wrong one is refused. Without one (an older courier app, or the restaurant cannot open
- * its app) the food is still handed over, and the order history says so: a dead phone in the kitchen must not stop a delivery.
- */
-export async function markCourierPickedUp(input: { courierId: string; deliveryId: string; lat?: number | null; lng?: number | null; code?: string | null; now?: Date }) {
+export async function markCourierPickedUp(input: { courierId: string; deliveryId: string; lat?: number | null; lng?: number | null; now?: Date }) {
   const now = input.now ?? new Date();
   const pt = validPointOrNull(input.lat, input.lng);
   return db.$transaction(async tx => {
@@ -439,7 +434,6 @@ export async function markCourierPickedUp(input: { courierId: string; deliveryId
     if (delivery.status === 'PICKED_UP') return { changed: false, status: 'PICKED_UP' as const };
     if (delivery.status !== 'ASSIGNED') throw new Error('YETKAZISH_ESKIRGAN');
     if (CANCELLED_ORDER_STATUSES.includes(delivery.order.status)) throw new Error('BUYURTMA_BEKOR_QILINGAN');
-    if (input.code && delivery.handoverCode && input.code !== delivery.handoverCode) throw new Error('TOPSHIRISH_KODI_NOTOGRI');
 
     await tx.courierDelivery.update({
       where: { id: delivery.id },
@@ -456,7 +450,7 @@ export async function markCourierPickedUp(input: { courierId: string; deliveryId
         action: 'COURIER_PICKED_UP',
         fromStatus: delivery.order.status,
         toStatus: delivery.order.status,
-        details: { deliveryId: delivery.id, handoverCode: delivery.handoverCode === null ? 'NONE' : input.code ? 'OK' : 'SKIPPED' },
+        details: { deliveryId: delivery.id },
       },
     });
     return { changed: true, status: 'PICKED_UP' as const };

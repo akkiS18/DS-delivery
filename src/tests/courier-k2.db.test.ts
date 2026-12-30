@@ -268,11 +268,12 @@ test('card & cash delivery lifecycle: accept -> picked-up -> delivered, commissi
 
   const state = await getCourierState(c.id);
   assert.deepEqual(state.balance, {
+    balanceSom: 8_000,
     earnedTodaySom: 20_000,
     cashFoodHeldSom: 0,
-    dsShareDebtSom: 2_000,
-    cashHeldTotalSom: 2_000,
-    cardEarningDueSom: 10_000,
+    dsShareDebtSom: 0,
+    cashHeldTotalSom: 0,
+    cardEarningDueSom: 8_000,
     netPayoutDueSom: 8_000,
     cashLimitSom: 300_000,
     cashBlocked: false,

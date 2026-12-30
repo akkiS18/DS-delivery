@@ -1,9 +1,5 @@
-import { randomInt } from 'node:crypto';
 import { drivingMeters } from '../orders/driving.js';
 import { getLiveLocation, LIVE_STALE_MS } from './live-location.js';
-
-/** A new code for every assignment, so a courier who lost the order cannot use the one he heard. */
-export const newHandoverCode = (): string => String(randomInt(0, 1000)).padStart(3, '0');
 
 /** Average town speed, metres a minute: a wrong promise costs more than a modest one, so all of them are on the slow side. */
 const SPEED: Record<string, number> = { FOOT: 75, BIKE: 200, MOTO: 400, CAR: 350 };

@@ -15,6 +15,7 @@ import {
   updateCourierLocation,
 } from './runtime.js';
 import { changeAddress, previewAddressChange } from './address-change.js';
+import { courierAccount } from './ledger.js';
 import { loadCourierSettings } from './settings.js';
 import { noteMockLocation, recordCourierTrack } from './track.js';
 import { TRACK_BATCH_MAX } from './track-stats.js';
@@ -26,6 +27,7 @@ const loginSchema = z.object({ phone: z.string().min(1).max(40), password: z.str
 // K8: `mock` = the phone says the fix comes from a mock (fake) location app.
 const locationSchema = z.object({ lat: z.number(), lng: z.number(), heading: z.number().min(0).max(360).nullable().optional(), mock: z.boolean().optional() }).strict();
 const optionalLocationSchema = z.object({ lat: z.number().optional(), lng: z.number().optional(), mock: z.boolean().optional() }).strict();
+// `code` = the restaurant's digits, not used since 2026-12-30; an installed app that still had the question open may send them.
 const pickedUpSchema = optionalLocationSchema.extend({ code: z.string().regex(/^[0-9]{3}$/).optional() }).strict();
 const newPlaceSchema = z.object({ lat: z.number(), lng: z.number() }).strict();
 const newAddressSchema = newPlaceSchema.extend({ expectedSom: z.number().int().min(0).max(5_000_000), note: z.string().trim().max(120).optional() }).strict();
@@ -66,7 +68,6 @@ const KNOWN: Record<string, [number, string, string]> = {
   QAYTARISH_JARAYONIDA: [409, 'REFUND_OPEN', 'Bu buyurtma bo‘yicha pulni qaytarish jarayoni bor.'],
   TOLOV_TASDIQLANMAGAN: [409, 'PAYMENT_NOT_CLEARED', 'Buyurtma to‘lovi tasdiqlanmagan.'],
   AVVAL_YETIB_BORING: [409, 'NOT_ARRIVED', 'Avval mijoz manziliga yetib borib „Manzilga yetdim“ni bosing.'],
-  TOPSHIRISH_KODI_NOTOGRI: [409, 'HANDOVER_CODE_WRONG', 'Kod to‘g‘ri kelmadi. Buyurtma raqamini tekshirib, kodni restorandan qayta so‘rang.'],
   KUTISH_VAQTI_TUGAMADI: [409, 'WAIT_NOT_OVER', 'Mijozni kamida 10 daqiqa kutish kerak.'],
   MANZILDAN_UZOQ: [409, 'TOO_FAR', 'Siz mijoz manzilidan 300 metrdan uzoqdasiz. Manzil yonida qayta bosing.'],
   MANZIL_OZGARMAYDI: [409, 'ADDRESS_LOCKED', 'Bu buyurtmaning manzilini endi o‘zgartirib bo‘lmaydi.'],
@@ -137,6 +138,12 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     return guarded(reply, () => getCourierState(s.courier.id));
   });
 
+  // The account's history; the balance itself also comes with /state.
+  app.get('/account', async request => {
+    const s = await requireCourierSession(request);
+    return courierAccount(s.courier.id);
+  });
+
   app.get('/landmarks', async request => {
     await requireCourierSession(request);
     const landmarks = await activeLandmarks();
@@ -180,7 +187,7 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     const { id: deliveryId } = idParams.parse(request.params);
     const body = request.body === undefined || request.body === null ? {} : pickedUpSchema.parse(request.body);
     if (body.mock === true) await noteMockLocation({ courierId: s.courier.id, deliveryIds: [deliveryId] }).catch(() => undefined);
-    return guarded(reply, () => markCourierPickedUp({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng, code: body.code }));
+    return guarded(reply, () => markCourierPickedUp({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
   });
 
   app.post('/deliveries/:id/arrived', async (request, reply) => {

@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test, { after, before } from 'node:test';
 import { randomInt, randomUUID } from 'node:crypto';
 import { db } from '../lib/db.js';
-import { arrivalOf, courierArrival, newHandoverCode } from '../modules/courier/arrival.js';
+import { arrivalOf, courierArrival } from '../modules/courier/arrival.js';
 import { _resetLiveLocations, recordLiveLocation } from '../modules/courier/live-location.js';
-import { getCourierState, markCourierPickedUp } from '../modules/courier/runtime.js';
+import { acceptCourierOffer, getCourierState, markCourierPickedUp } from '../modules/courier/runtime.js';
 import { roadGraph } from '../modules/orders/walking-map.js';
 import { getOrderView } from '../modules/restaurant-orders/service.js';
 
-// Courier arrival + hand-over code. Needs a *_test database; deletes only its own rows.
+// Courier arrival; the restaurant's hand-over code is gone (owner 2026-12-30). Needs a *_test database; deletes only its own rows.
 const tag = randomUUID().slice(0, 8);
 const ids = { r: '', c: '', other: '', customer: '' };
 const orders: string[] = [];
@@ -52,7 +52,6 @@ test('arrival numbers: never 0 minutes before the door, progress stays in 0..1',
   assert.equal(arrivalOf(100, 3000, 'CAR').minutes, 1);
   assert.deepEqual(arrivalOf(40, 3000, 'CAR'), { minutes: 0, meters: 40, progress: 1 });
   assert.equal(arrivalOf(4000, 3000, 'CAR').progress, 0); assert.equal(arrivalOf(500, null, null).progress, null);
-  for (let i = 0; i < 50; i++) assert.match(newHandoverCode(), /^[0-9]{3}$/);
 });
 test('an old or missing place gives no promise', async () => {
   _resetLiveLocations();
@@ -62,28 +61,26 @@ test('an old or missing place gives no promise', async () => {
   const a = await courierArrival({ ...base, last: { ...near, at: new Date() } });
   assert.ok(a && a.meters > 500 && a.minutes >= 1); assert.equal(a.progress, 0);
 });
-test('the restaurant sees the code and the arrival; the courier only learns that a code is needed; both go once the food is taken', async () => {
+test('nobody is asked for a code and nobody sees one, even on a delivery that still has one from before', async () => {
   const d = await delivery('472');
   recordLiveLocation(ids.c, near);
   const v = (await getOrderView(ids.r, d.orderId))!;
-  assert.equal(v.courier?.handoverCode, '472'); assert.ok(v.courier?.arrival && v.courier.arrival.meters > 500);
-  const state = await getCourierState(ids.c);
-  const mine = state.activeDeliveries.find(x => x.id === d.id)!;
-  assert.equal(mine.handoverCodeNeeded, true); assert.ok(!JSON.stringify(state).includes('472"')); assert.ok(!('handoverCode' in mine));
-  await assert.rejects(markCourierPickedUp({ courierId: ids.c, deliveryId: d.id, code: '473' }), /TOPSHIRISH_KODI_NOTOGRI/);
-  await assert.rejects(markCourierPickedUp({ courierId: ids.other, deliveryId: d.id, code: '472' }), /KURYER_RUXSAT_YOQ/);
-  assert.equal((await db.courierDelivery.findUniqueOrThrow({ where: { id: d.id } })).status, 'ASSIGNED');
-  const r = await Promise.all([markCourierPickedUp({ courierId: ids.c, deliveryId: d.id, code: '472' }), markCourierPickedUp({ courierId: ids.c, deliveryId: d.id, code: '472' })]);
+  assert.equal(v.courier?.handoverCode, null); assert.ok(v.courier?.arrival && v.courier.arrival.meters > 500);
+  const mine = (await getCourierState(ids.c)).activeDeliveries.find(x => x.id === d.id)!;
+  assert.equal(mine.handoverCodeNeeded, false);
+  await assert.rejects(markCourierPickedUp({ courierId: ids.other, deliveryId: d.id }), /KURYER_RUXSAT_YOQ/);
+  const r = await Promise.all([markCourierPickedUp({ courierId: ids.c, deliveryId: d.id }), markCourierPickedUp({ courierId: ids.c, deliveryId: d.id })]);
   assert.deepEqual(r.map(x => x.changed).sort(), [false, true]);
-  const ev = await db.orderEvent.findMany({ where: { orderId: d.orderId, action: 'COURIER_PICKED_UP' } });
-  assert.equal(ev.length, 1); assert.equal((ev[0]!.details as { handoverCode: string }).handoverCode, 'OK');
+  assert.equal(await db.orderEvent.count({ where: { orderId: d.orderId, action: 'COURIER_PICKED_UP' } }), 1);
   const done = (await getOrderView(ids.r, d.orderId))!;
   assert.equal(done.courier?.handoverCode, null); assert.equal(done.courier?.arrival, null);
 });
-test('without a code the food is still handed over and the history says so', async () => {
-  const d = await delivery('111'); await markCourierPickedUp({ courierId: ids.c, deliveryId: d.id });
-  const old = await delivery(null); await markCourierPickedUp({ courierId: ids.c, deliveryId: old.id, code: '999' });
-  const how = async (id: string) => ((await db.orderEvent.findFirstOrThrow({ where: { orderId: id, action: 'COURIER_PICKED_UP' } })).details as { handoverCode: string }).handoverCode;
-  assert.equal(await how(d.orderId), 'SKIPPED'); assert.equal(await how(old.orderId), 'NONE');
-  await assert.rejects(db.courierDelivery.update({ where: { id: d.id }, data: { handoverCode: '12' } }));
+test('a new assignment gets no code', async () => {
+  const d = await delivery('111');
+  await db.courierDelivery.updateMany({ where: { courierId: ids.c, id: { not: d.id }, status: 'PICKED_UP' }, data: { status: 'DELIVERED' } });
+  await db.courierDelivery.update({ where: { id: d.id }, data: { status: 'OFFERED', courierId: null } });
+  const offer = await db.courierOffer.create({ data: { deliveryId: d.id, courierId: ids.c, attemptNo: 1, expiresAt: new Date(Date.now() + 40_000) } });
+  await acceptCourierOffer({ courierId: ids.c, offerId: offer.id });
+  const row = await db.courierDelivery.findUniqueOrThrow({ where: { id: d.id } });
+  assert.deepEqual([row.status, row.handoverCode], ['ASSIGNED', null]);
 });

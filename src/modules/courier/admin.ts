@@ -1,4 +1,3 @@
-import { newHandoverCode } from './arrival.js';
 import { Prisma } from '@prisma/client';
 import { db } from '../../lib/db.js';
 import { normalizeUzPhone } from '../../bot/checkout.js';
@@ -493,7 +492,7 @@ export async function adminAssignCourier(input: {
     await tx.courierDelivery.update({
       where: { id: delivery.id },
       data: {
-        status: 'ASSIGNED', courierId: courier.id, assignedAt: now, transport: courier.transport, handoverCode: newHandoverCode(),
+        status: 'ASSIGNED', courierId: courier.id, assignedAt: now, transport: courier.transport, handoverCode: null,
         // K8: a new courier starts a new watchdog episode.
         silentAlertedAt: null, silentEscalatedAt: null, pickupLateAlertedAt: null,
       },

@@ -92,6 +92,8 @@ export interface BalanceDeliveryInput {
 }
 
 export interface CourierBalanceSummary {
+  /** The courier's account with DS; below zero = he owes DS (ledger-rules.ts). */
+  balanceSom: number;
   earnedTodaySom: number;
   cashFoodHeldSom: number;
   dsShareDebtSom: number;
@@ -116,7 +118,7 @@ export function summarizeCourierBalance(input: {
   deliveries: readonly BalanceDeliveryInput[];
   todayStart: Date;
   cashLimitSom: number;
-}): CourierBalanceSummary {
+}): Omit<CourierBalanceSummary, 'balanceSom'> {
   let earnedTodaySom = 0;
   let cashFoodHeldSom = 0;
   let dsShareDebtSom = 0;

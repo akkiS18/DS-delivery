@@ -5,10 +5,14 @@ import { isSupportAdmin } from '../support/service.js';
 import { loadCourierSettings } from './settings.js';
 import { isProdRealMode } from './test-order.js';
 import {
+  accountBalanceSom,
+  accountLine,
   deliveryLedgerDeltas,
+  planAccountMove,
   planCashHandover,
   planCourierPayout,
   summarizeCourierLedger,
+  type AccountMove,
   type LedgerSums,
 } from './ledger-rules.js';
 import type { CourierBalanceSummary } from './runtime-rules.js';
@@ -340,6 +344,88 @@ export async function recordCourierPayout(input: {
       balanceAfter,
     };
   });
+}
+
+/**
+ * The admin tops up the courier's account ("20 000 so'm tashladi") or sends him money from it. Any sum, not only the whole balance.
+ * `requestId` (made by the admin app once per dialog) becomes the ledger row's primary key: a second tap or a retry after a lost answer finds the
+ * first row and moves nothing. A withdrawal never takes more than there is; the balance is read under the courier's lock.
+ */
+export async function moveCourierAccount(input: {
+  adminId: string;
+  courierId: string;
+  move: AccountMove;
+  amountSom: number;
+  requestId: string;
+  note?: string | null;
+  now?: Date;
+}) {
+  assertAdmin(input.adminId);
+  const note = cleanNote(input.note);
+  const now = input.now ?? new Date();
+  if (!/^[0-9a-fA-F-]{36}$/.test(input.requestId)) throw new Error('SOROV_NOTOGRI');
+  const entryId = `req_${input.requestId.toLowerCase()}`;
+
+  return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT 1::integer AS locked FROM pg_advisory_xact_lock(7042, hashtext(${input.courierId}))`;
+    const courier = await tx.courier.findUnique({ where: { id: input.courierId }, select: { id: true, name: true, cashLimitSom: true } });
+    if (!courier) throw new Error('KURYER_TOPILMADI');
+    const settings = await loadCourierSettings(tx);
+    const limit = courier.cashLimitSom ?? settings.defaultCashLimitSom;
+    const done = { ok: true as const, courierId: courier.id, courierName: courier.name, move: input.move, amountSom: input.amountSom };
+
+    const kind = input.move === 'TOPUP' ? 'CASH_HANDOVER' : 'PAYOUT';
+    const first = await tx.courierLedgerEntry.findUnique({ where: { id: entryId }, select: { courierId: true, kind: true, cardEarningDeltaSom: true } });
+    if (first) {
+      if (first.courierId !== courier.id || first.kind !== kind || Math.abs(first.cardEarningDeltaSom) !== input.amountSom) throw new Error('SOROV_BAND');
+      return { ...done, changed: false, balanceAfter: await loadCourierBalanceFromLedger(tx, courier.id, limit, now) };
+    }
+
+    const before = await loadCourierBalanceFromLedger(tx, courier.id, limit, now);
+    const plan = planAccountMove({ move: input.move, amountSom: input.amountSom, balanceSom: before.balanceSom });
+    await tx.courierLedgerEntry.create({ data: { id: entryId, courierId: courier.id, ...plan, actorId: input.adminId, note, createdAt: now } });
+    await tx.adminAuditEvent.create({
+      data: {
+        actorId: input.adminId,
+        action: input.move === 'TOPUP' ? 'COURIER_ACCOUNT_TOPUP' : 'COURIER_ACCOUNT_WITHDRAW',
+        targetType: 'Courier',
+        targetId: courier.id,
+        details: { amountSom: input.amountSom, balanceBeforeSom: before.balanceSom, entryId, note },
+      },
+    });
+    return { ...done, changed: true, balanceAfter: await loadCourierBalanceFromLedger(tx, courier.id, limit, now) };
+  });
+}
+
+const ACCOUNT_LINES = 50;
+
+/** The account and its last movements, newest first. The caller has already checked who asks (the courier himself or an administrator). */
+export async function courierAccount(courierId: string) {
+  const [sums, entries] = await Promise.all([
+    db.courierLedgerEntry.aggregate({ where: { courierId }, _sum: { cardEarningDeltaSom: true, cashFoodDeltaSom: true, dsShareDebtDeltaSom: true } }),
+    db.courierLedgerEntry.findMany({
+      where: { courierId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: ACCOUNT_LINES,
+      select: {
+        id: true, kind: true, cardEarningDeltaSom: true, cashFoodDeltaSom: true, dsShareDebtDeltaSom: true, createdAt: true,
+        delivery: { select: { dsShareSom: true } }, order: { select: { code: true, restaurant: { select: { name: true } } } },
+      },
+    }),
+  ]);
+  return {
+    balanceSom: accountBalanceSom({
+      cardEarningDeltaSom: sums._sum.cardEarningDeltaSom ?? 0, cashFoodDeltaSom: sums._sum.cashFoodDeltaSom ?? 0, dsShareDebtDeltaSom: sums._sum.dsShareDebtDeltaSom ?? 0,
+    }),
+    entries: entries.map(e => ({ id: e.id, at: e.createdAt.toISOString(), orderCode: e.order?.code ?? null, restaurantName: e.order?.restaurant.name ?? null, ...accountLine({ ...e, dsShareSom: e.delivery?.dsShareSom ?? null }) })),
+  };
+}
+
+export async function adminCourierAccount(adminId: string, courierId: string) {
+  assertAdmin(adminId);
+  const courier = await db.courier.findUnique({ where: { id: courierId }, select: { id: true, name: true } });
+  if (!courier) throw new Error('KURYER_TOPILMADI');
+  return { courierId: courier.id, courierName: courier.name, ...(await courierAccount(courier.id)) };
 }
 
 export async function recordTaxiFallbackExpenseTx(

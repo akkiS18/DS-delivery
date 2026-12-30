@@ -271,14 +271,15 @@ test('K5 ledger, handover, daily payout, append-only guard, and restaurant payou
   assert.equal(nextAccepted.changed, true);
 
   // Check courier balance from persistent ledger:
-  // earnedToday = 10k + 7k + 7k = 24k; cashFoodHeld = 0; dsShareDebt = 1k; cashHeldTotal = 1k (NOT blocked); cardDue = 17k; netPayoutDue = 16k.
+  // earnedToday = 10k + 7k + 7k = 24k; one account (owner 2026-12-30): +10k card, +7k no-show, -1k DS share of the cash order = 16k.
   const s1 = await getCourierState(c.id, now);
   assert.deepEqual(s1.balance, {
+    balanceSom: 16_000,
     earnedTodaySom: 24_000,
     cashFoodHeldSom: 0,
-    dsShareDebtSom: 1_000,
-    cashHeldTotalSom: 1_000,
-    cardEarningDueSom: 17_000,
+    dsShareDebtSom: 0,
+    cashHeldTotalSom: 0,
+    cardEarningDueSom: 16_000,
     netPayoutDueSom: 16_000,
     cashLimitSom: 50_000,
     cashBlocked: false,
@@ -312,30 +313,31 @@ test('K5 ledger, handover, daily payout, append-only guard, and restaurant payou
   assert.equal(restStmt.due.count, 1);
   assert.equal(restStmt.due.amountSom, flat);
 
-  // 6) Admin GET /courier-money + Cash handover (500 -> clears 500 share, leaves 500 share)
+  // 6) Admin GET /courier-money; the old hand-over takes only a debt and there is none; a top-up of 500 lands on the account
   const overviewRes = await app.inject({ method: 'GET', url: '/api/v1/admin/courier-money', headers: authHeader });
   assert.equal(overviewRes.statusCode, 200);
   const ov = overviewRes.json() as { couriers: Array<{ id: string; balance: typeof s1.balance }>; totals: { cashHeldTotalSom: number; netPayoutDueSom: number } };
-  assert.ok(ov.couriers.some(x => x.id === c.id && x.balance.cashHeldTotalSom === 1_000));
+  assert.ok(ov.couriers.some(x => x.id === c.id && x.balance.balanceSom === 16_000));
 
-  const badHo = await app.inject({ method: 'POST', url: `/api/v1/admin/courier-money/${c.id}/handover`, headers: authHeader, payload: { amountSom: 1_500 } });
+  const badHo = await app.inject({ method: 'POST', url: `/api/v1/admin/courier-money/${c.id}/handover`, headers: authHeader, payload: { amountSom: 500 } });
   assert.equal(badHo.statusCode, 409);
 
-  const hoRes = await app.inject({ method: 'POST', url: `/api/v1/admin/courier-money/${c.id}/handover`, headers: authHeader, payload: { amountSom: 500, note: 'Qo‘lda olindi' } });
+  const hoRes = await app.inject({ method: 'POST', url: `/api/v1/admin/courier-money/${c.id}/topup`, headers: authHeader, payload: { amountSom: 500, requestId: randomUUID(), note: 'Qo‘lda olindi' } });
   assert.equal(hoRes.statusCode, 200);
   const hoBody = hoRes.json() as { balanceAfter: typeof s1.balance };
   assert.deepEqual(hoBody.balanceAfter, {
+    balanceSom: 16_500,
     earnedTodaySom: 24_000,
     cashFoodHeldSom: 0,
-    dsShareDebtSom: 500,
-    cashHeldTotalSom: 500,
-    cardEarningDueSom: 17_000,
+    dsShareDebtSom: 0,
+    cashHeldTotalSom: 0,
+    cardEarningDueSom: 16_500,
     netPayoutDueSom: 16_500,
     cashLimitSom: 50_000,
     cashBlocked: false,
   });
 
-  // 7) Daily payout: stale expectedSom fails 409 AMOUNT_CHANGED; exact 16_500 clears cardDue & remaining 500 debt!
+  // 7) Daily payout: stale expectedSom fails 409 AMOUNT_CHANGED; exact 16_500 empties the account.
   const stalePay = await app.inject({ method: 'POST', url: `/api/v1/admin/courier-money/${c.id}/payout`, headers: authHeader, payload: { expectedSom: 16_000 } });
   assert.equal(stalePay.statusCode, 409);
   assert.equal(stalePay.json().error, 'AMOUNT_CHANGED');

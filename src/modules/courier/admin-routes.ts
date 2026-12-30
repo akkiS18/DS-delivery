@@ -10,12 +10,15 @@ import {
 } from './admin.js';
 import { COURIER_PHOTO_MAX_BYTES, courierPhotoUrl, deleteCourierPhoto, parsePhotoKind, setCourierPhoto } from './photos.js';
 import {
+  adminCourierAccount,
   courierMoneyOverview,
+  moveCourierAccount,
   recordCashHandover,
   recordCourierPayout,
   settleTaxiFallbackExpense,
   switchAllRestaurantsToPlatformCards,
 } from './ledger.js';
+import { ACCOUNT_MOVE_MAX_SOM } from './ledger-rules.js';
 import { loadKmTariff, setKmTariff } from './km-tariff.js';
 import { loadCourierSettings, setCourierSettings } from './settings.js';
 import { courierTestOrdersEnabled, createCourierTestOrder } from './test-order.js';
@@ -68,6 +71,7 @@ const strikeSchema = z.object({ kind: z.enum(STRIKE_KINDS), deliveryId: id.nulla
 const statsQuery = z.object({ days: z.coerce.number().int().min(1).max(365).optional() }).strict();
 const handoverSchema = z.object({ amountSom: z.number().int().min(1).max(100_000_000), note: z.string().max(300).optional() }).strict();
 const payoutSchema = z.object({ expectedSom: z.number().int().min(1).max(100_000_000), note: z.string().max(300).optional() }).strict();
+const accountMoveSchema = z.object({ amountSom: z.number().int().min(1).max(ACCOUNT_MOVE_MAX_SOM), requestId: z.string().uuid(), note: z.string().max(300).optional() }).strict();
 const settleFallbackSchema = z.object({ actualTaxiSom: z.number().int().min(0).max(1_000_000), note: z.string().max(300).optional() }).strict();
 const testOrderSchema = z.object({
   paymentMethod: z.enum(['CARD', 'CASH']).default('CARD'),
@@ -89,6 +93,7 @@ const KNOWN: Record<string, [number, string]> = {
   YETKAZISH_TOPILMADI: [404, 'DELIVERY_NOT_FOUND'], KURYER_TOPILMADI: [404, 'COURIER_NOT_FOUND'],
   KURYER_FAOL_EMAS: [409, 'COURIER_INACTIVE'], ALMASHTIRIB_BOLMAYDI: [409, 'CANNOT_REASSIGN'],
   SUMMA_NOTOGRI: [400, 'AMOUNT_INVALID'], SUMMA_ORTIQCHA: [409, 'AMOUNT_EXCEEDS_HELD'],
+  HISOBDA_YETARLI_EMAS: [409, 'BALANCE_TOO_LOW'], SOROV_NOTOGRI: [400, 'REQUEST_ID_INVALID'], SOROV_BAND: [409, 'REQUEST_ID_USED'],
   TOLOV_YOQ: [409, 'NOTHING_DUE'], SUMMA_OZGARDI: [409, 'AMOUNT_CHANGED'],
   ADMIN_IZOH_NOTOGRI: [400, 'NOTE_INVALID'], PLATFORMA_KARTASI_YOQ: [409, 'NO_POOL_CARD'],
   TAKSI_XARAJAT_TOPILMADI: [404, 'FALLBACK_NOT_FOUND'],
@@ -369,6 +374,30 @@ export async function adminCourierRoutes(app: FastifyInstance): Promise<void> {
     const s = await requireAdminSession(request);
     return courierMoneyOverview(s.telegramUserId);
   });
+
+  app.get('/courier-money/:id/account', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id: courierId } = idParams.parse(request.params);
+    return guarded(reply, () => adminCourierAccount(s.telegramUserId, courierId));
+  });
+
+  // One account per courier (owner 2026-12-30): any sum in, any sum up to the balance out. /handover and /payout below stay for the installed admin app.
+  for (const [path, move] of [['topup', 'TOPUP'], ['withdraw', 'WITHDRAW']] as const) {
+    app.post(`/courier-money/:id/${path}`, async (request, reply) => {
+      const s = await requireAdminSession(request);
+      const { id: courierId } = idParams.parse(request.params);
+      const body = accountMoveSchema.parse(request.body);
+      return guarded(reply, async () => {
+        const r = await moveCourierAccount({ adminId: s.telegramUserId, courierId, move, amountSom: body.amountSom, requestId: body.requestId, note: body.note });
+        const sum = (n: number) => `${n.toLocaleString('ru-RU')} so‘m`;
+        if (r.changed) {
+          const what = move === 'TOPUP' ? `💵 Kuryer hisobi to‘ldirildi: ${escapeHtml(r.courierName)} +${sum(r.amountSom)}` : `💳 Kuryer hisobidan pul berildi: ${escapeHtml(r.courierName)} −${sum(r.amountSom)}`;
+          await notifyAdmins(`${what}. Hisobida: ${sum(r.balanceAfter.balanceSom)} (DS Admin ilovasi).`).catch(() => undefined);
+        }
+        return r;
+      });
+    });
+  }
 
   app.post('/courier-money/:id/handover', async (request, reply) => {
     const s = await requireAdminSession(request);
