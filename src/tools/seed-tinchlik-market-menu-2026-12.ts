@@ -65,7 +65,7 @@ const MENU: Array<[category: string, lines: string]> = [
 40000|2900065|Uzum arzon (1 kg)
 6000|2100000052042|Yangi sabzi 1 dona
 `],
-  ['Non va lavash', `
+  ['Non va bulochkalar', `
 8000|4612754070190|Bublik
 6000|2100000051281|Bulochka
 12000|2100000052479|Bulochka "Bobur" nachinkali
@@ -490,7 +490,7 @@ const MENU: Array<[category: string, lines: string]> = [
 17000|4601780013493|Yorma parchalari "Makfa" 4 xil don 400 g
 17000|4601780013592|Yorma parchalari "Makfa" 5 xil don 400 g
 `],
-  ['Un, shakar, pishiriq uchun', `
+  ['Un, shakar va xamir mahsulotlari', `
 33000|4607013790018|Fruktoza "Nova Sweet" 250 g
 10000|6262029100114|Ichimlik sodasi "Asian National" 500 g
 7000|2100000051878|Ichimlik sodasi "Bashkir"
@@ -822,7 +822,7 @@ const MENU: Array<[category: string, lines: string]> = [
 12000|4603406004489|Yashil no‘xat "Naturella"
 32000|8435761500704|Zaytun danaksiz "Santarrita"
 `],
-  ['Murabbo, pasta, quyultirilgan sut', `
+  ['Murabbo, shokolad pasta, quyultirilgan sut', `
 24000|4607073976896|Chernika shakar bilan "Buzdyakskiy"
 38000|4604248006938|Jem "Maheev" apelsin 400 g
 22000|4604248017712|Jem "Maheev" limon-zanjabil 300 g
@@ -2267,7 +2267,7 @@ const MENU: Array<[category: string, lines: string]> = [
 28000|4780079040850|Yong‘oqlar "Grand" 200 g
 38000|4780048510728|Yong‘oqlar assorti "Grand" 200 g
 `],
-  ['Bolalar uchun', `
+  ['Bolalar ozuqasi va parvarishi', `
 69000|4820199501913|Bolalar aralashmasi "Malyuk" 1 Standart 300 g
 74000|4820199501739|Bolalar aralashmasi "Malyuk" Premium 1 0-6 oy
 71000|4820199501951|Bolalar aralashmasi "Malyuk" Standart 12 oydan
@@ -2366,7 +2366,7 @@ const MENU: Array<[category: string, lines: string]> = [
 18000|6954971893281|So‘rg‘ich "Teddy"
 12000|4780078341408|So‘rg‘ich zanjiri "Teddy"
 `],
-  ['Bolalar tagliklari', `
+  ['Tagliklar (pampers)', `
 68000|5029053548005|Taglik "Huggies" Elite Soft N0 3,5 kg gacha 25 dona
 68000|5029053549453|Taglik "Huggies" Elite Soft N1
 68000|5029053549460|Taglik "Huggies" Elite Soft N2 19 dona
@@ -2636,7 +2636,7 @@ const MENU: Array<[category: string, lines: string]> = [
 6000|4780090890151|Universal gel "Fo" 200 g
 35000|6935483060132|Universal tozalagich "Presidents"
 `],
-  ['Havo xushbo‘ylagichlar', `
+  ['Havo xushbo‘ylagichi', `
 15000|780035710438|Havo xushbo‘ylagich "Air Time" arab kechasi
 15000|4780035710421|Havo xushbo‘ylagich "Air Time" landish 300 ml
 45000|8410104156664|Havo xushbo‘ylagich "Air Wick" 70 kun 250 ml
@@ -2958,7 +2958,7 @@ const MENU: Array<[category: string, lines: string]> = [
 29000|5029053534534|Tampon "Kotex" Normal 8 dona
 45000|5029053534572|Tampon "Kotex" Super 16 dona
 `],
-  ['Soch bo‘yoqlari va parvarish', `
+  ['Soch bo‘yog‘i va parvarishi', `
 250000|6951523600120|Fen "JRM Styler" HD012
 21000|4820197009282|Soch bo‘yog‘i "Acme Color" maxagon
 21000|4820197009190|Soch bo‘yog‘i "Acme Color" och rusiy
@@ -3157,7 +3157,7 @@ const MENU: Array<[category: string, lines: string]> = [
 250000|6291108326503|Atir Ur Way
 280000|3296584201873|Atir Veritas
 `],
-  ['Soqol olish', `
+  ['Soqol olish vositalari', `
 4000|4601236000718|Lezviya "Rapira"
 3000|4601236000701|Lezviya "Rapira" 10 dona
 40000|4650056499271|Soqol ko‘pigi "Deonica" Men faol himoya
@@ -3301,7 +3301,7 @@ const MENU: Array<[category: string, lines: string]> = [
 2000|8029177001513,8904106873952|Ruchka "Linc" 1 dona
 3000|8801748035123|Yelim "Dolphin" 8 g
 `],
-  ['O‘yinchoqlar va kinderlar', `
+  ['O‘yinchoqlar va kinder tuxumlar', `
 5000|4870202158801|"Yakar" Vil Pop
 300000|2100000050178|Ayiqcha "Asal"
 250000|2100000050208|Ayiqcha "Asalcha"
@@ -3358,7 +3358,7 @@ const MENU: Array<[category: string, lines: string]> = [
 7000|6894537810027|Varrak
 10000|2100000053100|Zar (narda uchun)
 `],
-  ['Kiyim va to‘qimachilik', `
+  ['Paypoq, sochiq va kiyim', `
 35000|2100000051618,2100000051625,2100000051632,2100000051649,2100000051694|Ayollar bosh kiyimi "Dior"
 30000|2100000051830|Ayollar ichki kiyimi "Bella"
 80000|2100000050703|Ko‘rpa "Unversal"

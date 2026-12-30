@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CARD_COLORS, CATEGORY_ART, categoryArtKey, normalizeCategoryName } from '../src/lib/categoryArt';
+import { CARD_COLORS, CATEGORY_ART, categoryArtKey, isShopMenu, normalizeCategoryName } from '../src/lib/categoryArt';
 
 describe('categoryArtKey', () => {
   it('picks the picture for the category names our restaurants use', () => {
@@ -36,6 +36,38 @@ describe('categoryArtKey', () => {
   it('gives an unknown name the covered dish', () => {
     expect(categoryArtKey('Xyz')).toBe('dish');
     expect(categoryArtKey('')).toBe('dish');
+  });
+
+  // Tinchlik market (owner 2026-12-30): "lavash" on the bread shelf, a covered dish on shampoo and notebooks.
+  const SHOP: Array<[string, string]> = [
+    ['Mevalar va sabzavotlar', 'fruit'], ['Non va bulochkalar', 'bread'], ['Sut mahsulotlari va tuxum', 'milk'], ['Pishloq va sariyog‘', 'cheese'], ['Yogurtlar', 'yogurt'],
+    ['Glazurli siroklar', 'sirok'], ['Kolbasa va sosiskalar', 'sausage'], ['Go‘sht, tovuq va baliq', 'rawmeat'], ['Muzlatilgan mahsulotlar', 'frozen'], ['Sendvich va burgerlar', 'burger'],
+    ['Yormalar va dukkaklilar', 'grain'], ['Un, shakar va xamir mahsulotlari', 'flour'], ['Makaronlar', 'pasta'], ['Tez tayyor lapsha', 'noodles'], ['O‘simlik yog‘i', 'oil'],
+    ['Ziravorlar, tuz va sirka', 'spice'], ['Ketchup, mayonez, souslar', 'ketchup'], ['Konservalar', 'can'], ['Murabbo, shokolad pasta, quyultirilgan sut', 'jam'], ['Quruq nonushta va bo‘tqalar', 'cereal'],
+    ['Choylar', 'tea'], ['Kofe va kakao', 'coffee'], ['Suv', 'water'], ['Gazli ichimliklar', 'soda'], ['Sharbatlar va kokteyllar', 'drink'], ['Sovuq choy va energetiklar', 'energy'],
+    ['Shokolad va batonchiklar', 'chocolate'], ['Konfetlar', 'candy'], ['Marmelad, zefir, jele', 'gummy'], ['Saqich, draje, chupa-chups', 'gum'], ['Pechenye va pryaniklar', 'cookie'], ['Vaflilar', 'wafer'],
+    ['Keks, rulet, kruassan', 'croissant'], ['Tort va pirojnoyelar', 'dessert'], ['Sharq shirinliklari va asal', 'honey'], ['Muzqaymoqlar', 'icecream'], ['Chipslar va popkorn', 'chips'], ['Suxariklar', 'crouton'],
+    ['Semechka, yong‘oq, quruq meva', 'nuts'], ['Bolalar ozuqasi va parvarishi', 'baby'], ['Tagliklar (pampers)', 'diaper'], ['Nam salfetkalar', 'wipes'], ['Qog‘oz mahsulotlari', 'paper'],
+    ['Kir yuvish vositalari', 'laundry'], ['Tozalash vositalari', 'cleaning'], ['Havo xushbo‘ylagichi', 'freshener'], ['Shampun va balzamlar', 'shampoo'], ['Sovun va dush geli', 'soap'],
+    ['Tish pastasi va cho‘tkalar', 'tooth'], ['Dezodorantlar', 'deodorant'], ['Ayollar gigiyenasi', 'pads'], ['Soch bo‘yog‘i va parvarishi', 'hair'], ['Yuz va tana parvarishi', 'cream'], ['Kosmetika', 'makeup'],
+    ['Atirlar', 'perfume'], ['Soqol olish vositalari', 'razor'], ['Uy-ro‘zg‘or buyumlari', 'household'], ['Daftar va ruchkalar', 'stationery'], ['O‘yinchoqlar va kinder tuxumlar', 'toy'],
+    ['Paypoq, sochiq va kiyim', 'clothes'], ['Sovg‘a va bayram', 'gift'],
+  ];
+  it('gives every group of the shop its own picture', () => {
+    for (const [name, key] of SHOP) expect([name, categoryArtKey(name)]).toEqual([name, key]);
+  });
+
+  it('leaves the names of restaurants alone', () => {
+    const cases: Array<[string, string]> = [['Non va choy', 'bread'], ['Kofe va choy', 'coffee'], ['Pishloqli pitsa', 'pizza'], ['File va qanotcha', 'chicken'], ['Pirojniylar', 'dessert'], ['Bolalar uchun', 'dish'], ['Mevalar', 'fruit']];
+    for (const [name, key] of cases) expect([name, categoryArtKey(name)]).toEqual([name, key]);
+  });
+
+  it('knows a shop from a restaurant by its groups', () => {
+    expect(isShopMenu(SHOP.map(([name]) => name))).toBe(true);
+    expect(isShopMenu(['AKSIYA', 'Shokoladlar', 'Yormalar va dukkaklilar', 'Un, makaron, lapsha', 'Konservalar', 'Kir yuvish vositalari'])).toBe(true); // Asl Market
+    expect(isShopMenu(['1-taom', '2-taom', 'Somsa', 'Shashlik', 'Salatlar', 'Ichimliklar', 'Non va choy', 'Desert', 'Mevalar', 'Zakuska'])).toBe(false); // Turon
+    expect(isShopMenu(['Tortlar', 'Pirojniylar', 'Non va patir'])).toBe(false);
+    expect(isShopMenu([])).toBe(false);
   });
 
   it('normalizes apostrophes, case and punctuation', () => {

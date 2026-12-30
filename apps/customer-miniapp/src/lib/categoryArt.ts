@@ -4,7 +4,9 @@
  * tests/category-art.test.ts and shown by components/CategoryCard.tsx.
  */
 
-export type ArtKey =
+import { SHOP_ART, SHOP_RULES, type ShopArtKey } from './categoryArtShop';
+
+export type ArtKey = ShopArtKey
   | 'promo' | 'oneplus' | 'lavash' | 'soup' | 'noodles' | 'osh' | 'burger' | 'pizza' | 'hotdog' | 'fries' | 'chicken' | 'shashlik' | 'meat'
   | 'salad' | 'somsa' | 'manti' | 'fish' | 'breakfast' | 'bread' | 'coffee' | 'drink' | 'icecream' | 'chocolate' | 'candy' | 'dessert' | 'main' | 'dish';
 
@@ -17,7 +19,7 @@ const RULES: ReadonlyArray<readonly [ArtKey, readonly string[]]> = [
   ['promo', [' aksiya', ' akciya', ' акци', ' chegirma', ' скидк', ' 1 1 ']],
   ['lavash', [' lavash', ' лаваш', ' donar', ' doner', ' донер', ' дёнер', ' дунер', ' shaurma', ' shaverma', ' шаурм', ' шаверм', ' shawarma', ' pita ', ' пита ', ' wrap', ' kesadil', ' кесадил', ' tortilla']],
   ['soup', [' 1 chi ', ' 1 ovqat', ' birinchi', ' shorva', ' shurva', ' suyuq', ' soup', ' суп', ' шурва', ' шорва', ' шурпа', ' борщ', ' перв', ' mastava', ' мастава', ' moshxorda', ' мошхурда', ' биринчи']],
-  ['noodles', [' lagmon', ' lagman', ' лагмон', ' лагман', ' ugra', ' угра', ' лапш', ' noodle', ' norin', ' норин']],
+  ['noodles', [' lagmon', ' lagman', ' лагмон', ' лагман', ' ugra', ' угра', ' лапш', ' lapsha', ' noodle', ' norin', ' норин']],
   ['osh', [' osh ', ' palov', ' plov', ' ош ', ' палов', ' плов']],
   ['burger', [' burger', ' бургер', ' gamburger', ' chizburger', ' kombo', ' combo', ' комбо', ' set ', ' сет ']],
   ['pizza', [' pitsa', ' pizza', ' pitstsa', ' пицц', ' питса']],
@@ -53,9 +55,22 @@ export function normalizeCategoryName(name: string): string {
 /** Which picture a category gets, from its name. Unknown names get a covered dish. */
 export function categoryArtKey(name: string): ArtKey {
   const s = normalizeCategoryName(name);
-  for (const [key, words] of RULES) if (words.some(w => s.includes(w))) return key;
+  for (const [key, words] of [...SHOP_RULES, ...RULES]) if (words.some(w => s.includes(w))) return key;
   return 'dish';
 }
+
+/**
+ * A shop (Tinchlik market, Asl Market) and not a restaurant: at least three of its groups hold goods no kitchen sells. The server has no such field.
+ * A shop's menu says "mahsulot" instead of "taom" and an unknown group gets a basket instead of the covered dish.
+ */
+export function isShopMenu(names: readonly string[]): boolean {
+  let goods = 0;
+  for (const name of names) if (SHOP_ONLY.has(categoryArtKey(name)) && ++goods >= 3) return true;
+  return false;
+}
+// Every shop picture except the ones a restaurant's own menu may use too (Turon has "Mevalar", a cafe may have "Choylar" or "Yogurtlar").
+const SHOP_ONLY: ReadonlySet<ArtKey> = new Set((Object.keys(SHOP_ART) as ShopArtKey[])
+  .filter(k => !['fruit', 'tea', 'water', 'soda', 'energy', 'yogurt', 'cheese', 'cookie', 'wafer', 'croissant', 'honey', 'sausage', 'pasta', 'nuts', 'chips'].includes(k)));
 
 /** Card colours: [left (darker, under the text), right]. White text stays readable on the left colour. */
 // Owner 2026-12-02: no candy colours (pink/purple looked like a kids' app); calm tones that sit next to the brand green #087f5b and the dark
@@ -114,6 +129,8 @@ const candy = (x: number, y: number, a: number, fill: string, stripe: string) =>
   `<g stroke="${stripe}" stroke-width="3.4" stroke-linecap="round"><path d="M-6-10l-5 18M3-12l-5 24M11-9l-4 18"/></g><ellipse cx="-7" cy="-6" rx="5" ry="2.4" fill="#fff" fill-opacity=".45"/></g>`;
 
 export const CATEGORY_ART: Record<ArtKey, string> = {
+  ...SHOP_ART,
+
   promo: badge('%', 46),
   oneplus: badge('1+1', 32),
 

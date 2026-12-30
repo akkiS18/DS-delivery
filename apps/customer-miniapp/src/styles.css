@@ -153,6 +153,7 @@ h1, h2, h3, p { margin: 0; }
 .product .img { width: 84px; height: 84px; border-radius: 14px; background: var(--mint-soft); object-fit: cover; flex: none; display: flex; align-items: center; justify-content: center; color: var(--primary-fg); }
 .menu-dish { padding: 10px; border-radius: 22px; }
 .menu-dish .img { width: 108px; height: 108px; border-radius: 16px; }
+.menu-dish .img-art { width: 74px; height: 74px; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.2)); }
 .menu-dish.muted .img { filter: grayscale(1); }
 .sale-ends { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--warn); }
 .addfab { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--primary); color: #fff; display: inline-flex; align-items: center; justify-content: center; }

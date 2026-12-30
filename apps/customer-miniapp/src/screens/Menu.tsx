@@ -8,7 +8,7 @@ import { AverageStars, RatingLine } from '../components/Stars';
 import { Button, Empty, ErrorBox, Icon, Qty, Sheet } from '../components/ui';
 import { api } from '../lib/api';
 import { cartBase, catalogAction, qtyOf } from '../lib/cart';
-import { CATEGORY_ART, PROMO_COLORS, cardColors, categoryArtKey, type ArtKey } from '../lib/categoryArt';
+import { CATEGORY_ART, PROMO_COLORS, cardColors, categoryArtKey, isShopMenu, type ArtKey } from '../lib/categoryArt';
 import { FLAT_PRICING, referenceUnitPrice, unitPrice } from '../lib/fee';
 import { openUntilText, opensText, som } from '../lib/format';
 import { mediaUrl } from '../lib/platform';
@@ -61,6 +61,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
     if (!data || cart.restaurantId !== data.restaurant.id) return;
     dispatch(catalogAction(data));
   }, [data, cart.restaurantId, dispatch]);
+  const shop = useMemo(() => isShopMenu((data?.categories ?? []).map(c => c.name)), [data]);
   const promoIds = useMemo(() => new Set((data?.promotions ?? []).flatMap(p => p.productIds)), [data]);
 
   // The menu opens on the categories (a grid with the restaurant's photos); a tap opens that category's dishes. The category is part of the route, so
@@ -70,10 +71,10 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
     const named = (data?.categories ?? []).map(c => ({ id: c.id, name: c.name, imageUrl: c.imageUrl ?? null, count: products.filter(p => p.categoryId === c.id).length })).filter(g => g.count > 0);
     const known = new Set((data?.categories ?? []).map(c => c.id));
     const loose = products.filter(p => !p.categoryId || !known.has(p.categoryId)).length;
-    const all = loose > 0 ? [...named, { id: OTHER_CATEGORY, name: named.length ? t('Boshqa taomlar') : t('Taomlar'), imageUrl: null, count: loose }] : named;
+    const all = loose > 0 ? [...named, { id: OTHER_CATEGORY, name: shop ? t('Boshqa mahsulotlar') : named.length ? t('Boshqa taomlar') : t('Taomlar'), imageUrl: null, count: loose }] : named;
     const offered = products.filter(p => promoIds.has(p.id)).length;
     return offered > 0 ? [{ id: PROMO_CATEGORY, name: t('Chegirmalar'), imageUrl: null, count: offered }, ...all] : all;
-  }, [data, promoIds]);
+  }, [data, promoIds, shop]);
   const showGrid = groups.length > 1;
   const active = showGrid ? groups.find(g => g.id === cat) ?? null : null;
   const visible = useMemo(() => {
@@ -103,6 +104,14 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
   const base = inThisCart ? cartBase(cart) : 0;
 
   const stateLabel = r.isOpen ? openUntilText(r.closesAt) : r.closedReason === 'PAUSED' ? t('Vaqtincha yopiq') : t('Yopiq');
+  const countText = (n: number) => (shop ? t('{n} ta mahsulot', { n }) : t('{n} ta taom', { n }));
+  /** A group's picture: an offer badge, the drawing its name asks for, or (nothing fits) a plate of food; a shop gets its basket there. */
+  const artOf = (g: { id: string; name: string }): ArtKey => {
+    if (g.id === PROMO_CATEGORY) return 'oneplus';
+    if (isDealGroup(g.name)) return 'promo';
+    const key = g.id === OTHER_CATEGORY ? 'main' : categoryArtKey(g.name);
+    return shop && (key === 'main' || key === 'dish') ? 'basket' : key;
+  };
   const isRed = (g: { id: string; name: string; imageUrl: string | null }) => g.id === PROMO_CATEGORY || (!g.imageUrl && isDealGroup(g.name));
   const back = () => go?.({ name: 'home' });
 
@@ -180,15 +189,14 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
             {groups.map((g, i) => {
               // Offer groups are red with a badge; the others take the colours in turn and a picture chosen from their name.
               const promo = g.id === PROMO_CATEGORY || isDealGroup(g.name);
-              const art: ArtKey = g.id === PROMO_CATEGORY ? 'oneplus' : promo ? 'promo' : g.id === OTHER_CATEGORY ? 'main' : categoryArtKey(g.name);
               const [c2, c] = promo ? PROMO_COLORS : cardColors(groups.slice(0, i).filter(x => x.id !== PROMO_CATEGORY && !isDealGroup(x.name)).length);
               return (
                 <button key={g.id} type="button" role="listitem" className="cat-card" style={{ '--cc': c, '--cc2': c2 } as CSSProperties} onClick={() => go?.({ name: 'menu', id, cat: g.id })}>
                   <span className="cat-card-text">
                     <span className="cat-card-name">{g.name}</span>
-                    <span className="cat-card-n">{t('{n} ta taom', { n: g.count })}</span>
+                    <span className="cat-card-n">{countText(g.count)}</span>
                   </span>
-                  <svg className="cat-card-art" viewBox="0 0 120 120" aria-hidden dangerouslySetInnerHTML={{ __html: CATEGORY_ART[art] }} />
+                  <svg className="cat-card-art" viewBox="0 0 120 120" aria-hidden dangerouslySetInnerHTML={{ __html: CATEGORY_ART[artOf(g)] }} />
                 </button>
               );
             })}
@@ -198,7 +206,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
       {showGrid && active && (
         <div className="row between cat-title-row">
           <h2>{active.name}</h2>
-          <span className="sub small">{t('{n} ta taom', { n: active.count })}</span>
+          <span className="sub small">{countText(active.count)}</span>
         </div>
       )}
       {(!showGrid || active) && visible.length === 0 && <Empty icon={<Icon as={UtensilsCrossed} size={44} />} title={t('Bu toifada mahsulot yo‘q')} />}
@@ -213,7 +221,10 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
           <div key={p.id} className={`card product menu-dish ${p.isAvailable ? '' : 'muted'}`} onClick={() => setDetail(p.id)}>
             {p.imageUrl
               ? <SmoothImage className="img" src={mediaUrl(p.imageUrl, 320) ?? ''} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />
-              : <div className="img" aria-hidden><Icon as={UtensilsCrossed} size={30} /></div>}
+              : shop
+                // Most goods of a shop have no photo: the group's drawing stands in for it, not a fork and a knife.
+                ? <div className="img" aria-hidden><svg className="img-art" viewBox="0 0 120 120" dangerouslySetInnerHTML={{ __html: CATEGORY_ART[active ? artOf(active) : 'basket'] }} /></div>
+                : <div className="img" aria-hidden><Icon as={UtensilsCrossed} size={30} /></div>}
             <div className="grow stack" style={{ gap: 4 }}>
               <div className="bold"><button type="button" className="dishlink" onClick={e => { e.stopPropagation(); setDetail(p.id); }} aria-haspopup="dialog">{p.name}</button>{promoIds.has(p.id) && <span className="badge promo-badge">1+1</span>}</div>
               {p.description && <div className="desc">{p.description}</div>}
