@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { nextMorning, pauseOpensNext } from './pause.js';
+import { closedUntil, nextMorning, pauseOpensNext } from './pause.js';
 import { openState } from './hours.js';
 import { overrideFor, saleClock } from '../restaurant-catalog/sale-hours.js';
 import { DEFAULT_WORKING_DAYS } from './service.js';
@@ -18,6 +18,25 @@ test('"ertagacha" ends at the next working day opening', () => {
   assert.deepEqual(nextMorning(closedWed, at('2026-12-22T14:00')), at('2026-12-24T09:00'));
   assert.deepEqual(nextMorning({ timezone: tz, workingHours: null }, at('2026-12-22T14:00')), at('2026-12-23T09:00'));
   assert.equal(nextMorning({ ...row, workingHours: DEFAULT_WORKING_DAYS.map(d => ({ ...d, isOpen: false })) as never }, at('2026-12-22T14:00')), null);
+});
+
+test('the administrator closes a restaurant for some days: it opens on the chosen day at its own opening time', () => {
+  const now = at('2026-12-31T15:00'); // Thursday
+  assert.deepEqual(closedUntil(row, '2027-01-01', now), at('2027-01-01T09:00'));
+  assert.deepEqual(closedUntil(row, '2027-01-03', now), at('2027-01-03T10:00')); // Sunday opens at 10:00
+  const sundayOff = { ...row, workingHours: DEFAULT_WORKING_DAYS.map(d => ({ ...d, isOpen: d.dayOfWeek !== 7 })) as never };
+  assert.deepEqual(closedUntil(sundayOff, '2027-01-03', now), at('2027-01-04T09:00')); // a day off: the next working day
+  assert.deepEqual(closedUntil({ timezone: tz, workingHours: null }, '2027-01-03', now), at('2027-01-03T09:00'));
+  assert.equal(closedUntil({ ...row, workingHours: DEFAULT_WORKING_DAYS.map(d => ({ ...d, isOpen: false })) as never }, '2027-01-03', now), null);
+  // after midnight "today" is still a usable day, until it has opened
+  assert.deepEqual(closedUntil(row, '2027-01-01', at('2027-01-01T01:00')), at('2027-01-01T09:00'));
+  assert.equal(closedUntil(row, '2027-01-01', at('2027-01-01T09:00')), undefined);
+  assert.deepEqual(closedUntil(row, '2027-03-01', now), at('2027-03-01T09:00')); // 60 days
+  for (const bad of ['2026-12-30', '2027-03-02', '2027-02-31', 'nope']) assert.equal(closedUntil(row, bad, now), undefined, bad);
+  // what customers read then: Sunday 10:00, three days ahead; eight days ahead stays eight, not "tomorrow"
+  const next = (day: string) => pauseOpensNext({ ...row, isPaused: true, pausedUntil: closedUntil(row, day, now)! }, now);
+  assert.deepEqual(next('2027-01-03'), { dayOffset: 3, dayOfWeek: 7, time: '10:00' });
+  assert.deepEqual(next('2027-01-08'), { dayOffset: 8, dayOfWeek: 5, time: '09:00' });
 });
 
 test('customers see when orders open again', () => {

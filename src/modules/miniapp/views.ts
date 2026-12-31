@@ -31,8 +31,8 @@ import { customerCloseReason } from '../restaurant/close-reason.js';
 /** What the Mini App is allowed to see. Built from real backend rows only; nothing here is demo data. */
 
 // ------------------------------------------------------------------------------------------------ restaurants and menu
-const cardSelect = { id: true, slug: true, name: true, kind: true, isPaused: true, pausedUntil: true, workingHours: true, timezone: true, defaultPrepMinutes: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } } as const;
-type CardRow = { id: string; slug: string; name: string; kind: RestaurantKind; isPaused: boolean; pausedUntil: Date | null; workingHours: Prisma.JsonValue | null; timezone: string; defaultPrepMinutes: number; pickupLat: number | null; pickupLng: number | null; image: { version: number } | null; logo?: { version: number } | null; cover?: { version: number } | null };
+const cardSelect = { id: true, slug: true, name: true, kind: true, isPaused: true, pausedUntil: true, pauseReason: true, workingHours: true, timezone: true, defaultPrepMinutes: true, pickupLat: true, pickupLng: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } } as const;
+type CardRow = { id: string; slug: string; name: string; kind: RestaurantKind; isPaused: boolean; pausedUntil: Date | null; pauseReason: string | null; workingHours: Prisma.JsonValue | null; timezone: string; defaultPrepMinutes: number; pickupLat: number | null; pickupLng: number | null; image: { version: number } | null; logo?: { version: number } | null; cover?: { version: number } | null };
 
 /** The restaurant card the app shows (open state computed now, rating if there is one). */
 async function toCards(rows: CardRow[], now: Date) {
@@ -43,7 +43,7 @@ async function toCards(rows: CardRow[], now: Date) {
     return {
       id: r.id, slug: r.slug, name: r.name, kind: r.kind, isOpen,
       closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS',
-      opensNext: r.isPaused ? pauseOpensNext(r, now) : !hours.open ? hours.opensNext : null,
+      opensNext: r.isPaused ? pauseOpensNext(r, now) : !hours.open ? hours.opensNext : null, pauseReason: r.isPaused ? r.pauseReason : null,
       closesAt: isOpen && hours.open ? hours.closesAt : null,
       prepMinutes: r.defaultPrepMinutes,
       imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version, r.cover?.version),
@@ -100,7 +100,7 @@ export const restaurantImageUrl = (id: string, version: number | undefined, logo
 export async function restaurantMenu(idOrSlug: string, now = new Date()) {
   const r = await db.restaurant.findFirst({
     where: { isActive: true, OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
-    select: { id: true, slug: true, name: true, kind: true, isPaused: true, pausedUntil: true, workingHours: true, timezone: true, defaultPrepMinutes: true, reservationsEnabled: true, reservationDepositSom: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } },
+    select: { id: true, slug: true, name: true, kind: true, isPaused: true, pausedUntil: true, pauseReason: true, workingHours: true, timezone: true, defaultPrepMinutes: true, reservationsEnabled: true, reservationDepositSom: true, image: { select: { version: true } }, logo: { select: { version: true } }, cover: { select: { version: true } } },
   });
   if (!r) return null;
   const [categories, products] = await Promise.all([
@@ -122,7 +122,7 @@ export async function restaurantMenu(idOrSlug: string, now = new Date()) {
   const clock = saleClock(r, now);
   const sale = new Map(products.map(p => [p.id, saleState(p, clock)]));
   return {
-    restaurant: { id: r.id, slug: r.slug, name: r.name, kind: r.kind, isOpen, closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS', opensNext: r.isPaused ? pauseOpensNext(r, now) : !hours.open ? hours.opensNext : null, closesAt: isOpen && hours.open ? hours.closesAt : null, prepMinutes: r.defaultPrepMinutes, imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version, r.cover?.version), rating: (await publicRatings([r.id])).get(r.id) ?? null, latestReview: await latestReview(r.id),
+    restaurant: { id: r.id, slug: r.slug, name: r.name, kind: r.kind, isOpen, closedReason: isOpen ? null : r.isPaused ? 'PAUSED' : 'HOURS', opensNext: r.isPaused ? pauseOpensNext(r, now) : !hours.open ? hours.opensNext : null, pauseReason: r.isPaused ? r.pauseReason : null, closesAt: isOpen && hours.open ? hours.closesAt : null, prepMinutes: r.defaultPrepMinutes, imageUrl: restaurantImageUrl(r.id, r.image?.version, r.logo?.version, r.cover?.version), rating: (await publicRatings([r.id])).get(r.id) ?? null, latestReview: await latestReview(r.id),
       // Table reservations: present only while the restaurant takes them (the deposit is what the customer pays to the restaurant's card).
       reservation: r.reservationsEnabled ? { depositSom: r.reservationDepositSom } : null },
     categories: categories.map(({ image, ...c }) => ({ ...c, imageUrl: image ? `/api/v1/miniapp/categories/${c.id}/image?v=${image.version}` : null })),

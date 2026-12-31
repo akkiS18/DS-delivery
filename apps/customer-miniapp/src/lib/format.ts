@@ -15,7 +15,18 @@ export const clock = (iso: string | null | undefined): string => {
 };
 
 const DAYS = ['', T('Dushanba'), T('Seshanba'), T('Chorshanba'), T('Payshanba'), T('Juma'), T('Shanba'), T('Yakshanba')];
-export const whenText = (next: OpensNext): string => (next.dayOffset === 0 ? t('Bugun') : next.dayOffset === 1 ? t('Ertaga') : t(DAYS[next.dayOfWeek] ?? ''));
+export const MONTHS = [T('yanvar'), T('fevral'), T('mart'), T('aprel'), T('may'), T('iyun'), T('iyul'), T('avgust'), T('sentyabr'), T('oktyabr'), T('noyabr'), T('dekabr')];
+/** "3-yanvar" / "3 января": the Tashkent calendar day that is [days] ahead. */
+const dateAhead = (days: number, now: number): string => {
+  const d = new Date(now + 5 * 3_600_000 + days * 86_400_000);
+  return t('{day}-{month}', { day: d.getUTCDate(), month: t(MONTHS[d.getUTCMonth()]!) });
+};
+/** A week ahead or more the weekday alone would mean the nearer one, so the date is named. */
+export const whenText = (next: OpensNext, now = Date.now()): string => (next.dayOffset === 0 ? t('Bugun') : next.dayOffset === 1 ? t('Ertaga')
+  : next.dayOffset >= 7 ? dateAhead(next.dayOffset, now) : t(DAYS[next.dayOfWeek] ?? ''));
+/** Closed by the administrator for some days: the reason in two words, else null. */
+export const pauseReasonText = (r: { closedReason: 'PAUSED' | 'HOURS' | null; pauseReason?: string | null }): string | null =>
+  r.closedReason !== 'PAUSED' ? null : r.pauseReason === 'HOLIDAY' ? t('Bayramda yopiq') : r.pauseReason === 'REPAIR' ? t('Ta’mir uchun yopiq') : null;
 export function opensText(next: OpensNext | null): string {
   if (!next) return t('Hozir yopiq');
   return t('{when} {time} da ochiladi', { when: whenText(next), time: next.time });

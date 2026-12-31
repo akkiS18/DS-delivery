@@ -8,7 +8,9 @@ import { setCashEnabled, setCashMaxOrderSom } from '../payment/method.js';
 import { setRealPaymentsOpen } from '../platform/settings.js';
 import { FEE_MODES } from '../pricing/fee.js';
 import { setFeeMode } from '../pricing/config.js';
-import { listRestaurantsForAdmin, setRestaurantActive } from '../restaurant/admin.js';
+import { localDate, localTime } from '../restaurant-operations/hours.js';
+import { hhmm } from '../restaurant-operations/pause.js';
+import { listRestaurantsForAdmin, PAUSE_REASONS, setRestaurantActive, setRestaurantPausedByAdmin } from '../restaurant/admin.js';
 import { setTaxiMode } from '../taxi/mode.js';
 import { notifyAdmins, ratingsSnapshot, settingsSnapshot } from './service.js';
 
@@ -27,6 +29,12 @@ const feeSchema = z.object({
   lineWaived: z.boolean().optional(),
 }).strict();
 const activeSchema = z.object({ active: z.boolean() }).strict();
+/** openDay = the first day the restaurant works again; null = until somebody opens it. */
+const pauseSchema = z.discriminatedUnion('paused', [
+  z.object({ paused: z.literal(false) }).strict(),
+  z.object({ paused: z.literal(true), reason: z.enum(PAUSE_REASONS), openDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }).strict(),
+]);
+const PAUSE_REASON_TEXT = { HOLIDAY: 'bayram', REPAIR: 'ta’mir', OTHER: 'boshqa sabab' } as const;
 const settleSchema = z.object({
   expectedCount: z.number().int().min(1).max(1_000_000),
   expectedSom: z.number().int().min(0).max(10_000_000_000),
@@ -128,6 +136,22 @@ export async function adminPlatformRoutes(app: FastifyInstance): Promise<void> {
       await notifyAdmins(body.active ? `✅ ${name} yoqildi (DS Admin ilovasi).` : `⛔ ${name} to‘xtatildi (DS Admin ilovasi).`);
     }
     return { ok: true, result: r.result, signedOut: r.signedOut ?? 0 };
+  });
+
+  app.put('/restaurants/:id/pause', async (request, reply) => {
+    const s = await requireAdminSession(request);
+    const { id } = idParams.parse(request.params);
+    const body = pauseSchema.parse(request.body);
+    const r = await setRestaurantPausedByAdmin({ restaurantId: id, adminId: s.telegramUserId, ...body });
+    if (r.result === 'NOT_FOUND') return reply.code(404).send({ error: 'NOT_FOUND' });
+    if (r.result === 'BAD_DAY') return reply.code(400).send({ error: 'BAD_OPEN_DAY' });
+    if (r.result === 'CHANGED') {
+      const at = r.pausedUntil && `${localDate(r.pausedUntil, r.timezone).split('-').reverse().join('.')} ${hhmm(localTime(r.pausedUntil, r.timezone).minutes)}`;
+      await notifyAdmins(body.paused
+        ? `⏸ ${r.name} vaqtincha yopildi: ${PAUSE_REASON_TEXT[body.reason]}, ${at ? `${at} da o‘zi ochiladi` : 'qo‘lda ochilguncha'} (DS Admin ilovasi).`
+        : `▶️ ${r.name} ochildi, yana buyurtma oladi (DS Admin ilovasi).`);
+    }
+    return { ok: true, result: r.result, pausedUntil: r.pausedUntil, waitingOrders: r.waitingOrders };
   });
 
   app.get('/commission', async request => {

@@ -47,6 +47,8 @@ export const RU: Record<string, string> = {
   'Yopiq': 'Закрыто',
   'Vaqtincha yopiq': 'Временно закрыто',
   'Hozir yopiq': 'Сейчас закрыто',
+  'Bayramda yopiq': 'Закрыто на праздники',
+  'Ta’mir uchun yopiq': 'Закрыто на ремонт',
   '{when} {time} da ochiladi': 'Откроется {when} в {time}',
   '{time} gacha': 'до {time}',
   'Bugun': 'сегодня',

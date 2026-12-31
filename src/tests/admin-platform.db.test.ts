@@ -6,6 +6,7 @@ import { buildApp } from '../app.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { hashToken } from '../modules/admin-auth/service.js';
 import { setAdminMessenger } from '../modules/admin-auth/messenger.js';
+import { restaurantMenu } from '../modules/miniapp/views.js';
 import { accrueCommissionTx } from '../modules/commission/ledger.js';
 
 // DS Admin A3a (platform settings, restaurant on/off, commission). Needs a *_test database (the repo's DB guard). The platform settings it flips are
@@ -73,7 +74,7 @@ test('every platform route needs an admin session and the switch', async () => {
     assert.equal((await api(m, u, undefined, { authorization: `Bearer ${'x'.repeat(43)}` })).statusCode, 401, u);
   }
   for (const [u, body] of [['/settings/payments', { open: true }], ['/settings/cash', { enabled: false }], ['/settings/fee', { mode: 'FLAT' }],
-    ['/settings/taxi-mode', { mode: 'READY' }], ['/settings/ranking', { enabled: true }], ['/restaurants/x/active', { active: false }]] as const) {
+    ['/settings/taxi-mode', { mode: 'READY' }], ['/settings/ranking', { enabled: true }], ['/restaurants/x/active', { active: false }], ['/restaurants/x/pause', { paused: false }]] as const) {
     assert.equal((await api('PUT', u, body, {})).statusCode, 401, u);
   }
   assert.equal((await api('POST', '/commission/x/settle', { expectedCount: 1, expectedSom: 1, note: 'x'.repeat(12) }, {})).statusCode, 401);
@@ -169,6 +170,28 @@ test('restaurants: listed, suspended (sessions revoked, audited, announced), res
   assert.equal(await audits('RESTAURANT_RESUMED'), 1);
   assert.equal((await api('PUT', '/restaurants/does-not-exist/active', { active: true })).statusCode, 404);
   assert.equal((await api('PUT', `/restaurants/${ids.restaurant}/active`, { active: 'maybe' })).statusCode, 400);
+});
+
+test('restaurants: closed for some days with a reason, two taps give one change, customers are told, opened again', async () => {
+  const url = `/restaurants/${ids.restaurant}/pause`;
+  const day = (n: number) => new Date(Date.now() + 5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10); // Tashkent calendar day
+  const taps = await Promise.all([1, 2].map(() => api('PUT', url, { paused: true, reason: 'HOLIDAY', openDay: day(3) })));
+  assert.deepEqual(taps.map(t => t.json().result).sort(), ['CHANGED', 'UNCHANGED']);
+  const row = await db.restaurant.findUniqueOrThrow({ where: { id: ids.restaurant } });
+  assert.deepEqual([row.isPaused, row.pauseReason, row.pausedUntil?.toISOString(), row.isActive], [true, 'HOLIDAY', `${day(3)}T04:00:00.000Z`, true]); // no schedule: 09:00
+  assert.equal(await audits('RESTAURANT_CLOSED'), 1);
+  assert.equal(sent.filter(m => /vaqtincha yopildi: bayram/.test(m.text)).length, 1);
+  const card = (await restaurantMenu(ids.restaurant))!.restaurant;
+  assert.deepEqual([card.isOpen, card.closedReason, card.pauseReason, card.opensNext?.dayOffset], [false, 'PAUSED', 'HOLIDAY', 3]);
+  for (const bad of [{ paused: true }, { paused: true, reason: 'X' }, { paused: true, reason: 'OTHER', openDay: day(-1) }, { paused: true, reason: 'OTHER', openDay: day(90) }, { paused: false, reason: 'OTHER' }]) {
+    assert.equal((await api('PUT', url, bad)).statusCode, 400, JSON.stringify(bad));
+  }
+  assert.equal((await api('PUT', url, { paused: true, reason: 'OTHER' })).json().pausedUntil, null); // until somebody opens it
+  assert.equal((await api('PUT', url, { paused: false })).json().result, 'CHANGED');
+  assert.equal((await api('PUT', url, { paused: false })).json().result, 'UNCHANGED');
+  const open = await db.restaurant.findUniqueOrThrow({ where: { id: ids.restaurant } });
+  assert.deepEqual([open.isPaused, open.pauseReason, open.pausedUntil], [false, null, null]);
+  assert.equal((await api('PUT', '/restaurants/does-not-exist/pause', { paused: false })).statusCode, 404);
 });
 
 test('commission: statement lists the running week, settling needs a real note and something due, and never records on a mismatch', async () => {

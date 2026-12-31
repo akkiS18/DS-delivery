@@ -18,6 +18,8 @@ export interface Restaurant {
   closedReason: 'PAUSED' | 'HOURS' | null;
   /** Next opening by the working hours, or the end of a timed pause (PAUSED; null = the end is not known). */
   opensNext: OpensNext | null;
+  /** Why the administrator closed it for some days; null/absent = no reason to show. */
+  pauseReason?: string | null;
   /** While open: today's closing time "HH:MM" (null = no schedule, always open). An older backend omits it. */
   closesAt?: string | null;
   prepMinutes: number;

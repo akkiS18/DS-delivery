@@ -16,7 +16,7 @@ import { SmoothImage } from '../components/SmoothImage';
 import { Empty, ErrorBox, Icon } from '../components/ui';
 import { api } from '../lib/api';
 import { FLAT_PRICING, referenceUnitPrice } from '../lib/fee';
-import { openUntilText, opensText } from '../lib/format';
+import { openUntilText, opensText, pauseReasonText } from '../lib/format';
 import { saleBadge } from '../lib/saleHours';
 import { splitMatch } from '../lib/highlight';
 import { mediaUrl } from '../lib/platform';
@@ -84,7 +84,7 @@ const ClosedRow = memo(function ClosedRow({ r, go }: { r: Restaurant; go: (r: Ro
       <span className="rclosed-photo"><RestaurantPhoto name={r.name} url={r.imageUrl} width={160} /></span>
       <span className="rclosed-text">
         <span className="rclosed-name">{r.name}</span>
-        <span className="rclosed-sub">{r.closedReason === 'HOURS' || r.opensNext ? `${t('Yopiq')} • ${opensText(r.opensNext)}` : t('Hozir yopiq')}</span>
+        <span className="rclosed-sub">{r.closedReason === 'HOURS' || r.opensNext ? `${pauseReasonText(r) ?? t('Yopiq')} • ${opensText(r.opensNext)}` : pauseReasonText(r) ?? t('Hozir yopiq')}</span>
         <span className="rclosed-sub"><RatingLine rating={r.rating} size={14} /></span>
       </span>
       <Icon as={ChevronRight} size={20} className="rclosed-chev" />

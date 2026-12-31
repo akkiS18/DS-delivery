@@ -10,7 +10,7 @@ import { api } from '../lib/api';
 import { cartBase, catalogAction, qtyOf } from '../lib/cart';
 import { CATEGORY_ART, PROMO_COLORS, cardColors, categoryArtKey, type ArtKey } from '../lib/categoryArt';
 import { FLAT_PRICING, referenceUnitPrice, unitPrice } from '../lib/fee';
-import { openUntilText, opensText, som } from '../lib/format';
+import { openUntilText, opensText, pauseReasonText, som } from '../lib/format';
 import { mediaUrl } from '../lib/platform';
 import { dayText } from '../lib/history';
 import { ratingParts, ratingText } from '../lib/rating';
@@ -110,7 +110,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
   const pricing = data.pricing ?? cart.pricing ?? FLAT_PRICING;
   const base = inThisCart ? cartBase(cart) : 0;
 
-  const stateLabel = r.isOpen ? openUntilText(r.closesAt) : r.closedReason === 'PAUSED' ? t('Vaqtincha yopiq') : t('Yopiq');
+  const stateLabel = r.isOpen ? openUntilText(r.closesAt) : r.closedReason === 'PAUSED' ? pauseReasonText(r) ?? t('Vaqtincha yopiq') : t('Yopiq');
   /** A group's picture: an offer badge, the drawing its name asks for, or (nothing fits) a plate of food; a shop gets its basket there. */
   const artOf = (g: { id: string; name: string }): ArtKey => {
     if (g.id === PROMO_CATEGORY) return 'oneplus';
@@ -159,7 +159,7 @@ export function Menu({ id, cat, go }: { id: string; cat?: string; go?: (r: Route
         <section className="closedcard" aria-label={t('Restoran hozir yopiq')}>
           <span className="closedcard-ico" aria-hidden><Icon as={Clock3} size={26} /></span>
           <div className="closedcard-text">
-            <strong>{r.closedReason === 'HOURS' ? t('Restoran hozir yopiq') : t('Vaqtincha yopiq')}</strong>
+            <strong>{r.closedReason === 'HOURS' ? t('Restoran hozir yopiq') : pauseReasonText(r) ?? t('Vaqtincha yopiq')}</strong>
             <span>{r.closedReason === 'HOURS' ? `${opensText(r.opensNext)}.` : `${t('Restoran vaqtincha buyurtma qabul qilmayapti.')}${r.opensNext ? ` ${opensText(r.opensNext)}.` : ''}`} {t('Menyuni ko‘rishingiz mumkin.')}</span>
           </div>
         </section>

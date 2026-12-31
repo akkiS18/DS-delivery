@@ -22,6 +22,8 @@ model Restaurant {
   isPaused            Boolean               @default(false)
   /// Timed pause (owner decision 2026-12-22): the restaurant opens again by itself at this moment; NULL = until somebody switches it on.
   pausedUntil            DateTime?              @db.Timestamptz(3)
+  /// Why the administrator closed it for some days (owner request 2026-12-31): HOLIDAY | REPAIR | OTHER; NULL = the restaurant's own pause.
+  pauseReason            String?
   /// When a phone of this restaurant last asked for its conversations: only a restaurant that can read them receives customer feedback.
   chatAppSeenAt          DateTime?              @db.Timestamptz(3)
   chats                  RestaurantChat[]

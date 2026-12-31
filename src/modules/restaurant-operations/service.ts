@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
-import { isValidTimezone, localTime } from './hours.js';
+import { isValidTimezone, localDate, localTime } from './hours.js';
 import { hhmm, nextMorning, resumeTimedPauses } from './pause.js';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -53,7 +53,7 @@ const hoursSaved = (raw: Prisma.JsonValue | null): boolean => workingHoursSchema
 /** The phone's own clock may be wrong, so it gets the remaining seconds and the ready "15:38" besides the moment itself. */
 const pauseView = (r: Row, now = new Date()) => (r.isPaused && r.pausedUntil ? {
   pausedUntil: r.pausedUntil.toISOString(), pausedUntilTime: hhmm(localTime(r.pausedUntil, r.timezone).minutes),
-  pausedUntilToday: localTime(r.pausedUntil, r.timezone).dayOfWeek === localTime(now, r.timezone).dayOfWeek,
+  pausedUntilToday: localDate(r.pausedUntil, r.timezone) === localDate(now, r.timezone), // not the weekday: an administrator may close it for a week
   pauseSecondsLeft: Math.max(0, Math.ceil((r.pausedUntil.getTime() - now.getTime()) / 1000)),
 } : { pausedUntil: null, pausedUntilTime: null, pausedUntilToday: null, pauseSecondsLeft: null });
 const view = (r: Row) => ({ isPaused: r.isPaused, ...pauseView(r), defaultPrepMinutes: r.defaultPrepMinutes, workingDays: readDays(r.workingHours), workingHoursSet: hoursSaved(r.workingHours), timezone: r.timezone,
@@ -77,7 +77,8 @@ export async function setPaused(restaurantId: string, req: PauseRequest, now = n
       // An endless pause stays endless; one that has just run out starts again from now.
       if (!r.isPaused || r.pausedUntil) until = new Date(Math.max(now.getTime(), r.pausedUntil?.getTime() ?? 0) + req.extendMinutes * 60_000);
     }
-    return tx.restaurant.update({ where: { id: restaurantId }, data: { isPaused: req.isPaused, pausedUntil: until }, select });
+    return tx.restaurant.update({ where: { id: restaurantId }, data: { isPaused: req.isPaused, pausedUntil: until,
+      ...(req.extendMinutes && r.isPaused ? {} : { pauseReason: null }) }, select }); // the restaurant's own choice replaces the administrator's reason
   }));
 }
 

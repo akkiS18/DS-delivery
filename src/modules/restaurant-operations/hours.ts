@@ -22,6 +22,11 @@ export function localTime(now: Date, timezone: string): { dayOfWeek: number; min
   return { dayOfWeek: WEEKDAY[get('weekday')] ?? 1, minutes: Number(get('hour')) * 60 + Number(get('minute')) };
 }
 
+/** "2026-12-31": the calendar day in [timezone] at [now]. */
+export function localDate(now: Date, timezone: string): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: isValidTimezone(timezone) ? timezone : DEFAULT_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+}
+
 const toMinutes = (t: string): number => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
 
 /** A day's opening slot in minutes since ITS midnight; end is past 1440 when the shift runs over midnight. */

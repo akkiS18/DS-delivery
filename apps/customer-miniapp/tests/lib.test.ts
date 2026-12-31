@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '../src/lib/api';
 import { cartCount, cartReducer, cartTotal, cartView, emptyCart, loadCart, MAX_QTY, saveCart, STORAGE_KEY } from '../src/lib/cart';
 import { describeCheckoutError } from '../src/lib/checkoutErrors';
-import { mmss, opensText, som } from '../src/lib/format';
+import { mmss, opensText, pauseReasonText, som, whenText } from '../src/lib/format';
 import { isTerminal, pollIntervalMs, timeline } from '../src/lib/order';
 import { parentOf, parseRoute, routeFromStartParam, routeToHash } from '../src/lib/router';
 import { formatPhone, groupPhone, localDigits, normalizePhone, validateAddress } from '../src/lib/validation';
@@ -175,5 +175,13 @@ describe('format', () => {
     expect(som(45000)).toBe('45 000 so‘m');
     expect(opensText({ dayOffset: 0, dayOfWeek: 3, time: '09:00' })).toBe('Bugun 09:00 da ochiladi');
     expect(opensText(null)).toBe('Hozir yopiq');
+  });
+  it('a restaurant closed for some days says why and names the date when a weekday would be unclear', () => {
+    const eve = Date.parse('2026-12-31T20:30:00Z'); // already 1 January in Tashkent
+    expect(whenText({ dayOffset: 2, dayOfWeek: 7, time: '10:00' }, eve)).toBe('Yakshanba');
+    expect(whenText({ dayOffset: 7, dayOfWeek: 5, time: '09:00' }, eve)).toBe('8-yanvar');
+    expect(pauseReasonText({ closedReason: 'PAUSED', pauseReason: 'HOLIDAY' })).toBe('Bayramda yopiq');
+    expect(pauseReasonText({ closedReason: 'PAUSED', pauseReason: 'OTHER' })).toBeNull();
+    expect(pauseReasonText({ closedReason: 'HOURS', pauseReason: 'HOLIDAY' })).toBeNull();
   });
 });
