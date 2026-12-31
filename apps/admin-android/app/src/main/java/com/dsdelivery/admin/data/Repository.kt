@@ -81,6 +81,7 @@ interface AdminApi {
     @GET("api/v1/admin/ratings") suspend fun ratings(): Response<RatingsDto>
     @GET("api/v1/admin/restaurants") suspend fun restaurants(): Response<RestaurantsResponse>
     @PUT("api/v1/admin/restaurants/{id}/active") suspend fun setRestaurantActive(@Path("id") id: String, @Body body: ActiveRequest): Response<ActiveResponse>
+    @PUT("api/v1/admin/restaurants/{id}/pause") suspend fun pauseRestaurant(@Path("id") id: String, @Body body: RestaurantPauseRequest): Response<RestaurantPauseResponse>
     @POST("api/v1/admin/restaurants") suspend fun createRestaurant(@Body body: CreateRestaurantRequest): Response<CredentialResponse>
     @PUT("api/v1/admin/restaurants/{id}/contact") suspend fun setRestaurantContact(@Path("id") id: String, @Body body: RestaurantContactRequest): Response<NameResponse>
     @POST("api/v1/admin/restaurants/{id}/password") suspend fun resetPassword(@Path("id") id: String): Response<CredentialResponse>
@@ -362,6 +363,7 @@ class Repository(private val session: SessionStore) {
     suspend fun ratings(): ApiResult<RatingsDto> = call { api.ratings() }
     suspend fun restaurants(): ApiResult<RestaurantsResponse> = call { api.restaurants() }
     suspend fun setRestaurantActive(id: String, active: Boolean): ApiResult<ActiveResponse> = call { api.setRestaurantActive(id, ActiveRequest(active)) }
+    suspend fun pauseRestaurant(id: String, body: RestaurantPauseRequest): ApiResult<RestaurantPauseResponse> = call { api.pauseRestaurant(id, body) }
     suspend fun createRestaurant(name: String, address: String, phone: String): ApiResult<CredentialResponse> =
         call { api.createRestaurant(CreateRestaurantRequest(name.trim(), address.trim(), phone.trim().ifEmpty { null })) }
     suspend fun setRestaurantContact(id: String, address: String, phone: String, phone2: String?): ApiResult<NameResponse> =

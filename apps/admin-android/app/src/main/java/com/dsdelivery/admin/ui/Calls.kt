@@ -51,6 +51,7 @@ fun failText(f: ApiResult.Failed): String = when (f.error) {
     "TEXT_INVALID" -> "Xabar 1–1000 belgi bölsin."
     "NO_COMPANY" -> "Mos faol kompaniya topilmadi (kompaniyada ilova logini bölişi va u faol bölişi kerak)."
     "COMPANY_EXISTS" -> "Bunday nomli taksi kompaniyasi allaqaçon bor."
+    "BAD_OPEN_DAY" -> "Bu kunni tanlab bölmaydi: restoran u kuni allaqaçon oçilgan yoki kun ötib ketgan. Boşqa kunni tanlang."
     "NAME_INVALID" -> "Nom juda qisqa."
     "ADDRESS_INVALID" -> "Manzil juda qisqa."
     "PHONE_INVALID" -> "Telefon raqami notöğri (9–15 raqam, + bilan boşlanişi mumkin)."

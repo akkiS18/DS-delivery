@@ -547,6 +547,20 @@ data class AdminRestaurantDto(
     @SerializedName("address") val address: String? = null,
     /** A second number, only for the administrator (2026-12-25); null from an older server. */
     @SerializedName("phone2") val phone2: String? = null,
+    /** With isPaused: when it opens again by itself (null = until somebody opens it) and why it was closed here (2026-12-31); null from an older server. */
+    @SerializedName("pausedUntil") val pausedUntil: String? = null,
+    @SerializedName("pauseReason") val pauseReason: String? = null,
+)
+/** Close a restaurant for some days: [openDay] "2027-01-03" is the first day it works again, null = until somebody opens it. */
+data class RestaurantPauseRequest(
+    @SerializedName("paused") val paused: Boolean,
+    @SerializedName("reason") val reason: String? = null,
+    @SerializedName("openDay") val openDay: String? = null,
+)
+data class RestaurantPauseResponse(
+    @SerializedName("result") val result: String,
+    @SerializedName("pausedUntil") val pausedUntil: String? = null,
+    @SerializedName("waitingOrders") val waitingOrders: Int = 0,
 )
 data class RestaurantsResponse(@SerializedName("restaurants") val restaurants: List<AdminRestaurantDto>)
 data class ActiveResponse(@SerializedName("ok") val ok: Boolean, @SerializedName("result") val result: String, @SerializedName("signedOut") val signedOut: Int)

@@ -10,6 +10,7 @@ import com.dsdelivery.admin.ui.kit.ConfirmDialog
 import com.dsdelivery.admin.ui.kit.EmptyState
 import com.dsdelivery.admin.ui.kit.Notice
 import com.dsdelivery.admin.ui.kit.PrimaryButton as KitPrimaryButton
+import com.dsdelivery.admin.ui.kit.SecondaryButton
 import com.dsdelivery.admin.ui.kit.StatusChip
 import com.dsdelivery.admin.ui.kit.SearchField
 import com.dsdelivery.admin.ui.kit.ListPlaceholder
@@ -44,6 +45,7 @@ import com.dsdelivery.admin.data.ApiResult
 import com.dsdelivery.admin.data.CredentialResponse
 import com.dsdelivery.admin.data.FinancePinResponse
 import com.dsdelivery.admin.data.RemovalPlanDto
+import com.dsdelivery.admin.data.RestaurantPauseRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,6 +68,9 @@ fun RestaurantsPane(onChat: (id: String, name: String) -> Unit, onMessage: (Stri
     var saving by remember { mutableStateOf(false) }
 
     var target by remember { mutableStateOf<Pair<AdminRestaurantDto, Boolean>?>(null) }
+    var pauseFor by remember { mutableStateOf<AdminRestaurantDto?>(null) }
+    var pauseError by remember { mutableStateOf<String?>(null) }
+    var openFor by remember { mutableStateOf<AdminRestaurantDto?>(null) }
     var newOpen by remember { mutableStateOf(false) }
     var secret by remember { mutableStateOf<CredentialResponse?>(null) }
     var resetFor by remember { mutableStateOf<AdminRestaurantDto?>(null) }
@@ -176,7 +181,13 @@ fun RestaurantsPane(onChat: (id: String, name: String) -> Unit, onMessage: (Stri
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             StatusChip(if (r.isActive) "Faol" else "Töxtatilgan", if (r.isActive) Tone.OK else Tone.URGENT)
-                            if (r.isPaused) StatusChip("Pauzada", Tone.WARN)
+                            if (r.isPaused) StatusChip(pauseText(r.pauseReason, r.pausedUntil), Tone.WARN)
+                        }
+                        if (r.isActive) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (r.isPaused) KitPrimaryButton("Hozir oçiş", { openFor = r }, Modifier.weight(1f), enabled = !saving)
+                                SecondaryButton(if (r.isPaused) "Muddatini özgartiriş" else "Vaqtinça yopiş", { pauseError = null; pauseFor = r }, Modifier.weight(1f), enabled = !saving)
+                            }
                         }
                         val notes = listOfNotNull(
                             if (!r.hasPassword) "parol yöq" else null,
@@ -218,6 +229,37 @@ fun RestaurantsPane(onChat: (id: String, name: String) -> Unit, onMessage: (Stri
             danger = !active,
             busy = saving,
             dismissText = "Yöq",
+        )
+    }
+
+    pauseFor?.let { r ->
+        RestaurantPauseSheet(r, busy = saving, error = pauseError, onDismiss = { pauseFor = null }) { body ->
+            saving = true
+            pauseError = null
+            scope.launch {
+                val res = unwrap(app.repository.pauseRestaurant(r.id, body)) { pauseError = it }
+                saving = false
+                if (res != null) { pauseFor = null; onMessage(pauseDoneText(r.name, body.reason.orEmpty(), res)) }
+                load(force = true)
+            }
+        }
+    }
+
+    openFor?.let { r ->
+        ConfirmDialog(
+            title = "${r.name}: hozir oçilsinmi?",
+            message = "Mijozlar yana buyurtma bera oladi (iş vaqti içida). Avval restoran işlayotganini aniqlang.",
+            confirmText = "Ha, oçaman", busy = saving, dismissText = "Yöq", onDismiss = { openFor = null },
+            onConfirm = {
+                saving = true
+                scope.launch {
+                    val res = unwrap(app.repository.pauseRestaurant(r.id, RestaurantPauseRequest(paused = false)), onMessage)
+                    saving = false
+                    openFor = null
+                    if (res != null) onMessage("${r.name} oçildi.")
+                    load(force = true)
+                }
+            },
         )
     }
 
