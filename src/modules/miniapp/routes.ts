@@ -10,7 +10,8 @@ import { switchOrderToCash } from '../orders/cash.js';
 import { cancelOffers, replaceUnpaidOrder } from '../orders/replace.js';
 import { CUSTOMER_REASONS } from '../refunds/workflow.js';
 import { cancelForShortage, keepRest, keepSchema, leaveTopUp, quoteChange, quoteSchema, ShortageError, sweepShortages } from '../order-shortage/service.js';
-import { placeOrder } from '../orders/service.js';
+import { orderOfCheckoutKey, placeOrder } from '../orders/service.js';
+import { confirmPrepared, declinePrepared, preparedForCustomer } from '../admin-new-order/service.js';
 import type { PaymentEngineV3 } from '../payment/engine.js';
 import { paymentMode } from '../payment/requisites.js';
 import { androidAppVersions } from '../platform/app-version.js';
@@ -397,7 +398,7 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
     const customer = await customerRow(request);
 
     // A retry of the same checkoutKey (double tap, lost response) returns the first order untouched.
-    const existing = await db.order.findUnique({ where: { checkoutKey: body.checkoutKey }, select: { id: true, customerId: true } });
+    const existing = await orderOfCheckoutKey(body.checkoutKey);
     if (existing) {
       if (existing.customerId !== customer.id) throw httpError(409, 'CHECKOUT_KEY_BEGONA');
       const view = await ownedView(request, existing.id);
@@ -435,6 +436,22 @@ export async function miniAppRoutes(app: FastifyInstance, engine: PaymentEngineV
       });
     }
     return reply.code(201).send({ order: await ownedView(request, placed.id), replayed: false });
+  });
+
+  // An order an administrator put together after a phone call: the customer agrees here (or under the bot's message). Only then does the order exist.
+  const preparedOwner = (request: FastifyRequest) => { const o = owner(request); return typeof o === 'string' ? { telegramUserId: o } : o; };
+  app.get('/prepared-orders', async request => ({ prepared: await preparedForCustomer(preparedOwner(request)) }));
+  app.post<{ Params: { id: string } }>('/prepared-orders/:id/confirm', async request => {
+    strict(request, 'order', Number(process.env.MINIAPP_ORDER_RATE_PER_MINUTE ?? 10));
+    const made = await confirmPrepared(engine, preparedOwner(request), idParam.parse(request.params.id));
+    if (!made) throw httpError(404, 'NOT_FOUND');
+    return { order: await ownedView(request, made.orderId) };
+  });
+  app.post<{ Params: { id: string } }>('/prepared-orders/:id/decline', async request => {
+    const r = await declinePrepared(preparedOwner(request), idParam.parse(request.params.id));
+    if (!r) throw httpError(404, 'NOT_FOUND');
+    if (r === 'STALE') throw httpError(409, 'TAYYOR_BUYURTMA_ESKIRGAN');
+    return { ok: true };
   });
 
   // ------------------------------------------------------------------ table reservations (a deposit paid to the restaurant's card)

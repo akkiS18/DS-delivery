@@ -59,6 +59,7 @@ export function registerRestaurantAdminHandlers<C extends Context>(bot: Telegraf
       '/fee — xizmat haqi rejimi (tekis / foiz / pog‘onali)',
       '/cash — naqd to‘lov variantini yoqish / yopish',
       '/pickup — «O‘zim olib ketaman» variantini yoqish / yopish',
+      '/birga — ikkinchi zakazni ochiq zakazga qo‘shish: yoqish / o‘chirish',
       '/appversion — mijoz ilovasida «Yangi versiya bor» xabari (Play versiyasi)',
       '/taxi — taksi qachon chaqirilishini ko‘rish (admin rejimi)',
       '/deleterestaurant — restoranni o‘chirish (tarixi bo‘lsa arxivlanadi)',

@@ -4,6 +4,18 @@
 > **DS Dostavka Android APK Release Status: HELD — DO NOT BUILD RELEASE APK YET.**  
 > Owner decision (2026-12-18): verify Skeletons, Full-Screen Map Picker, and Winter Snowflakes in the Telegram bot Mini App first, then build the Android APK release once the owner explicitly says `"reliz yig"`.
 
+> **Deployed 2026-12-28: a cancelled order leaves the courier's screen** (`f885ee80de3f`, commit `515b260`, rollback `eaf93f5eddab`, no migration). `src/modules/courier/close-cancelled.ts`, step 0 of the courier worker; VFB2Y closed by itself.
+
+> **Server deployed 2026-12-30: courier code removed + one courier account** (`166fddb22a99`, commit `648045b`, rollback `dcc85abe9a26`, no migration). Waiting: new admin APK 2.15.0 (43) = top-up / give money; new courier APK 1.5.0 (9) = turning map, account screen. Details: [PLAN_KURYER_YANGI_KORINISH.md](PLAN_KURYER_YANGI_KORINISH.md), section 2026-12-30.
+
+> **Waiting, not deployed (2027-01-01): small additions for the money and report screens of DS Admin on Windows.** No migration, may go alone: `paid.byName` in the admin payouts (never in the restaurant's own view), restaurant stars and the previous period's cancellations / delivery minutes in the report, `/pool/collect` answers 409 `MANUAL_MODE` instead of a false "ok" (`src/modules/admin-{payouts,reports,money}`).
+
+> **Waiting, not deployed (2027-01-01): orders made by the administrator + customer directory for DS Admin on Windows.** Migration `20270101000100_admin_made_orders`; `src/modules/admin-new-order`, `src/modules/admin-customers/directory.ts`, `src/bot/prepared-orders.ts`, Mini App card `PreparedOrders`. Shares `prisma/schema.prisma` and `orders/service.ts` with the waiting `20261228000100_order_additions`: decide together. Details: [PLAN_ADMIN_DESKTOP.md](PLAN_ADMIN_DESKTOP.md).
+
+> **Waiting, not deployed (2026-12-30): a courier's address change is priced from the restaurant when "Yetib keldim" was pressed more than 300 m from the old pin** (`src/modules/courier/address-change.ts`, no migration, may go alone). New courier APK (code 10): list of all orders, "Manzil boshqa joyda". Details: [PLAN_KURYER_YANGI_KORINISH.md](PLAN_KURYER_YANGI_KORINISH.md).
+
+> **Waiting, not deployed (2026-12-28): DS Kuryer redesign.** Server part: `items` + `supportPhone` in the courier state, `POST /api/v1/courier/deliveries/:id/help`; it must go together with migration `20261228000100_order_additions`, and `SUPPORT_PHONE` should be set in the production env. App part: new screens + turning map, needs a new courier APK. Details and order of steps: [PLAN_KURYER_YANGI_KORINISH.md](PLAN_KURYER_YANGI_KORINISH.md).
+
 ---
 
 ## 1. Deployed to Production (`30cca20beb2a`)
@@ -113,3 +125,47 @@ An unpaid order asks why it is cancelled and offers a way out: cash, pickup, cal
 - **Switch off**: remove `WEB_APP_ORIGIN` and restart: every web call answers 404, Telegram and the APKs are not touched.
 - **Tests**: `src/tests/web-app.db.test.ts`, `apps/customer-miniapp/tests/web-session.test.ts`, `tests/install.test.tsx`, `src/lib/config-check.test.ts`.
 - **Checked live** with a simulated iPhone: sign-in, menu, profile, guide, account deletion. **Not checked**: a real iPhone, a real order from the web app.
+
+---
+
+## Pending (local, not committed, not deployed): a second cash order joins the open one (2026-12-28)
+- **What**: the same customer, restaurant, address (text + pin within 60 m) and phone, both cash, the courier has not taken the food: the new dishes go into the open order (same code, way paid once, one courier). `src/modules/orders/add-to-open.ts`, `additions.ts`, `same-place.ts`. At most 3 additions, 2 hours, within the cash limit; anything else is a separate order as before.
+- **Migration** `20261228000100_order_additions`: new table `OrderAddition`, nullable `OrderItem.additionId`. Additive, no backfill; an older release runs on it.
+- **Switch**: `PlatformSetting order_add_to_open`, OFF by default; admin bot `/birga`. Deploy with it off, one trial order with the owner, then on.
+- **Restaurant**: the order is in "new" again and rings; the line reads "➕ QO‘SHILDI: …"; "Tayyor" only after "Qabul qildim". READY goes back to PREPARING. Works with the installed APK by reading its API; not seen on a phone.
+- **Courier**: one offer; the sum changes by itself and the address shows "➕ Qo‘shildi: …"; no sound of its own yet.
+- **Also changed for every order**: `takeStaffAction` locks the order row before reading it; `planChange` merges several packaging lines of one box.
+- **Tests**: `npm run test:add-to-open`, `npm run test:add-to-open:db` (the test database needs the new migration first).
+- **Same files hold the uncommitted "same way" work** (`courier/runtime.ts`, `package.json`): separate them when committing.
+- **Later**: card orders (the difference paid separately), a sound in the courier app.
+
+---
+
+## DEPLOYED 2026-12-28 (prod `eaf93f5eddab`, commit 206744f, rollback `028d022ad17a`): "Restoran olib keladi" only within 300 m
+- The quote says `walkingAvailable` only when the server measured at most 300 m along the streets (`NEARBY_METERS`, `src/modules/orders/nearby.ts`); unknown distance = not offered. The checkout refuses it otherwise. No migration, no new app.
+- Checked live: Sifat food 40 m = offered, 1.2 km and no address point = not offered. Not looked at on a phone.
+- Open: Grand pizza has no map point, so it has no courier price and no walking; the owner sets it in DS Admin (Kuryerlar > Sozlama > Nuqtalar).
+
+---
+
+## DEPLOYED 2026-12-29 (prod `30e14c1d1496`, commit 1f9a0e6, rollback `f885ee80de3f`): no cash for a struck phone number; customers see the trusted rating (2026-12-29)
+- **Cash**: a new customer record with the phone number of a struck or blocked customer cannot pay in cash; card orders work. Revoking the strike opens it.
+- **Rating**: the stars in the customer app are the trusted score (`src/modules/ratings/score.ts`). The list order and the restaurant's own report do not change.
+- Server only: no migration, no new app. Tests: `src/tests/admin-customers.db.test.ts`, `ratings.db.test.ts`, `reviews.db.test.ts`.
+
+---
+
+## DEPLOYED 2026-12-29 (prod `206457db8950`, commit 382fd3f, rollback `30e14c1d1496`): a review can be left out of the score; the restaurant sees the customers' rating
+- Server only, no migration. The review stays visible and counted; the average ignores it until its author changes the stars.
+- The restaurant app's average, counts and stars are now the public ones (no new APK).
+- **Done after the deploy**: `PlatformSetting rating_score_excluded` = `{"cmy7kjn0000loqg07a0djeo2f":1}` (Temurbek, order FWS3B, owner request). Expected on the card: 4.4, 2 ratings.
+- Test: `src/tests/reviews.db.test.ts`.
+
+---
+
+## DEPLOYED 2026-12-31 (prod `99f0a512b465`, commit 80371cf, rollback `5d8dbf007c4b`): the administrator closes a restaurant for some days (New Year)
+- **DS Admin → Restoranlar**: "Vaqtinça yopiş" (reason: Bayram / Ta'mir / Boşqa; opening day, next 10 days, or by hand), "Hozir oçiş", chip with the end. It is the restaurant's own pause (`isPaused` / `pausedUntil`), so it opens by itself at that day's opening time; nobody is signed out; the restaurant may open earlier itself.
+- **Server**: `PUT /api/v1/admin/restaurants/:id/pause`, audited (`RESTAURANT_CLOSED` / `RESTAURANT_OPENED`), administrators told on Telegram. Customers read "Bayramda yopiq • Yakshanba 10:00 da ochiladi".
+- **Migration** `20261231000100_restaurant_pause_reason`: nullable `Restaurant.pauseReason`. Additive; an older release runs on it.
+- **Needs**: admin APK 2.16.0 (44), commit c0a0c15; the customer app from Play shows the reason after the next AAB (the closed state and the day already work there).
+- **Tests run**: typecheck, `npm run test:operations`, Mini App lib/i18n/reservation tests, admin app unit tests. Database tests (admin-platform, restaurant-operations, restaurant-admin, miniapp, acceptance2, search): 50 passed. No phone test; no real restaurant was closed with it.

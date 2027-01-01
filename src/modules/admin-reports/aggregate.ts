@@ -55,6 +55,7 @@ export interface ReportOrderRow {
   courierDeliveries: Array<{ deliveredAt: Date | null }>;
   /** The customer's answer to "why are you cancelling?" (close-reason.ts). */
   events?: Array<{ action: string; details?: unknown }>;
+  rating?: { stars: number } | null;
 }
 
 export interface ReportRestaurantOption {
@@ -84,6 +85,8 @@ export interface ReportCompare {
   avgCheckPct: number | null;
   prevDelivered: number;
   prevRevenueSom: number;
+  prevCancelled: number;
+  prevAvgDeliveryMinutes: number | null;
 }
 
 export interface ReportCancelReason {
@@ -101,6 +104,9 @@ export interface ReportRestaurantRow {
   revenueSom: number;
   dsShareSom: number;
   avgPrepMinutes: number | null;
+  /** The plain mean of the stars given to this period's orders; null = nobody rated. Administrators only (customers see the trusted score). */
+  avgStars: number | null;
+  ratings: number;
 }
 
 export interface ReportHourBucket {
@@ -210,6 +216,9 @@ function validMinutesBetween(start: Date | null, end: Date | null): number | nul
   return mins;
 }
 
+const deliveryMinutes = (rows: ReportOrderRow[]): number[] =>
+  rows.filter(o => DELIVERED.has(o.status)).map(o => validMinutesBetween(o.createdAt, deliveredAtOf(o))).filter((m): m is number => m !== null);
+
 const avgRounded = (values: number[]): number | null =>
   values.length > 0 ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
 
@@ -235,6 +244,8 @@ export function buildAdminReport(input: {
       avgCheckPct: deltaPct(summary.avgCheckSom, prev.avgCheckSom),
       prevDelivered: prev.delivered,
       prevRevenueSom: prev.revenueSom,
+      prevCancelled: prev.cancelled,
+      prevAvgDeliveryMinutes: avgRounded(deliveryMinutes(previousRows)),
     };
   }
 
@@ -257,7 +268,7 @@ export function buildAdminReport(input: {
   // Per-restaurant table
   const restAcc = new Map<string, {
     restaurantId: string; name: string; total: number; delivered: number; cancelled: number;
-    revenueSom: number; dsShareSom: number; prepMins: number[];
+    revenueSom: number; dsShareSom: number; prepMins: number[]; stars: number[];
   }>();
   for (const o of currentRows) {
     let r = restAcc.get(o.restaurantId);
@@ -271,10 +282,12 @@ export function buildAdminReport(input: {
         revenueSom: 0,
         dsShareSom: 0,
         prepMins: [],
+        stars: [],
       };
       restAcc.set(o.restaurantId, r);
     }
     r.total += 1;
+    if (o.rating) r.stars.push(o.rating.stars);
     if (DELIVERED.has(o.status)) {
       r.delivered += 1;
       r.revenueSom += o.totalSom;
@@ -299,6 +312,8 @@ export function buildAdminReport(input: {
       revenueSom: r.revenueSom,
       dsShareSom: r.dsShareSom,
       avgPrepMinutes: avgRounded(r.prepMins),
+      avgStars: r.stars.length ? Math.round((r.stars.reduce((a, b) => a + b, 0) / r.stars.length) * 10) / 10 : null,
+      ratings: r.stars.length,
     }))
     .sort((a, b) => b.revenueSom - a.revenueSom || b.total - a.total || a.name.localeCompare(b.name));
 

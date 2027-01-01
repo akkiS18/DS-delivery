@@ -624,6 +624,16 @@ h1, h2, h3, p { margin: 0; }
 .ocard.live .ocard-ico { background: var(--primary); }
 .ocard.live .ocard-go, .ocard.live .ocard-sub { color: var(--on-dark-mint); }
 .ocard.pay { background: #fff3b0; border: 2px solid #f0c000; color: #4d3b00; }
+.ocard.prepared { cursor: default; background: var(--card); border: 2px solid var(--primary); color: var(--ink); }
+.ocard.prepared h2 { font-size: 19px; font-weight: 800; }
+.ocard.prepared ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 15px; }
+.ocard.prepared li { display: flex; justify-content: space-between; gap: 12px; }
+.ocard.prepared li span { min-width: 0; overflow-wrap: anywhere; }
+.ocard.prepared li b { flex: none; font-weight: 600; }
+.ocard.prepared li.sum { padding-top: 6px; border-top: 1px solid var(--line); font-size: 17px; font-weight: 800; }
+.ocard.prepared li.sum b { font-weight: 800; }
+.ocard.prepared .ocard-sub { color: var(--ink-soft); }
+.prepared-acts { display: grid; gap: 8px; padding-top: 4px; }
 .ocard.pay .ocard-ico { background: #4d3b00; color: #fff; }
 .ocard.pay .ocard-go { background: #4d3b00; color: #fff; padding: 0 10px 0 14px; min-height: 44px; border-radius: 999px; }
 .histbtn { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 14px; border: 1.5px solid var(--line); border-radius: 22px; background: var(--card); text-align: left; width: 100%; color: var(--primary-text); }

@@ -2,6 +2,7 @@ import { Prisma, type CustomerAddress } from '@prisma/client';
 import { z } from 'zod';
 import { db } from '../../lib/db.js';
 import { customerWhere, type CustomerOwner } from '../../lib/customer-owner.js';
+import { isUnmarked } from '../landmarks/geo.js';
 import { nextAutoLabel } from './address-label.js';
 
 /** Customer profile for the Mini App: phone and saved delivery addresses, owned by the authenticated Telegram user. */
@@ -28,8 +29,12 @@ export const addressUpdateSchema = withPairedCoords(z.object({
 export const phoneBodySchema = z.object({ phone: phoneSchema }).strict();
 export type AddressInput = z.infer<typeof addressInputSchema>;
 
+/** An unmoved pin is no point: the app then asks for the place before a courier is ordered. */
+const marked = (p: { lat?: number | null | undefined; lng?: number | null | undefined }): { lat: number | null; lng: number | null } =>
+  (isUnmarked(p.lat, p.lng) ? { lat: null, lng: null } : { lat: p.lat ?? null, lng: p.lng ?? null });
+
 export const addressView = (a: CustomerAddress) => ({
-  id: a.id, label: a.label, addressText: a.addressText, lat: a.lat, lng: a.lng, isDefault: a.isDefault, lastUsedAt: a.lastUsedAt?.toISOString() ?? null,
+  id: a.id, label: a.label, addressText: a.addressText, ...marked(a), isDefault: a.isDefault, lastUsedAt: a.lastUsedAt?.toISOString() ?? null,
 });
 
 /** Concurrent first requests of a NEW Telegram user (the app fires several calls on open) all miss the row; Prisma's upsert is not atomic, so the
@@ -77,7 +82,7 @@ export async function createAddress(customerId: string, input: AddressInput) {
     const makeDefault = input.makeDefault === true || count === 0;
     if (makeDefault) await tx.customerAddress.updateMany({ where: { customerId, isDefault: true }, data: { isDefault: false } });
     const created = await tx.customerAddress.create({ data: {
-      customerId, label: input.label ?? nextAutoLabel(existing.map(e => e.label)), addressText: input.addressText, lat: input.lat ?? null, lng: input.lng ?? null, isDefault: makeDefault,
+      customerId, label: input.label ?? nextAutoLabel(existing.map(e => e.label)), addressText: input.addressText, ...marked(input), isDefault: makeDefault,
     } });
     return addressView(created);
   });
@@ -89,7 +94,7 @@ export async function updateAddress(customerId: string, addressId: string, input
     const found = await tx.customerAddress.findFirst({ where: { id: addressId, customerId } }); // another customer's id = not found
     if (!found) throw new ProfileError(404, 'NOT_FOUND');
     const updated = await tx.customerAddress.update({ where: { id: found.id }, data: {
-      ...(input.label !== undefined ? { label: input.label } : {}), addressText: input.addressText, lat: input.lat ?? null, lng: input.lng ?? null,
+      ...(input.label !== undefined ? { label: input.label } : {}), addressText: input.addressText, ...marked(input),
     } });
     return addressView(updated);
   });

@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client';
 import { buildApp } from '../app.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { hashToken } from '../modules/admin-auth/service.js';
+import { UNMARKED_NOTE } from '../modules/landmarks/geo.js';
 import { activeLandmarks, clearLandmarkCache, landmarkNote } from '../modules/landmarks/service.js';
 
 // DS Admin landmarks. Needs a *_test database (the repo's DB guard). Every landmark it creates carries the unique admin id as createdBy and is deleted
@@ -119,7 +120,8 @@ test('the taxi note names the nearest active landmark within 700 m, and nothing 
   const near = landmarkNote(T.lat - 0.0105, T.lng - 0.01, list); // ~55 m
   assert.ok(near && near.startsWith('Mo‘ljal: ') && near.includes(name('Dorixona')), String(near));
   assert.match(near!, /\(~\d+ m\)$/);
-  assert.equal(landmarkNote(T.lat - 0.0, T.lng, list.filter(l => l.id === id)), null, 'the only landmark is ~1.5 km away');
+  assert.equal(landmarkNote(T.lat + 0.0005, T.lng, list.filter(l => l.id === id)), null, 'the only landmark is ~1.5 km away');
+  assert.equal(landmarkNote(T.lat, T.lng, list), UNMARKED_NOTE, 'the middle of the town is a pin nobody moved');
   assert.equal(landmarkNote(null, null, list), null, 'an order without a point has no note');
   await api('PUT', `/landmarks/${id}`, { isActive: false });
   assert.equal(landmarkNote(T.lat - 0.0105, T.lng - 0.01, await activeLandmarks()), null, 'a switched-off landmark is never mentioned');

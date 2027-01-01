@@ -20,6 +20,16 @@ export const AREA = { west: 65.14, south: 39.69, east: 65.85, north: 40.19 } as 
 export const inArea = (p: Point): boolean =>
   Number.isFinite(p.lat) && Number.isFinite(p.lng) && p.lng >= AREA.west && p.lng <= AREA.east && p.lat >= AREA.south && p.lat <= AREA.north;
 
+/** Where the customer's map opens. Keep in step with TOWN_CENTER in apps/customer-miniapp/src/lib/mapConfig.ts. */
+export const TOWN_CENTER = { lat: 40.0304, lng: 65.6672 } as const;
+/**
+ * The pin was never moved: older customer apps saved the middle of the town for such an address (two customers on 2026-12-27, and the courier drove
+ * to the wrong place). Such an order is not stopped, but nobody is told that the place is exact.
+ */
+export const isUnmarked = (lat: number | null | undefined, lng: number | null | undefined): boolean =>
+  typeof lat === 'number' && typeof lng === 'number' && Math.abs(lat - TOWN_CENTER.lat) < 1e-6 && Math.abs(lng - TOWN_CENTER.lng) < 1e-6;
+export const UNMARKED_NOTE = 'Joy xaritada aniq belgilanmagan: mijozga qo‘ng‘iroq qiling';
+
 const rad = (d: number) => (d * Math.PI) / 180;
 /** Great-circle distance in metres (haversine). */
 export function distanceMeters(a: Point, b: Point): number {

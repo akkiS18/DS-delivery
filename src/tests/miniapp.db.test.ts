@@ -220,6 +220,9 @@ test('profile: phone and addresses persist per Telegram user; one default; edit/
   assert.equal(home.isDefault, true, 'the first address becomes the default');
   const work = (await call('POST', '/me/addresses', userA, { label: 'Ish', addressText: 'Amir Temur 1' })).json();
   assert.equal(work.isDefault, false);
+  const unmoved = (await call('POST', '/me/addresses', userA, { label: 'Pin', addressText: 'Belgi surilmagan', lat: 40.0304, lng: 65.6672 })).json();
+  assert.deepEqual([unmoved.lat, unmoved.lng], [null, null], 'the middle of the town is a pin nobody moved');
+  assert.equal((await call('DELETE', `/me/addresses/${unmoved.id}`, userA)).statusCode, 204);
   assert.equal((await call('POST', '/me/addresses', userA, { label: 'x', addressText: 'ab' })).statusCode, 400, 'too short');
   assert.equal((await call('POST', '/me/addresses', userA, { label: 'x', addressText: 'Valid address', lat: 41 })).statusCode, 400, 'lat without lng');
   // "new session": a fresh initData for the same Telegram user sees the same saved data

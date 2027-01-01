@@ -5,6 +5,7 @@ import { PrismaClient } from '@prisma/client';
 import { buildApp } from '../app.js';
 import { PaymentEngineV3, defaultOptions } from '../modules/payment/engine.js';
 import { hashToken } from '../modules/admin-auth/service.js';
+import { adminDisplayName } from '../modules/admin-support/service.js';
 import { accrueCommissionTx } from '../modules/commission/ledger.js';
 import { commissionStatements, settleRestaurant } from '../modules/commission/settlement.js';
 import { dateKey, dayStart, payoutDayDetail, payoutReport } from '../modules/admin-payouts/service.js';
@@ -231,7 +232,12 @@ test('"o\'tkazdim": the amount on the screen must still be the amount due; one l
   assert.equal(both.find(r => r.statusCode === 409)!.json().error, 'ALREADY_PAID');
   assert.equal(await db.payoutMark.count({ where: { restaurantId: ids.pool, day, revokedAt: null } }), 1);
   assert.equal((await todayRow()).paid?.amountSom, 50_000);
-  assert.equal(((await api(`/payouts/${day}/${ids.pool}`)).json() as { paid: { amountSom: number } | null }).paid?.amountSom, 50_000);
+  const detail = (await api(`/payouts/${day}/${ids.pool}`)).json() as { paid: { amountSom: number; byName?: string } | null };
+  assert.equal(detail.paid?.amountSom, 50_000);
+  // who pressed it: only on the administrators' screens, the restaurant's own view never learns it
+  const name = await adminDisplayName(adminId);
+  assert.deepEqual([detail.paid?.byName, ((await todayRow()).paid as { byName?: string }).byName], [name, name]);
+  assert.ok(!JSON.stringify(await payoutReport(1, new Date(), ids.pool)).includes('byName'));
   assert.equal(await db.adminAuditEvent.count({ where: { actorId: adminId, action: 'PAYOUT_MARKED', targetId: ids.pool } }), 1);
 });
 

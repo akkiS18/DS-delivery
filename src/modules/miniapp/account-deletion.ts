@@ -66,6 +66,7 @@ export async function deleteCustomerAccount(customerId: string, actor: string, n
     const keepTelegramId = activeStrikes > 0 || blocked > 0;
 
     const addresses = (await tx.customerAddress.deleteMany({ where: { customerId: { in: ids } } })).count;
+    await tx.preparedOrder.deleteMany({ where: { customerId: { in: ids } } }); // orders an administrator put together: they carry the address and the phone
     const sessions = (await tx.guestSession.updateMany({ where: { customerId: { in: ids }, revokedAt: null }, data: { revokedAt: now, revokedReason: 'ACCOUNT_DELETED', pushToken: null, pushTokenUpdatedAt: null } })).count;
     await tx.guestSession.updateMany({ where: { customerId: { in: ids }, installationId: { not: null } }, data: { installationId: null } });
     await tx.telegramLinkAttempt.updateMany({ where: { guestCustomerId: { in: ids } }, data: { telegramUserId: null, telegramName: null, telegramUsername: null } });

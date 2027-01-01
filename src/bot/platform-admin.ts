@@ -3,6 +3,7 @@ import { dangerButton, okButton } from './buttons.js';
 import { isSupportAdmin, supportAdminIds } from '../modules/support/service.js';
 import { paymentsPanel, setRealPaymentsOpen } from '../modules/platform/settings.js';
 import { cashEnabled, loadCashMaxOrderSom, setCashEnabled } from '../modules/payment/method.js';
+import { addToOpenEnabled, setAddToOpen } from '../modules/orders/additions.js';
 import { pickupOpen, setPickupOpen } from '../modules/orders/pickup.js';
 import { androidAppVersions, parseAppVersionCommand, setAndroidAppVersions } from '../modules/platform/app-version.js';
 import { loadTaxiMode, setTaxiMode, type TaxiDispatchMode } from '../modules/taxi/mode.js';
@@ -80,6 +81,18 @@ export async function renderCash(): Promise<{ text: string; keyboard: ReturnType
     'O‘chirsangiz ham, allaqachon berilgan naqd buyurtmalar davom etadi.',
   ].join('\n');
   return { text, keyboard: Markup.inlineKeyboard([[on ? dangerButton('⛔ O‘chirish', 'cash:set:0') : okButton('▶️ Yoqish', 'cash:set:1')]]) };
+}
+
+export async function renderAddToOpen(): Promise<{ text: string; keyboard: ReturnType<typeof Markup.inlineKeyboard> }> {
+  const on = await addToOpenEnabled();
+  const text = [
+    '➕ <b>Ikkinchi zakazni birinchisiga qo‘shish</b>',
+    on ? '🟢 <b>YOQILGAN</b>: mijoz yana zakaz bersa, taomlar ochiq zakaziga qo‘shiladi. Yo‘l haqi bir marta olinadi.' : '🔴 <b>O‘CHIRILGAN</b>: har bir zakaz alohida keladi.',
+    '',
+    'Faqat mijoz, restoran, manzil va telefon bir xil bo‘lsa, ikkala zakaz naqd bo‘lsa va kuryer taomni hali olmagan bo‘lsa.',
+    'O‘chirsangiz, qo‘shib bo‘lingan zakazlar shundayligicha davom etadi.',
+  ].join('\n');
+  return { text, keyboard: Markup.inlineKeyboard([[on ? dangerButton('⛔ O‘chirish', 'birga:set:0') : okButton('▶️ Yoqish', 'birga:set:1')]]) };
 }
 
 export async function renderPickup(): Promise<{ text: string; keyboard: ReturnType<typeof Markup.inlineKeyboard> }> {
@@ -284,6 +297,21 @@ export function registerPlatformAdminHandlers<C extends Context>(bot: Telegraf<C
     if (!adminId) return;
     await setCashEnabled({ adminId, enabled: (ctx.match as unknown as [string, string])[1] === '1' });
     const v = await renderCash();
+    await ctx.editMessageText(v.text, { parse_mode: 'HTML', reply_markup: v.keyboard.reply_markup }).catch(() => undefined);
+  });
+
+  bot.command('birga', async ctx => {
+    if (!admin(ctx)) return;
+    const v = await renderAddToOpen();
+    await ctx.reply(v.text, { parse_mode: 'HTML', reply_markup: v.keyboard.reply_markup });
+  });
+
+  bot.action(/^birga:set:([01])$/, async ctx => {
+    await ctx.answerCbQuery().catch(() => undefined);
+    const adminId = admin(ctx);
+    if (!adminId) return;
+    await setAddToOpen({ adminId, enabled: (ctx.match as unknown as [string, string])[1] === '1' });
+    const v = await renderAddToOpen();
     await ctx.editMessageText(v.text, { parse_mode: 'HTML', reply_markup: v.keyboard.reply_markup }).catch(() => undefined);
   });
 

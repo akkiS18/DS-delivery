@@ -140,6 +140,19 @@ test('the old address was reached: its price stays owed and the extra road is ad
   await assert.rejects(() => previewAddressChange({ actor, ...NEAR }), /YETKAZISH_ESKIRGAN/);
 });
 
+test('"Yetib keldim" pressed at the right place, far from the wrong pin: the way to the wrong pin is not owed', async () => {
+  const o = await onTheWay('COURIER', NEAR);
+  const actor = byCourier(o.deliveryId);
+  await markCourierArrived({ courierId, deliveryId: o.deliveryId, ...FAR });
+  const p = await previewAddressChange({ actor, ...FAR });
+  assert.deepEqual([p.arrived, p.newSom], [false, await taxiFareSom(db, REST, FAR)]);
+  await close(o);
+  const there = await onTheWay('COURIER', NEAR);
+  await markCourierArrived({ courierId, deliveryId: there.deliveryId, ...NEAR });
+  assert.equal((await previewAddressChange({ actor: byCourier(there.deliveryId), ...FAR })).arrived, true);
+  await close(there);
+});
+
 test('refused: a stranger, a price already on the card, no road, a wrong state', async () => {
   const o = await onTheWay('COURIER');
   await assert.rejects(() => previewAddressChange({ actor: byCourier(o.deliveryId, strangerId), ...FAR }), /KURYER_RUXSAT_YOQ/);

@@ -37,6 +37,7 @@ function row(over: Partial<ReportOrderRow> = {}): ReportOrderRow {
     items: over.items ?? [{ name: 'Osh', quantity: 2, subtotalSom: 50_000 }],
     taxiDispatches: over.taxiDispatches ?? [{ deliveredAt: new Date(created.getTime() + 30 * 60_000) }],
     courierDeliveries: over.courierDeliveries ?? [],
+    rating: over.rating ?? null,
   };
 }
 
@@ -98,6 +99,7 @@ test('buildAdminReport computes summary, comparison, waivers, hourly/daily bucke
       totalSom: 100_000,
       commission: { amountSom: 5_000, waiver: null },
       items: [{ name: 'Pitsa', quantity: 2, subtotalSom: 100_000 }],
+      rating: { stars: 4 },
     }),
     // Delivered cash courier order with waived commission + courierDsShareSom, 2026-12-15 14:00 Tashkent (09:00Z)
     row({
@@ -142,6 +144,7 @@ test('buildAdminReport computes summary, comparison, waivers, hourly/daily bucke
       commission: null,
       serviceFeeSom: 4_000,
     }),
+    row({ id: 'p2', code: 'P2', createdAt: new Date('2026-12-12T08:00:00.000Z'), status: 'PAYMENT_EXPIRED' }),
   ];
 
   const customerFirstOrderAt = new Map<string, Date>([
@@ -171,6 +174,8 @@ test('buildAdminReport computes summary, comparison, waivers, hourly/daily bucke
   assert.equal(report.compare?.revenuePct, 100); // 160k vs 80k
   assert.equal(report.compare?.deliveredPct, 100); // 2 vs 1
   assert.equal(report.compare?.dsSharePct, 75); // 7000 vs 4000
+  assert.equal(report.compare?.prevCancelled, 1);
+  assert.equal(report.compare?.prevAvgDeliveryMinutes, 30);
 
   assert.deepEqual(report.cancelReasons, [
     { key: 'RESTAURANT_REJECTED:UNAVAILABLE', label: 'Restoran rad etdi: mahsulot tugagan', count: 1 },
@@ -180,6 +185,7 @@ test('buildAdminReport computes summary, comparison, waivers, hourly/daily bucke
   assert.equal(report.restaurants[0]?.name, 'Osh Markazi');
   assert.equal(report.restaurants[0]?.avgPrepMinutes, 15);
   assert.equal(report.restaurants[1]?.avgPrepMinutes, 10);
+  assert.deepEqual(report.restaurants.map(r => [r.avgStars, r.ratings]), [[4, 1], [null, 0]]);
 
   assert.equal(report.byHour.length, 24);
   assert.equal(report.byHour[10]?.revenueSom, 100_000);

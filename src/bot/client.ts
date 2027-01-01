@@ -3,6 +3,7 @@ import { dangerButton, okButton } from './buttons.js';
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { SALE_SELECT, saleClock, saleState, type SaleFields } from '../modules/restaurant-catalog/sale-hours.js';
+import { registerPreparedOrderActions } from './prepared-orders.js';
 import { CheckoutError, placeOrder, orderDetails, validateCheckout } from '../modules/orders/service.js';
 import { closeReasonNote } from '../modules/restaurant/close-reason.js';
 import { paymentMode, payeeNumber } from '../modules/payment/requisites.js';
@@ -518,6 +519,7 @@ export function createClientBot(token: string, engine: PaymentEngineV3, telegram
   });
   bot.use(session({ defaultSession: freshSession }));
   registerMiniAppLauncher(bot); // /app, and the chat-checkout rollback switch (CHAT_CHECKOUT_ENABLED)
+  registerPreparedOrderActions(bot, engine); // "Tasdiqlayman" under an order the administrator put together
   registerTelegramLinkHandlers(bot); // optional Android guest -> Telegram link (explicit confirmation on both sides)
   bot.start(async ctx => {
     if (isLinkPayload(ctx.startPayload)) { await handleLinkStart(ctx, ctx.startPayload); return; }

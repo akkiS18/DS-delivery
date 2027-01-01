@@ -36,6 +36,7 @@ export const SHOP_TEXT: Record<string, { uz?: string; ru?: string }> = {
   // the order
   'Tayyorlanmoqda': { uz: 'Yig‘ilmoqda', ru: 'Собирается' },
   'Taom tayyor': { uz: 'Buyurtma tayyor', ru: 'Заказ готов' },
+  'Tasdiqlaganingizdan keyin restoran tayyorlashni boshlaydi.': { uz: 'Tasdiqlaganingizdan keyin do‘kon yig‘ishni boshlaydi.', ru: 'После вашего подтверждения магазин начнёт собирать заказ.' },
   'Oshxona': { uz: 'Yig‘ish', ru: 'Сборка' },
   'Taom tayyorlanyapti': { uz: 'Buyurtmangiz yig‘ilyapti', ru: 'Заказ собирают' },
   'Taom tayyorlanyapti. {sum}ni kassada berasiz.': { uz: 'Buyurtmangiz yig‘ilyapti. {sum}ni kassada berasiz.', ru: 'Заказ собирают. {sum} отдадите на кассе.' },

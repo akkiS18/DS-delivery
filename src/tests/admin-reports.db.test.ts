@@ -86,6 +86,7 @@ test('reports aggregate, filter by restaurant, compare to previous day, and expo
         totalSom: opts.totalSom,
         status: opts.status,
         deliveryMode: opts.deliveryMode,
+        ...(opts.deliveryMode === 'PICKUP' ? { deliveryPreference: 'PICKUP' } : {}),
         createdViaBot: true,
         createdAt: opts.createdAt,
         items: { create: [{ name: `Dish-${tag}`, unitSom: opts.totalSom, quantity: 1, subtotalSom: opts.totalSom }] },
@@ -114,7 +115,7 @@ test('reports aggregate, filter by restaurant, compare to previous day, and expo
     method: 'CARD',
     deliveryMode: 'TAXI',
     createdAt: new Date(todayStart.getTime() + 60 * 60_000),
-    extra: { serviceFeeSom: 3_000 },
+    extra: { serviceFeeSom: 3_000, baseTotalSom: 47_000, feeRuleCode: 'TEST', rating: { create: { restaurantId: ids.restaurants[0]!, customerId: ids.customers[0]!, stars: 4 } } },
   });
   await mkOrder({
     restaurantId: ids.restaurants[1]!,
@@ -160,6 +161,8 @@ test('reports aggregate, filter by restaurant, compare to previous day, and expo
   assert.equal(report.summary.dsShareSom, 3_000);
   assert.equal(report.compare.prevDelivered, 1);
   assert.equal(report.compare.prevRevenueSom, 88_000);
+  assert.equal(report.compare.prevCancelled, 0);
+  assert.deepEqual([report.restaurants[0].avgStars, report.restaurants[0].ratings], [4, 1]);
 
   // CSV export
   const csvRes = await app.inject({

@@ -14,6 +14,7 @@ import type { StoredReceipt } from '../refunds/receipts.js';
 import { REJECT_REASONS as REFUND_REJECT_REASONS, RESTAURANT_REASONS } from '../refunds/workflow.js';
 import { taxiStage } from '../taxi/workflow.js';
 import { beforeCursor, cursorParam, encodeCursor } from '../../lib/cursor.js';
+import { ADDITION_SEEN_MS, acknowledgeAdditions, additionWaiting, kitchenName } from '../orders/additions.js';
 import { rescheduleTaxiForPrep } from '../taxi/service.js';
 import { completeSelfDelivery } from '../orders/self-delivery.js';
 import { completePickup } from '../orders/pickup.js';
@@ -123,7 +124,8 @@ const detailSelect = {
   restaurant: { select: { defaultPrepMinutes: true, isPaused: true, pickupLat: true, pickupLng: true } },
   customer: { select: { displayName: true } },
   taxiCompany: { select: { name: true } },
-  items: { where: { supersededAt: null }, select: { id: true, productId: true, name: true, unitSom: true, baseUnitSom: true, quantity: true, subtotalSom: true, grams: true, askedSom: true, product: { select: { isPackaging: true } } } },
+  items: { where: { supersededAt: null }, select: { id: true, productId: true, name: true, unitSom: true, baseUnitSom: true, quantity: true, subtotalSom: true, grams: true, askedSom: true, product: { select: { isPackaging: true } }, addition: { select: { acknowledgedAt: true } } } },
+  additions: { select: { acknowledgedAt: true } },
   shortages: shortageSelect,
   payment: { select: { number: true, status: true, method: true, expiresAt: true, isTest: true, amountTiyin: true, assignedAt: true, matchedAt: true, matchedTransactionId: true, card: { select: { last4: true } } } },
   taxiDispatches: { orderBy: { attemptNo: 'desc' }, take: 1, select: {
@@ -166,6 +168,8 @@ type ActionInput = Pick<Row, 'status' | 'createdViaBot' | 'restaurantDeadlineAt'
   deliveryMode?: string;
   /** "A dish ran out": while the customer decides (or pays the difference) the kitchen can neither accept nor finish the order. */
   shortages?: Array<{ status: string }>;
+  /** Dishes were added to the order: the kitchen first says "Qabul qildim" to them, only then "Tayyor". */
+  additions?: Array<{ acknowledgedAt: Date | null }>;
 };
 
 /** What the app may offer. The server re-checks every transition; this only drives which buttons are shown.
@@ -194,7 +198,7 @@ export function allowedActions(o: ActionInput, extras: Pick<Extras, 'menuProblem
   } else if (o.status === 'PAYMENT_CONFIRMED' && isPaymentCleared(o.paymentStatus) && !openRefund) {
     actions.push('START_PREPARING', 'CANCEL_ORDER');
   } else if (o.status === 'PREPARING' && isPaymentCleared(o.paymentStatus) && !openRefund) {
-    actions.push('SET_PREP_TIME', 'MARK_READY', 'CANCEL_ORDER');
+    actions.push('SET_PREP_TIME', ...(o.additions?.some(a => !a.acknowledgedAt) ? [] : ['MARK_READY' as const]), 'CANCEL_ORDER');
   } else if (o.status === 'READY' && o.deliveryMode === 'SELF' && isPaymentCleared(o.paymentStatus) && !openRefund) {
     // Self delivery: no taxi operator will ever confirm it, so the restaurant reports it delivered.
     actions.push('SELF_DELIVERED');
@@ -253,9 +257,9 @@ export function orderView(o: Row, extras: Extras = NO_EXTRAS, now = new Date()) 
     defaultPrepMinutes: o.estimatedPrepMinutes ?? o.restaurant.defaultPrepMinutes,
     // The restaurant sees its OWN menu prices; what the customer pays is the sum of these plus the platform's service share (totalSom, which is also
     // the amount to look for on the card). Legacy/FLAT orders: serviceFeeSom is 0 and the lines are the prices as before.
-    items: o.items.map(({ id, name, unitSom, baseUnitSom, quantity, subtotalSom, grams, askedSom, product }) => ({ id, packaging: product?.isPackaging ?? false, ...(grams ? { grams, askedSom } : {}), ...(baseUnitSom === null
-      ? { name, unitSom, quantity, subtotalSom }
-      : { name, unitSom: baseUnitSom, quantity, subtotalSom: baseUnitSom * quantity }) })),
+    items: o.items.map(({ id, name, unitSom, baseUnitSom, quantity, subtotalSom, grams, askedSom, product, addition }) => ({ id, packaging: product?.isPackaging ?? false, ...(grams ? { grams, askedSom } : {}), ...(baseUnitSom === null
+      ? { name: kitchenName(name, addition), unitSom, quantity, subtotalSom }
+      : { name: kitchenName(name, addition), unitSom: baseUnitSom, quantity, subtotalSom: baseUnitSom * quantity }) })),
     serviceFeeSom: (o.serviceFeeSom ?? 0) + o.shortages.reduce((s, x) => s + (x.status === 'KEPT' ? x.feeDeltaSom : 0), 0),
     /** "Bitta taom tugagan": what was asked and what the customer answered; null = never asked. */
     shortage: shortageView(o.shortages),
@@ -429,6 +433,9 @@ export async function setPrepTime(restaurantId: string, orderId: string, chosen:
     });
     if (updated.count !== 1) return 'STALE';
     if (await shortageOpen(tx, o.id)) throw new Error('HOLAT_ORALIQDA_OZGARDI'); // the customer is still choosing: nothing to accept yet (rolls back)
+    // The tap was made on a screen that did not show the added dishes yet (rolls back): the bell goes on and the app shows them with the next poll.
+    if (await additionWaiting(tx, o.id, new Date(now.getTime() - ADDITION_SEEN_MS))) throw new Error('HOLAT_ORALIQDA_OZGARDI');
+    await acknowledgeAdditions(tx, o.id, now);
     await tx.orderShortage.updateMany({ where: { orderId: o.id, status: 'KEPT', restaurantSeenAt: null }, data: { restaurantSeenAt: now } }); // "Qabul qildim" is said about the changed order
     await rescheduleTaxiForPrep(tx, o.id, o.preparingStartedAt, total);
     await tx.orderEvent.create({ data: {

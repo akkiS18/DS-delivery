@@ -8,9 +8,10 @@ import { isSupportAdmin } from '../support/service.js';
 import { mapLinks } from '../taxi/map-links.js';
 import { ADDRESS_CHANGED } from './address-event.js';
 import { doorSom } from './door-fare.js';
-import { isValidPoint, type LatLng } from './geo.js';
+import { distanceMeters, isValidPoint, type LatLng } from './geo.js';
 import { dsShareSom } from './pricing.js';
 import { kmFare, kmLeg } from './quote.js';
+import { SUSPICIOUS_DISTANCE_M } from './runtime-rules.js';
 import { loadCourierSettings } from './settings.js';
 
 /**
@@ -52,7 +53,7 @@ const orderSelect = {
   taxiDispatches: { orderBy: { attemptNo: 'desc' }, take: 1, select: { id: true, status: true, arrivedAt: true } },
   courierDeliveries: {
     where: { status: { in: OPEN_COURIER } }, orderBy: { createdAt: 'desc' }, take: 1,
-    select: { id: true, status: true, courierId: true, arrivedAt: true, deliveryFeeSom: true, dsShareSom: true, foodCashSom: true, feeCashSom: true, courier: { select: { name: true } } },
+    select: { id: true, status: true, courierId: true, arrivedAt: true, arrivedLat: true, arrivedLng: true, deliveryFeeSom: true, dsShareSom: true, foodCashSom: true, feeCashSom: true, courier: { select: { name: true } } },
   },
   events: { where: { action: ADDRESS_CHANGED }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { details: true } },
 } satisfies Prisma.OrderSelect;
@@ -79,6 +80,17 @@ function lastReached(o: OrderRow): Turn | null {
     if (d?.arrived === true && typeof f?.lat === 'number' && typeof f.lng === 'number' && typeof f.som === 'number') return { som: f.som, shareSom: f.shareSom ?? 0, at: [f.lat, f.lng] };
   }
   return null;
+}
+
+/**
+ * Did the courier stand at the old address? The customer often names the right place by phone, the courier drives straight there and presses
+ * "Yetib keldim": the wrong pin was never visited and its way is not owed. Without GPS of that tap the button is believed.
+ */
+function reachedOld(o: OrderRow): boolean {
+  const d = o.courierDeliveries[0];
+  if (!d?.arrivedAt) return false;
+  if (d.arrivedLat === null || d.arrivedLng === null || o.deliveryLat === null || o.deliveryLng === null) return true;
+  return distanceMeters([d.arrivedLat, d.arrivedLng], [o.deliveryLat, o.deliveryLng]) <= SUSPICIOUS_DISTANCE_M;
 }
 
 const same = (a: number | null, b: number): boolean => a !== null && Math.abs(a - b) < 1e-6;
@@ -114,7 +126,7 @@ async function priceOf(tx: Tx, o: OrderRow, input: AddressChangeInput): Promise<
   const to: LatLng = [input.lat, input.lng];
   const d = o.courierDeliveries[0] ?? null, taxi = o.taxiDispatches[0] ?? null;
   const oldSom = currentSom(o), oldShareSom = d?.dsShareSom ?? o.courierDsShareSom ?? 0;
-  const known = o.deliveryMode === 'COURIER' ? Boolean(d?.arrivedAt) : taxi?.status === 'ASSIGNED' && taxi.arrivedAt !== null;
+  const known = o.deliveryMode === 'COURIER' ? reachedOld(o) : taxi?.status === 'ASSIGNED' && taxi.arrivedAt !== null;
   const arrived = input.actor.kind === 'ADMIN' ? input.arrived ?? known : known;
   // Nobody can have reached the old address before the food left the restaurant.
   if (arrived && (o.deliveryMode === 'COURIER' ? d?.status !== 'PICKED_UP' : taxi?.status !== 'ASSIGNED')) throw new AddressChangeError('HALI_YOLGA_CHIQMAGAN');

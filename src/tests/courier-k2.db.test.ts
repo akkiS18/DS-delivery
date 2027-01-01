@@ -40,7 +40,7 @@ const incomingTxIds: string[] = [];
 let taxiCompanyId = '';
 const sent: string[] = [];
 
-const CUST_LAT = 40.0304;
+const CUST_LAT = 40.0306; // not the town centre itself: that one means "never marked"
 const CUST_LNG = 65.6672;
 const REST_LAT = 40.0250;
 const REST_LNG = 65.6600;
@@ -134,6 +134,9 @@ async function makeCourierOrder(opts: {
   feeSom?: number;
   shareSom?: number;
   paymentCleared?: boolean;
+  lat?: number;
+  lng?: number;
+  address?: string;
 }) {
   const totalSom = opts.totalSom ?? 50_000;
   const feeSom = opts.feeSom ?? 12_000;
@@ -159,9 +162,9 @@ async function makeCourierOrder(opts: {
       restaurantId: opts.restaurantId,
       customerId: opts.customerId,
       phoneSnapshot: '+998907778899',
-      addressText: 'Mustaqillik 12',
-      deliveryLat: CUST_LAT,
-      deliveryLng: CUST_LNG,
+      addressText: opts.address ?? 'Mustaqillik 12',
+      deliveryLat: opts.lat ?? CUST_LAT,
+      deliveryLng: opts.lng ?? CUST_LNG,
       totalSom,
       createdViaBot: true,
       deliveryPreference: 'COURIER',
@@ -297,6 +300,35 @@ test('suspicious delivery (> 300 m) completes and alerts admin; ready check & op
   assert.equal(far.suspicious, true);
   assert.ok((far.distanceM ?? 0) > 300);
   assert.ok(sent.some(m => m.includes('Shubhali yetkazish') && m.includes(notReady.order.code)));
+});
+
+test('a second order from the same restaurant is taken only when it lies on the way', async () => {
+  const c = await makeCourier(50_000);
+  const r = await makeRestaurant('way');
+  const [a, b] = [await makeCustomer(), await makeCustomer()];
+  const first = await makeCourierOrder({ restaurantId: r.id, customerId: a.id });
+  const far = await makeCourierOrder({ restaurantId: r.id, customerId: b.id, lat: REST_LAT - 0.03, lng: REST_LNG - 0.03, address: 'Boshqa chet' });
+  const near = await makeCourierOrder({ restaurantId: r.id, customerId: b.id, lat: CUST_LAT + 0.0005, address: 'Qo‘shni uy' });
+  const o1 = await makeOffer(first.delivery.id, c.id);
+  const oFar = await makeOffer(far.delivery.id, c.id);
+  const oNear = await makeOffer(near.delivery.id, c.id);
+  await acceptCourierOffer({ courierId: c.id, offerId: o1.id });
+  await assert.rejects(() => acceptCourierOffer({ courierId: c.id, offerId: oFar.id }), /IKKI_BUYURTMA_CHEKLOVI/);
+  await acceptCourierOffer({ courierId: c.id, offerId: oNear.id });
+});
+
+test('an unmarked pin: the courier is told to call, and is not blamed for the distance', async () => {
+  const c = await makeCourier(50_000);
+  const r = await makeRestaurant('unm');
+  const cust = await makeCustomer();
+  const d = await makeCourierOrder({ restaurantId: r.id, customerId: cust.id, lat: 40.0304, lng: 65.6672 });
+  const o = await makeOffer(d.delivery.id, c.id);
+  await acceptCourierOffer({ courierId: c.id, offerId: o.id });
+  const me = await getCourierState(c.id);
+  assert.match(me.activeDeliveries[0]!.delivery.address, /aniq belgilanmagan: mijozga qo‘ng‘iroq qiling/);
+  await markCourierPickedUp({ courierId: c.id, deliveryId: d.delivery.id });
+  const done = await completeCourierDelivery({ courierId: c.id, deliveryId: d.delivery.id, lat: CUST_LAT + 0.01, lng: CUST_LNG });
+  assert.equal(done.suspicious, false);
 });
 
 test('2-order batching and decline (no cash limit block)', async () => {

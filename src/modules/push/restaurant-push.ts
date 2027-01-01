@@ -1,6 +1,7 @@
 import { db } from '../../lib/db.js';
 import { LEASE_MS, MAX_ATTEMPTS, notificationKey } from '../../lib/notify-once.js';
 import { CARD_MANUAL, CASH_PENDING, RESTAURANT_CHECK } from '../payment/status.js';
+import { additionKeyPart } from '../orders/additions.js';
 import { isFcmEnabled, sendFcmData, type FcmSendResult } from './fcm.js';
 
 export const PUSH_REMINDER_AFTER_MS = 90_000;
@@ -136,6 +137,7 @@ export async function deliverRestaurantPushAlerts(opts: { sender?: PushSender; n
       preparingStartedAt: true,
       paymentVerifiedAt: true,
       payment: { select: { method: true, matchedAt: true } },
+      additions: { orderBy: { createdAt: 'desc' }, select: { createdAt: true } },
       restaurant: {
         select: {
           sessions: {
@@ -156,13 +158,13 @@ export async function deliverRestaurantPushAlerts(opts: { sender?: PushSender; n
       status: order.status,
       paymentMethod: order.payment?.method ?? null,
     });
-    const waitingSince = order.preparingStartedAt ?? order.paymentVerifiedAt ?? order.payment?.matchedAt ?? order.createdAt;
+    const waitingSince = order.additions[0]?.createdAt ?? order.preparingStartedAt ?? order.paymentVerifiedAt ?? order.payment?.matchedAt ?? order.createdAt;
     const sendReminder = shouldSendReminderPush(waitingSince, now);
 
     for (const session of order.restaurant.sessions) {
       if (!session.fcmToken) continue;
       const primary = await claimAndSendSessionPush(sender, {
-        dedupeKey: notificationKey('order-fcm', order.id, session.id),
+        dedupeKey: notificationKey('order-fcm', order.id, session.id, ...additionKeyPart(order.additions.length)),
         kind: 'order-fcm',
         sessionId: session.id,
         fcmToken: session.fcmToken,
@@ -174,7 +176,7 @@ export async function deliverRestaurantPushAlerts(opts: { sender?: PushSender; n
       if (primary === 'UNREGISTERED' || !sendReminder) continue;
 
       const reminder = await claimAndSendSessionPush(sender, {
-        dedupeKey: notificationKey('order-fcm-rem', order.id, session.id),
+        dedupeKey: notificationKey('order-fcm-rem', order.id, session.id, ...additionKeyPart(order.additions.length)),
         kind: 'order-fcm-rem',
         sessionId: session.id,
         fcmToken: session.fcmToken,

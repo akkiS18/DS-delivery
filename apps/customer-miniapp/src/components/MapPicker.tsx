@@ -3,6 +3,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { t } from '../i18n';
+import { findByAddress } from '../lib/addressSearch';
 import { api } from '../lib/api';
 import { filterLandmarks, landmarkMeta } from '../lib/landmarkKinds';
 import { addressHint, autoAddress, roundedMeters, type Landmark } from '../lib/landmarks';
@@ -39,6 +40,9 @@ function createCategorySvg(pathD: string, size = 14): SVGSVGElement {
 /**
  * Full-screen map picker (design approved 2026-12-22): the map fills the screen, the pin stands over its visible middle, the search is at the top
  * (it opens as a page of its own), and the sheet asks one thing: which house. Zoom is by pinch or double tap; satellite and GPS float on the map.
+ *
+ * Only a spot the customer pointed at is saved (owner 2026-12-27; the middle of the town used to be taken when nothing was): the map moved under the
+ * pin, a place chosen, or GPS. A written address is looked up among the landmarks and shown for the customer to confirm; when it names none, the GPS button is asked for.
  */
 export default function MapPicker({ value, addressText, saving, onSave, onCancel, onState, keep, onKeep }: LocationPickerProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -53,11 +57,16 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
 
   const [text, setText] = useState(addressText);
   const [pickedCoords, setPickedCoords] = useState<LatLng | null>(value);
+  const pickedRef = useRef(pickedCoords); pickedRef.current = pickedCoords;
+  const [guess, setGuess] = useState<Landmark | null>(null); // the pick is only what the written address seemed to name
+  const [askLocate, setAskLocate] = useState(false); // nothing was found: the GPS button is pointed out
   const [touched, setTouched] = useState(false);
   const [typing, setTyping] = useState(false); // the address field has the keyboard: the sheet keeps only the field and the button
   const inputRef = useRef<HTMLInputElement>(null);
-  const [note, setNote] = useState('');
+  const [note, setNoteText] = useState('');
+  const setNote = useCallback((s: string) => { setNoteText(s); setAskLocate(false); }, []);
   const [locating, setLocating] = useState(false);
+  const locatingRef = useRef(locating); locatingRef.current = locating;
   const stopLocate = useRef<(() => void) | null>(null);
   /** The customer took over (moved the map, chose a place) or left: a later GPS answer must not move the pin again. */
   const endLocate = useRef(() => { stopLocate.current?.(); stopLocate.current = null; setLocating(false); });
@@ -78,9 +87,17 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
   landmarksRef.current = landmarks;
   const rafRef = useRef<number | null>(null);
 
+  /** Where the map is being taken; null once it is there or the customer moved it. A change of the sheet's height would otherwise stop it half-way. */
+  const goalRef = useRef<{ at: LatLng; zoom: number } | null>(null);
+  const goTo = useCallback((at: LatLng, zoom: number, duration: number) => {
+    goalRef.current = { at, zoom };
+    mapRef.current?.easeTo({ center: [at.lng, at.lat], zoom, duration });
+  }, []);
+
   const applySuggestion = useCallback((p: LatLng, hintOverride?: string) => {
     const rounded = roundPoint(p);
     setPickedCoords(rounded);
+    setGuess(null);
     const hint = hintOverride ?? addressHint(landmarksRef.current, rounded);
     setText(cur => {
       const next = autoAddress(cur, autoTextRef.current, hint);
@@ -170,8 +187,7 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
   const chooseLandmark = useCallback((l: Landmark) => {
     haptic.tap();
     endLocate.current();
-    const map = mapRef.current;
-    map?.easeTo({ center: [l.lng, l.lat], zoom: Math.max(map.getZoom(), 16.8), duration: 400 });
+    goTo({ lat: l.lat, lng: l.lng }, Math.max(mapRef.current?.getZoom() ?? 0, 16.8), 400);
     setCenter({ lat: l.lat, lng: l.lng });
     applySuggestionRef.current(l, l.name);
     setNote('');
@@ -180,9 +196,42 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
   }, []);
   const chooseRef = useRef(chooseLandmark); chooseRef.current = chooseLandmark;
 
+  /**
+   * Looks for the place the written address names. A new find moves the pin there and waits for the customer's word (his text is not touched);
+   * nothing found takes an earlier guess back. Returns the place.
+   */
+  const lookUp = (): Landmark | null => {
+    const place = findByAddress(landmarks, text);
+    if (!place) {
+      if (guess) { setGuess(null); setPickedCoords(null); setNote(''); }
+      return null;
+    }
+    if (place.id === guess?.id) return place;
+    endLocate.current();
+    goTo({ lat: place.lat, lng: place.lng }, Math.max(mapRef.current?.getZoom() ?? 0, 16.8), 500);
+    setCenter({ lat: place.lat, lng: place.lng });
+    setPickedCoords(roundPoint(place));
+    setGuess(place);
+    setNote(t('Taxminan shu yer: {name}. Belgini uyingiz ustiga suring yoki shu joyni saqlang.', { name: place.name }));
+    setRippleKey(k => k + 1);
+    return place;
+  };
+  /** Still free to look: the customer has not pointed at a spot himself, and GPS is not on its way. */
+  const mayLookUp = () => (pickedCoords === null || guess !== null) && !locatingRef.current;
+  const askForLocate = () => {
+    setNote(t('Bu joyni topa olmadik. „Joylashuvim“ tugmasini bosing yoki xaritani surib, belgini uyingiz ustiga qo‘ying.'));
+    setAskLocate(true);
+  };
+
+  // The picker was opened with a written address and no spot (or it was written before the landmarks came).
+  useEffect(() => {
+    if (landmarks.length > 0 && mayLookUp() && !typing && !hasErrors(validateAddress({ addressText: text, lat: null, lng: null }))) lookUp();
+  }, [landmarks]);
+
   useEffect(() => {
     let cancelled = false;
     let ready = false;
+    let dragged = false;
     let map: maplibregl.Map | null = null;
     report.current?.('loading');
     const timer = window.setTimeout(() => { if (!ready && !cancelled) report.current?.('failed'); }, LOAD_TIMEOUT_MS);
@@ -192,12 +241,12 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
         const url = await loadPaxtachiArchive();
         styleUrlRef.current = url;
         if (cancelled || !box.current) return;
-        const start = value ?? TOWN_CENTER;
+        const start = pickedRef.current ?? TOWN_CENTER; // a place may have been found while the map was loading
         map = new maplibregl.Map({
           container: box.current,
           style: buildVectorStyle(url, isDarkTheme(), true),
           center: [start.lng, start.lat],
-          zoom: value ? 17 : 15.5,
+          zoom: pickedRef.current ? 17 : 15.5,
           minZoom: 11,
           maxZoom: 19,
           maxBounds: [[MAP_BOUNDS[0], MAP_BOUNDS[1]], [MAP_BOUNDS[2], MAP_BOUNDS[3]]],
@@ -225,10 +274,12 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
         map.on('movestart', e => {
           if ((e as { originalEvent?: unknown }).originalEvent) {
             endLocate.current();
+            goalRef.current = null;
             setDragging(true);
             setSearchOpen(false);
           }
         });
+        map.on('dragstart', () => { dragged = true; });
         map.on('move', scheduleLabels);
         map.on('zoom', scheduleLabels);
         map.on('resize', scheduleLabels);
@@ -238,7 +289,12 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
           const c = map.getCenter();
           setCenter({ lat: c.lat, lng: c.lng });
           scheduleLabels();
+          const goal = goalRef.current;
+          if (goal && Math.abs(goal.at.lat - c.lat) < 1e-5 && Math.abs(goal.at.lng - c.lng) < 1e-5) goalRef.current = null;
           if (!(e as { originalEvent?: unknown }).originalEvent) return;
+          const pointed = dragged || pickedRef.current !== null;
+          dragged = false;
+          if (!pointed) return; // zooming in to look around is not an answer yet
           applySuggestionRef.current({ lat: c.lat, lng: c.lng });
           setNote('');
           setRippleKey(k => k + 1);
@@ -268,7 +324,9 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    const goal = goalRef.current;
     map.setPadding({ bottom: sheetHeight, top: 0, left: 0, right: 0 });
+    if (goal) goTo(goal.at, goal.zoom, 400);
     scheduleLabels();
   }, [mapReady, sheetHeight, scheduleLabels]);
 
@@ -326,6 +384,8 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
     if (!navigator.geolocation) { setNote(t('Joylashuvni aniqlab bo‘lmadi')); return; }
     endLocate.current();
     setLocating(true);
+    locatingRef.current = true; // leaving the field must not start a search now
+    inputRef.current?.blur();
     setNote('');
     stopLocate.current = locateBest({
       onFix: (fix, last) => {
@@ -344,7 +404,7 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
           } else {
             userMarkerRef.current.setLngLat([here.lng, here.lat]);
           }
-          map.easeTo({ center: [here.lng, here.lat], zoom: 17, duration: 500 });
+          goTo(here, 17, 500);
         }
         setCenter(here);
         applySuggestionRef.current(here);
@@ -358,15 +418,27 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
   const handleSave = () => {
     setTouched(true);
     if (hasErrors(errors)) { haptic.error(); inputRef.current?.focus(); return; }
-    const finalPoint = pickedCoords ?? roundPoint(center);
-    void onSave({ addressText: text.trim(), lat: finalPoint.lat, lng: finalPoint.lng });
+    if (mayLookUp()) {
+      inputRef.current?.blur(); // the keyboard goes, so the map and the message are seen
+      const place = lookUp();
+      if (!place) askForLocate();
+      if (!place || place.id !== guess?.id) { haptic.error(); return; } // nothing pointed at yet, or a find the customer has not seen: the next press saves it
+    }
+    if (!pickedCoords) { haptic.error(); inputRef.current?.blur(); return; } // GPS is still looking: the pin says so
+    void onSave({ addressText: text.trim(), lat: pickedCoords.lat, lng: pickedCoords.lng });
+  };
+  const leaveField = () => {
+    setTyping(false);
+    if (mayLookUp() && !hasErrors(errors) && !lookUp()) askForLocate();
   };
 
   const pinTip = dragging
     ? t('Joyni belgilang…')
     : locating
       ? t('Aniq joylashuv olinmoqda…')
-      : t('Shu yerga yetkazamiz');
+      : !pickedCoords
+        ? t('Uyingizni belgilang')
+        : guess ? t('Taxminan shu yer') : t('Shu yerga yetkazamiz');
 
   return (
     <div
@@ -430,9 +502,9 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
           <button type="button" className="mapf-search" onClick={() => { haptic.tap(); setSearchOpen(true); }}><Icon as={Search} size={20} /><span>{t('Joy yoki mo‘ljal qidirish')}</span></button>
         </div>
 
-        <div className="mapf-side">
+        <div className="mapf-side" onPointerDown={e => e.preventDefault()}>
           <button type="button" className={`mapf-round ${satellite ? 'on' : ''}`} onClick={toggleSatellite} aria-label={satellite ? t('Ko‘cha xaritasi') : t('Sun’iy yo‘ldosh')}><Icon as={Layers} size={21} /></button>
-          <button type="button" className={`mapf-round ${locating ? 'busy' : ''}`} onClick={locate} aria-label={t('Joylashuvim')}><Icon as={LocateFixed} size={21} /></button>
+          <button type="button" className={`mapf-round ${locating ? 'busy' : ''} ${askLocate ? 'ask' : ''}`} onClick={locate} aria-label={t('Joylashuvim')}><Icon as={LocateFixed} size={21} />{askLocate && <b>{t('Joylashuvim')}</b>}</button>
         </div>
       </div>
 
@@ -440,11 +512,11 @@ export default function MapPicker({ value, addressText, saving, onSave, onCancel
         {!typing && (
           <div className="mapf-ask">
             <h1>{t('Uyingiz qayerda?')}</h1>
-            {note ? <p className="note" role="status">{note}</p> : <p>{t('Xaritani surib, belgini uyingiz ustiga qo‘ying')}</p>}
+            {note ? <p className={`note ${guess ? 'ok' : ''}`} role="status">{note}</p> : <p>{t('Xaritani surib, belgini uyingiz ustiga qo‘ying')}</p>}
           </div>
         )}
         <input ref={inputRef} id="map-addr-input" className={`mapf-field ${touched && errors.addressText ? 'bad' : ''}`} type="text" maxLength={500} value={text}
-          onChange={e => setText(e.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+          onChange={e => setText(e.target.value)} onFocus={() => setTyping(true)} onBlur={leaveField}
           aria-label={t('Manzil (qo‘lda yozish)')} placeholder={t('Uy, kvartira yoki mo‘ljal')} />
         {touched && errors.addressText && <div className="ferr" role="alert">{errors.addressText}</div>}
         {!typing && <KeepSwitch {...(onKeep ? { keep: keep ?? true, onKeep } : {})} />}

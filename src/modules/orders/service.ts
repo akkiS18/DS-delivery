@@ -11,6 +11,8 @@ import { customerCloseReason } from '../restaurant/close-reason.js';
 import { realPaymentsGateActive, realPaymentsOpen } from '../platform/settings.js';
 import { CASH_ACCEPTED, CASH_ACTIVE_LIMIT, CASH_PENDING, cashEnabled, loadCashMaxOrderSom } from '../payment/method.js';
 import { usableCardCount } from '../payment/pool.js';
+import { addToOpenOrder } from './add-to-open.js';
+import { addToOpenEnabled } from './additions.js';
 import { nearbyOf, walkingOffered } from './nearby.js';
 import { PICKUP_ADDRESS_LABEL, pickupAvailable, pickupOpen } from './pickup.js';
 import { feeOnCardSom } from '../courier/door-fare.js';
@@ -23,7 +25,7 @@ import { loadFeeConfig } from '../pricing/config.js';
 import { feeRuleCode, priceBasket, publicPricing, type PublicPricing } from '../pricing/fee.js';
 import { freeUnits, headlineSize, packagingUnits, type PackSize, type PromoDef } from '../promotions/rules.js';
 
-export const orderSchema = z.object({
+const orderFields = (minItems: 0 | 1) => z.object({
   restaurantId: z.string().min(1),
   /** Exactly one of telegramUserId / customerId identifies the buyer. customerId is the internal id of an Android guest session (never client input). */
   telegramUserId: z.string().regex(/^\d{1,20}$/).optional(),
@@ -40,7 +42,7 @@ export const orderSchema = z.object({
   checkoutKey: z.string().uuid().optional(),
   createdViaBot: z.boolean().default(false),
   allowTaxiFallback: z.boolean().default(false),
-  items: z.array(z.object({ productId: z.string().min(1), quantity: z.number().int().min(1).max(30), grams: z.number().int().optional(), sumSom: z.number().int().optional() })).min(1).max(20).refine(weighedItemsOk, { message: 'items' }),
+  items: z.array(z.object({ productId: z.string().min(1), quantity: z.number().int().min(1).max(30), grams: z.number().int().optional(), sumSom: z.number().int().optional() })).min(minItems).max(20).refine(weighedItemsOk, { message: 'items' }),
   paymentMode: z.enum(['MOCK', 'REAL']).default('MOCK'),
   /** CARD: transfer to the restaurant card (matched from the bank e-mail). CASH: the customer pays the taxi driver on delivery; the restaurant must accept the order first. */
   paymentMethod: z.enum(['CARD', 'CASH']).default('CARD'),
@@ -65,6 +67,13 @@ export const orderSchema = z.object({
 }).refine(x => x.deliveryPreference !== 'PICKUP' || (x.taxiCompanyId === undefined && x.deliveryLat === undefined), {
   message: 'Olib ketish buyurtmasida taksi va manzil nuqtasi bo‘lmaydi.',
 });
+export const orderSchema = orderFields(1);
+/** An administrator may write every line by hand, so the menu part may be empty. */
+const adminOrderSchema = orderFields(0);
+
+/** A line that is not on the menu: priceSom is the restaurant's price, the service fee is added like for any dish. Only an administrator writes one (admin-new-order). */
+export interface CustomLine { name: string; priceSom: number; quantity: number }
+const customId = (i: number): string => `custom:${i}`;
 
 export type PlaceOrderInput = z.input<typeof orderSchema>;
 
@@ -89,7 +98,9 @@ export class CheckoutError extends Error {
  */
 export type CheckoutLine = { productId: string; name: string; unitSom: number; baseUnitSom: number; quantity: number; subtotalSom: number; free?: boolean; packaging?: boolean;
   /** A weighed line: quantity 1, unitSom is the price of the piece. kgSom = the price of 1 kg now. */
-  grams?: number; askedSom?: number | null; kgSom?: number };
+  grams?: number; askedSom?: number | null; kgSom?: number;
+  /** Written by hand by an administrator: productId is not a real product. */
+  custom?: true };
 /** The platform's share baked into the prices; ruleCode null = legacy flat commission (nothing was added to the customer's price). promoDiscountSom = menu value of the free units. */
 export type CheckoutFee = { baseTotalSom: number; feeSom: number; ruleCode: string | null; pricing?: PublicPricing; promoDiscountSom?: number };
 export type CheckoutIssue =
@@ -123,6 +134,7 @@ async function guestCustomer(tx: Prisma.TransactionClient, customerId: string, d
 export async function validateCheckout(tx: Tx, input: {
   restaurantId: string; items: OrderedItem[];
   expectedTotalSom?: number | undefined; expectedUnitPrices?: Record<string, number> | undefined;
+  custom?: readonly CustomLine[] | undefined;
 }, now = new Date()): Promise<{ ok: true; lines: CheckoutLine[]; totalSom: number; fee: CheckoutFee; restaurant: { defaultPrepMinutes: number; pickupAddress: string | null; pickupLat: number | null; pickupLng: number | null; walkingDeliveryEnabled: boolean; customerPickupEnabled: boolean; collectsToPlatform: boolean } }
   | { ok: false; issues: CheckoutIssue[]; lines: CheckoutLine[]; totalSom: number; fee: CheckoutFee }> {
   const amounts = new Map<string, number>();
@@ -162,7 +174,7 @@ export async function validateCheckout(tx: Tx, input: {
   }
   const dishes = products.filter(p => !p.isPackaging);
   // A basket of nothing but packaging is not an order.
-  if (dishes.length === 0 && issues.length === 0) for (const id of amounts.keys()) issues.push({ kind: 'PRODUCT_UNAVAILABLE', productId: id });
+  if (dishes.length === 0 && issues.length === 0 && !input.custom?.length) for (const id of amounts.keys()) issues.push({ kind: 'PRODUCT_UNAVAILABLE', productId: id });
   const packLines = dishes.map(p => ({ quantity: amounts.get(p.id)!, packagingProductId: p.packagingProductId }));
   const bases = [...packagingUnits(packLines).keys()];
   const packRows = bases.length
@@ -179,12 +191,14 @@ export async function validateCheckout(tx: Tx, input: {
   const cfgNow = await loadFeeConfig(tx);
   // An order with a free unit carries no platform line: it is shown crossed out as a discount (owner decision 2026-11-01).
   const cfg = freeCount > 0 && cfgNow.mode === 'LINE' && !cfgNow.lineWaived ? { ...cfgNow, lineWaived: true } : cfgNow;
+  const custom = new Set((input.custom ?? []).map((_, i) => customId(i)));
   const paid: Array<{ productId: string; name: string; baseUnitSom: number; quantity: number; packaging: boolean; grams?: number; askedSom?: number | null; kgSom?: number }> = [
     ...dishes.map(p => {
       const w = pieces.get(p.id);
       return w ? { productId: p.id, name: pieceName(p.name, w), baseUnitSom: w.priceSom, quantity: 1, packaging: false, grams: w.grams, askedSom: w.askedSom, kgSom: p.priceSom }
         : { productId: p.id, name: p.name, baseUnitSom: p.priceSom, quantity: amounts.get(p.id)! - (free.get(p.id) ?? 0), packaging: false };
     }).filter(l => l.quantity > 0),
+    ...(input.custom ?? []).map((l, i) => ({ productId: customId(i), name: l.name, baseUnitSom: l.priceSom, quantity: l.quantity, packaging: false })),
     ...[...packNeeded].map(([id, quantity]) => ({ productId: id, name: packById.get(id)!.name, baseUnitSom: packById.get(id)!.priceSom, quantity, packaging: true })),
   ];
   const priced = priceBasket(paid, cfg);
@@ -192,7 +206,7 @@ export async function validateCheckout(tx: Tx, input: {
   // Such an order is accepted at the server's total only when that total is not higher than what the app showed: the sizes can only make it cheaper.
   const legacyPack = legacyPackaging(bases, packLines, sizes, packById);
   const legacyTotalSom = legacyPack ? priceBasket([...paid.filter(l => !l.packaging), ...legacyPack], cfg).totalSom : null;
-  const lines: CheckoutLine[] = priced.lines.map(l => ({ productId: l.productId, name: l.name, unitSom: l.unitSom, baseUnitSom: l.baseUnitSom, quantity: l.quantity, subtotalSom: l.subtotalSom, ...(l.packaging ? { packaging: true } : {}), ...(l.grams !== undefined ? { grams: l.grams, askedSom: l.askedSom ?? null, kgSom: l.kgSom! } : {}) }));
+  const lines: CheckoutLine[] = priced.lines.map(l => ({ productId: l.productId, name: l.name, unitSom: l.unitSom, baseUnitSom: l.baseUnitSom, quantity: l.quantity, subtotalSom: l.subtotalSom, ...(l.packaging ? { packaging: true } : {}), ...(custom.has(l.productId) ? { custom: true as const } : {}), ...(l.grams !== undefined ? { grams: l.grams, askedSom: l.askedSom ?? null, kgSom: l.kgSom! } : {}) }));
   let promoDiscountSom = 0;
   for (const p of dishes) {
     const n = free.get(p.id) ?? 0;
@@ -292,14 +306,24 @@ export async function orderDetails(orderId: string) {
   };
 }
 
+/** The order a checkoutKey belongs to: the one it created, or the open one its dishes were added to. */
+export async function orderOfCheckoutKey(checkoutKey: string, tx: Tx = db): Promise<{ id: string; customerId: string } | null> {
+  return await tx.order.findUnique({ where: { checkoutKey }, select: { id: true, customerId: true } })
+    ?? (await tx.orderAddition.findUnique({ where: { checkoutKey }, select: { order: { select: { id: true, customerId: true } } } }))?.order ?? null;
+}
+
 function hasUniqueConstraint(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
 
 /** beforeCreate runs in the checkout's own transaction (payment lock held), before anything is checked or created: if it throws, or the checkout is
  *  refused afterwards, all of it is undone. Used by orders/replace.ts to close the order this one takes the place of. */
-export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput, opts: { beforeCreate?: (tx: Prisma.TransactionClient) => Promise<void> } = {}) {
-  const data: PlaceOrderData = orderSchema.parse(input);
+export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput, opts: { beforeCreate?: (tx: Prisma.TransactionClient) => Promise<void>;
+  /** Runs in the same transaction right after the order row exists: if it throws, there is no order. */
+  afterCreate?: (tx: Prisma.TransactionClient, order: { id: string; code: string }) => Promise<void>;
+  /** The order is put together by an administrator for this customer; `custom` = the lines that are not on the menu. */
+  admin?: { telegramId: string; custom: readonly CustomLine[] } } = {}) {
+  const data: PlaceOrderData = (opts.admin?.custom.length ? adminOrderSchema : orderSchema).parse(input);
   if (process.env.NODE_ENV === 'production' && data.paymentMode === 'MOCK') {
     const error = new Error('Mock payments disabled in production') as Error & { statusCode: number };
     error.statusCode = 403;
@@ -323,7 +347,8 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
   // A double-tap or retried callback must not create a second order/payment.
   async function previouslyCreated() {
     if (!data.checkoutKey) return null;
-    const existing = await db.order.findUnique({ where: { checkoutKey: data.checkoutKey }, include: { customer: true } });
+    const found = await orderOfCheckoutKey(data.checkoutKey);
+    const existing = found && await db.order.findUnique({ where: { id: found.id }, include: { customer: true } });
     if (!existing) return null;
     if (data.customerId ? existing.customerId !== data.customerId : existing.customer.telegramUserId !== data.telegramUserId) {
       throw new Error('CHECKOUT_KEY_BEGONA');
@@ -344,10 +369,19 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
   // "Shirin" mode: this restaurant checks the money itself (Restaurant.manualPaymentCheck). Real card orders only; cash and the legacy accept-first flow are unchanged.
   const manualCheck = !isCash && !waiting && data.paymentMode === 'REAL'
     && Boolean((await db.restaurant.findUnique({ where: { id: data.restaurantId }, select: { manualPaymentCheck: true } }))?.manualPaymentCheck);
+  // One order instead of two (add-to-open.ts): a second cash order to the same door joins the first while the food is still in the kitchen. Not for an order
+  // that takes another one's place. Whatever goes wrong here changes nothing (one transaction) and the checkout goes on as an order of its own.
+  if (isCash && !isPickup && !waiting && data.createdViaBot && !opts.beforeCreate && !opts.admin && (await addToOpenEnabled())) {
+    const joined = await engine.runLocked(async tx => {
+      const checked = await validateCheckout(tx, data);
+      return checked.ok ? addToOpenOrder(tx, data, checked) : null;
+    }).catch(err => { console.error('[ADD TO OPEN ORDER]', err instanceof Error ? err.message : 'Unknown error'); return null; });
+    if (joined) return orderDetails(joined);
+  }
   try {
     const buildOrder = async (tx: Prisma.TransactionClient) => {
       if (data.checkoutKey) {
-        const found = await tx.order.findUnique({ where: { checkoutKey: data.checkoutKey } });
+        const found = await orderOfCheckoutKey(data.checkoutKey, tx);
         if (found) throw new Error('CHECKOUT_ALREADY_CREATED');
       }
       await opts.beforeCreate?.(tx);
@@ -355,7 +389,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
       if (data.paymentMode === 'REAL' && realPaymentsGateActive() && !(await realPaymentsOpen(tx))) throw new CheckoutError('TOLOV_YOPIQ', 409);
       const courierAvail = await checkCourierCheckoutAvailability(tx, { deliveryPreference: data.deliveryPreference });
       if (!courierAvail.ok) throw new CheckoutError(courierAvail.reason, 409);
-      const checked = await validateCheckout(tx, data);
+      const checked = await validateCheckout(tx, { ...data, custom: opts.admin?.custom });
       if (!checked.ok) throw checkoutErrorFor(checked.issues, checked.lines, checked.totalSom, checked.fee.pricing);
       // Walking delivery exists only at restaurants that switched it on and only next door; the app does not offer it elsewhere, so a request for it is refused rather
       // than silently turned into a taxi. An unpaid order that is placed again (replace.ts) keeps what it was given.
@@ -459,7 +493,7 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
         where: { customerId: customer.id, payment: { is: { method: 'CASH', status: { in: [CASH_PENDING, CASH_ACCEPTED] } } },
           status: { in: ['PAYMENT_PENDING', 'PAYMENT_CONFIRMED', 'PREPARING', 'READY', 'TAXI_REQUESTED', 'DRIVER_ASSIGNED', 'DELIVERY_ASSUMED'] } },
       })) >= CASH_ACTIVE_LIMIT) throw new CheckoutError('KOP_NAQD_BUYURTMA', 429);
-      return tx.order.create({
+      const created = await tx.order.create({
         data: {
           restaurantId: data.restaurantId, customerId: customer.id,
           addressText: isPickup ? PICKUP_ADDRESS_LABEL : data.addressText!,
@@ -470,18 +504,21 @@ export async function placeOrder(engine: PaymentEngineV3, input: PlaceOrderInput
           ...(courierFields ?? { taxiFareSom: taxiFare, ...(isPickup ? { deliveryMode: 'PICKUP' } : {}) }),
           // deliveryPreference stays TAXI (what the app asked for); the event says why a courier brings it.
           ...(forOldApp ? { events: { create: { actorTelegramId: 'SYSTEM', actorType: 'SYSTEM', action: COURIER_FOR_OLD_APP, fromStatus: 'PAYMENT_PENDING', toStatus: 'PAYMENT_PENDING', details: { deliveryFeeSom: courierFields!.courierFeeSom } } } } : {}),
+          ...(opts.admin ? { createdByAdminTelegramId: opts.admin.telegramId } : {}),
           checkoutKey: data.checkoutKey, createdViaBot: data.createdViaBot,
           allowTaxiFallback: !isPickup && (data.allowTaxiFallback || data.autoTaxi), // automatic assignment implies trying another company when one declines
           totalSom, status: waiting ? 'WAITING_RESTAURANT' : 'PAYMENT_PENDING',
           // A fee order keeps the restaurant's own prices next to what the customer pays, and the platform's frozen share (the commission later).
           ...(fee.ruleCode ? { baseTotalSom: fee.baseTotalSom, serviceFeeSom: fee.feeSom, feeRuleCode: fee.ruleCode } : {}),
           ...(fee.promoDiscountSom ? { promoDiscountSom: fee.promoDiscountSom } : {}),
-          items: { create: lines.map(l => ({ productId: l.productId, name: l.name, unitSom: l.unitSom, quantity: l.quantity, subtotalSom: l.subtotalSom, ...(l.grams ? { grams: l.grams, askedSom: l.askedSom ?? null } : {}), ...(fee.ruleCode ? { baseUnitSom: l.baseUnitSom } : {}) })) },
+          items: { create: lines.map(l => ({ productId: l.custom ? null : l.productId, ...(l.custom ? { custom: true } : {}), name: l.name, unitSom: l.unitSom, quantity: l.quantity, subtotalSom: l.subtotalSom, ...(l.grams ? { grams: l.grams, askedSom: l.askedSom ?? null } : {}), ...(fee.ruleCode ? { baseUnitSom: l.baseUnitSom } : {}) })) },
           paymentIsTest: data.paymentMode === 'MOCK', restaurantDeadlineAt: deadline,
           // The preparation time the customer is told at checkout; cooking later reuses exactly this value.
           ...(waiting ? {} : { estimatedPrepMinutes: checked.restaurant.defaultPrepMinutes }),
         },
       });
+      await opts.afterCreate?.(tx, created);
+      return created;
     };
     if (waiting) {
       const order = await db.$transaction(async tx => {

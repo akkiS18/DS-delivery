@@ -5,15 +5,18 @@ import { dateKey, dayStart } from '../admin-payouts/service.js';
 import { notifyAdmins } from '../admin-platform/service.js';
 import { accrueCommissionTx, type AccrueResult } from '../commission/ledger.js';
 import { recordStrikeTx } from '../customer-strikes/service.js';
-import type { LandmarkPoint } from '../landmarks/geo.js';
+import { isUnmarked, type LandmarkPoint } from '../landmarks/geo.js';
 import { activeLandmarks, landmarkNote } from '../landmarks/service.js';
 import { escapeHtml } from '../legal/pages.js';
+import { ADDITION_SEEN_MS, additionWaiting } from '../orders/additions.js';
 import { drivingMeters } from '../orders/driving.js';
 import { isPaymentCleared } from '../payment/status.js';
+import { supportPhone } from '../restaurant-chat/service.js';
 import { mapLinks } from '../taxi/map-links.js';
 import { isValidPoint, type LatLng } from './geo.js';
 import { loadCourierBalanceFromLedger, recordDeliveryLedgerTx } from './ledger.js';
 import { clearLiveLocation, getLiveLocation, recordLiveLocation } from './live-location.js';
+import { isSameWay } from './same-way.js';
 import { loadCourierSettings } from './settings.js';
 import { isProdRealMode } from './test-order.js';
 import { noteMockLocation } from './track.js';
@@ -71,7 +74,10 @@ const deliveryOrderSelect = {
   paymentIsTest: true,
   restaurant: { select: { id: true, name: true, pickupAddress: true, pickupPhone: true, pickupLat: true, pickupLng: true } },
   payment: { select: { method: true } },
+  items: { where: { supersededAt: null }, orderBy: { id: 'asc' }, select: { name: true, quantity: true, addition: { select: { createdAt: true } } } },
 } satisfies Prisma.OrderSelect;
+/** Closed deliveries show no dishes: thirty orders are read every few seconds. */
+const historyOrderSelect = { ...deliveryOrderSelect, items: { ...deliveryOrderSelect.items, take: 0 } } satisfies Prisma.OrderSelect;
 
 type DeliveryRow = Prisma.CourierDeliveryGetPayload<{ include: { order: { select: typeof deliveryOrderSelect } } }>;
 type OfferRow = Prisma.CourierOfferGetPayload<{ include: { delivery: { include: { order: { select: typeof deliveryOrderSelect } } } } }>;
@@ -90,6 +96,15 @@ function paymentView(d: { deliveryFeeSom: number; foodCashSom: number; feeCashSo
 function addressWithLandmark(addressText: string, lat: number | null, lng: number | null, landmarks: readonly LandmarkPoint[]): string {
   const note = landmarkNote(lat, lng, landmarks);
   return note ? `${addressText}\n${note}` : addressText;
+}
+
+const addedLater = (d: DeliveryRow, i: DeliveryRow['order']['items'][number]): boolean => !!i.addition && !!d.assignedAt && i.addition.createdAt > d.assignedAt;
+
+/** Dishes the customer added after this courier took the order: said under the address, so the apps that are already installed show it. Gone once he has the food. */
+function addedNote(d: DeliveryRow): string {
+  if (d.status !== 'ASSIGNED') return '';
+  const added = d.order.items.filter(i => addedLater(d, i));
+  return added.length ? `\n➕ Qo‘shildi: ${added.map(i => `${i.quantity} ta ${i.name}`).join(', ')}. Restorandan hammasini oling.` : '';
 }
 
 async function toOfferView(o: OfferRow, landmarks: readonly LandmarkPoint[]) {
@@ -179,7 +194,7 @@ async function toDeliveryView(d: DeliveryRow, landmarks: readonly LandmarkPoint[
       map: mapLinks(r.pickupLat, r.pickupLng),
     },
     delivery: {
-      address: addressWithLandmark(ord.addressText, ord.deliveryLat, ord.deliveryLng, landmarks),
+      address: addressWithLandmark(ord.addressText, ord.deliveryLat, ord.deliveryLng, landmarks) + addedNote(d),
       lat: ord.deliveryLat,
       lng: ord.deliveryLng,
       /** Metres by car from the restaurant (orders/driving.ts); null when it cannot be measured. */
@@ -196,6 +211,8 @@ async function toDeliveryView(d: DeliveryRow, landmarks: readonly LandmarkPoint[
     actions,
     /** "Manzil o'zgardi" (address-change.ts): not for a zone price already paid by card. The server checks the rest on the tap. */
     canChangeAddress: ACTIVE_DELIVERY_STATUSES.includes(d.status) && (d.feeCashSom > 0 || d.deliveryFeeSom === 0 || ord.fareOnCardSom !== null) && ['PREPARING', 'READY'].includes(ord.status),
+    /** What to count in the restaurant; `added` = the customer added it after this courier took the order. Empty for closed deliveries. */
+    items: ord.items.map(i => ({ name: i.name, quantity: i.quantity, added: addedLater(d, i) })),
     deliverBlockedReason: d.status === 'PICKED_UP' && !ready ? 'Taom hali tayyor emas. Restoran „Tayyor“ni belgilagandan keyin topshiring.' : null,
   };
 }
@@ -282,7 +299,7 @@ export async function getCourierState(courierId: string, now = new Date()) {
     }),
     db.courierDelivery.findMany({
       where: { courierId, status: { in: HISTORY_DELIVERY_STATUSES }, updatedAt: { gte: new Date(now.getTime() - 24 * 3_600_000) } },
-      include: { order: { select: deliveryOrderSelect } },
+      include: { order: { select: historyOrderSelect } },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       take: 30,
     }),
@@ -310,6 +327,8 @@ export async function getCourierState(courierId: string, now = new Date()) {
     activeDeliveries: await Promise.all(active.map(d => toDeliveryView(d, landmarks))),
     history: await Promise.all(history.map(d => toDeliveryView(d, landmarks))),
     balance,
+    /** The number behind "DS ga qo'ng'iroq"; null = not configured, then the app shows no such button. */
+    supportPhone: supportPhone(),
   };
 }
 
@@ -331,7 +350,7 @@ export async function acceptCourierOffer(input: { courierId: string; offerId: st
     const freshOffer = await tx.courierOffer.findUniqueOrThrow({ where: { id: offer.id } });
     const delivery = await tx.courierDelivery.findUniqueOrThrow({
       where: { id: offer.deliveryId },
-      include: { order: { select: { id: true, status: true, restaurantId: true } } },
+      include: { order: { select: { id: true, status: true, restaurantId: true, customerId: true, addressText: true, deliveryLat: true, deliveryLng: true, restaurant: { select: { pickupLat: true, pickupLng: true } } } } },
     });
 
     if (freshOffer.status === 'ACCEPTED' && delivery.courierId === input.courierId && ACTIVE_DELIVERY_STATUSES.includes(delivery.status)) {
@@ -348,9 +367,15 @@ export async function acceptCourierOffer(input: { courierId: string; offerId: st
 
     const active = await tx.courierDelivery.findMany({
       where: { courierId: input.courierId, status: { in: ACTIVE_DELIVERY_STATUSES } },
-      select: { status: true, order: { select: { restaurantId: true } } },
+      select: { status: true, order: { select: { restaurantId: true, customerId: true, addressText: true, deliveryLat: true, deliveryLng: true } } },
     });
-    if (!canTakeAnotherDelivery(active.map(a => ({ restaurantId: a.order.restaurantId, status: a.status })), delivery.order.restaurantId)) {
+    const next = delivery.order;
+    const summaries = await Promise.all(active.map(async a => ({
+      restaurantId: a.order.restaurantId,
+      status: a.status,
+      sameWay: a.order.restaurantId === next.restaurantId && await isSameWay(next.restaurant, a.order, next),
+    })));
+    if (!canTakeAnotherDelivery(summaries, next.restaurantId)) {
       throw new Error('IKKI_BUYURTMA_CHEKLOVI');
     }
 
@@ -434,6 +459,8 @@ export async function markCourierPickedUp(input: { courierId: string; deliveryId
     if (delivery.status === 'PICKED_UP') return { changed: false, status: 'PICKED_UP' as const };
     if (delivery.status !== 'ASSIGNED') throw new Error('YETKAZISH_ESKIRGAN');
     if (CANCELLED_ORDER_STATUSES.includes(delivery.order.status)) throw new Error('BUYURTMA_BEKOR_QILINGAN');
+    // Dishes were added this very moment and his screen does not show them yet: a second tap, after the next poll, is made with the new sum in sight.
+    if (await additionWaiting(tx, delivery.orderId, new Date(now.getTime() - ADDITION_SEEN_MS))) throw new Error('YETKAZISH_ESKIRGAN');
 
     await tx.courierDelivery.update({
       where: { id: delivery.id },
@@ -564,7 +591,7 @@ export async function completeCourierDelivery(input: {
     if (!isPaymentCleared(order.payment?.status)) throw new Error('TOLOV_TASDIQLANMAGAN');
 
     const customerPoint: LatLng | null =
-      order.deliveryLat !== null && order.deliveryLng !== null ? [order.deliveryLat, order.deliveryLng] : null;
+      order.deliveryLat !== null && order.deliveryLng !== null && !isUnmarked(order.deliveryLat, order.deliveryLng) ? [order.deliveryLat, order.deliveryLng] : null;
     const gps = deliveryGpsAssessment(pt, customerPoint);
     // K8: a delivery during which a mock location was seen is always suspicious, even right at the door.
     const mockSeen = delivery.mockDetected || input.mock === true;
@@ -678,7 +705,7 @@ export async function reportCourierNoShow(input: { courierId: string; deliveryId
     if (order.refundRequests.some(r => OPEN_REFUND.includes(r.status))) throw new Error('QAYTARISH_JARAYONIDA');
 
     const customerPoint: LatLng | null =
-      order.deliveryLat !== null && order.deliveryLng !== null ? [order.deliveryLat, order.deliveryLng] : null;
+      order.deliveryLat !== null && order.deliveryLng !== null && !isUnmarked(order.deliveryLat, order.deliveryLng) ? [order.deliveryLat, order.deliveryLng] : null;
     const check = noShowEligibility({ arrivedAt: delivery.arrivedAt, now, courierPoint: pt, customerPoint });
     if (!check.ok) {
       if (check.reason === 'NOT_ARRIVED') throw new Error('AVVAL_YETIB_BORING');

@@ -95,7 +95,7 @@ const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() 
 
 export const ORDER_SELECT = {
   id: true, code: true, createdAt: true, status: true, totalSom: true, customerId: true, phoneSnapshot: true, restaurantId: true,
-  createdViaBot: true, isDemo: true, paymentIsTest: true, restaurantDeadlineAt: true,
+  createdViaBot: true, isDemo: true, paymentIsTest: true, restaurantDeadlineAt: true, createdByAdminTelegramId: true,
   refundRequests: { where: WHOLE_REFUND, orderBy: { number: 'desc' as const }, take: 1, select: { status: true } },
   prepChosenMinutes: true, prepChosenAt: true, courierDeliveredAt: true,
   shortages: shortageSelect,
@@ -188,8 +188,8 @@ export function trackOf(o: TrackSource): TrackStep[] {
 
 /** The order's steps in time order, from the timestamps the order and its taxi dispatches keep. */
 export function stepsOf(o: Pick<Row, 'createdAt' | 'acceptedAt' | 'paymentVerifiedAt' | 'readyAt' | 'selfDeliveredAt' | 'pickedUpAt' | 'customerReceivedAt'
-  | 'cancelledAt' | 'cancelReason' | 'rejectedAt' | 'rejectReason' | 'taxiDispatches' | 'payment' | 'prepChosenAt' | 'courierDeliveries' | 'events'>): TodayOrderStep[] {
-  const out: Array<{ at: Date; text: string }> = [{ at: o.createdAt, text: 'Buyurtma tuşdi' }];
+  | 'cancelledAt' | 'cancelReason' | 'rejectedAt' | 'rejectReason' | 'taxiDispatches' | 'payment' | 'prepChosenAt' | 'courierDeliveries' | 'events'> & { createdByAdminTelegramId?: string | null }): TodayOrderStep[] {
+  const out: Array<{ at: Date; text: string }> = [{ at: o.createdAt, text: o.createdByAdminTelegramId ? 'Buyurtma tuşdi (admin tuzgan)' : 'Buyurtma tuşdi' }];
   const add = (at: Date | null | undefined, text: string) => { if (at) out.push({ at, text }); };
   add(o.acceptedAt, 'Restoran qabul qildi');
   if (o.payment?.method !== 'CASH') add(o.paymentVerifiedAt, 'Tölov tasdiqlandi');

@@ -38,6 +38,13 @@ test('packaging goes with its dish and stays when the packed portions did not ch
   assert.deepEqual(ok(plan([soup, osh, cola, box], ['cola'])).removeIds, ['cola']);
   const p = ok(plan([soup, osh, cola, box], ['soup'])); assert.equal(p.diffSom, -32_000); assert.equal(p.create.find(l => l.productId === 'pk')?.quantity, 1);
 });
+test('two lines of one box (dishes were added to an open order): only the boxes that are still needed are paid for', () => {
+  const box = (id: string) => dish(id, 2_000, 1, { productId: 'pk', packaging: true });
+  const soup = dish('soup', 30_000, 1, { packagingProductId: 'pk' }); const more = dish('more', 30_000, 1, { packagingProductId: 'pk' });
+  const p = ok(plan([soup, box('b1'), more, box('b2')], ['more']));
+  assert.equal(p.diffSom, -32_000); assert.deepEqual([...p.removeIds].sort(), ['b1', 'b2', 'more']);
+  assert.deepEqual(p.create.map(l => [l.productId, l.quantity]), [['pk', 1]]);
+});
 test('the platform fee hidden in the prices follows the lines', () => {
   const p = ok(plan([dish('a', 11_000, 2, { baseUnitSom: 10_000 }), dish('b', 5_500, 1, { baseUnitSom: 5_000 })], ['b'], { a: 1 }));
   assert.equal(p.diffSom, -16_500); assert.equal(p.feeDeltaSom, -1_500);

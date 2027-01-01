@@ -32,16 +32,19 @@ export function isCourierOnline(c: OnlineCheckInput, now = new Date()): boolean 
 export interface ActiveDeliverySummary {
   restaurantId: string;
   status: string;
+  /** The next order lies on this one's way (same-way.ts). */
+  sameWay: boolean;
 }
 
 /**
  * Whether this courier can accept one more delivery from `nextRestaurantId`.
  * Decision 20: at most 2 active orders, from the SAME restaurant, and only before pressing "Taomni oldim" (ASSIGNED).
+ * Since 2026-12-27 also only when both customers are on one way.
  */
 export function canTakeAnotherDelivery(active: readonly ActiveDeliverySummary[], nextRestaurantId: string): boolean {
   if (active.length === 0) return true;
   if (active.length >= MAX_CONCURRENT_DELIVERIES) return false;
-  return active.every(d => d.restaurantId === nextRestaurantId && d.status === 'ASSIGNED');
+  return active.every(d => d.restaurantId === nextRestaurantId && d.status === 'ASSIGNED' && d.sameWay);
 }
 
 export interface GpsAssessment {

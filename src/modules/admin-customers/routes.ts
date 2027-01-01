@@ -3,11 +3,13 @@ import { z } from 'zod';
 import { adminAppEnabled } from '../../lib/features.js';
 import { requireAdminSession } from '../admin-auth/routes.js';
 import { notifyAdmins } from '../admin-platform/service.js';
+import { customerDirectory, customerProfile } from './directory.js';
 import { customerDetail, listCustomers, recordStrike, revokeStrike, setCustomerBlock } from '../customer-strikes/service.js';
 
 const idParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/) }).strict();
 const strikeParams = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/), strikeId: z.string().regex(/^[A-Za-z0-9_-]{1,40}$/) }).strict();
 const searchQuery = z.object({ q: z.string().max(80).optional() }).strict();
+const directoryQuery = z.object({ q: z.string().max(80).optional(), filter: z.enum(['ALL', 'CASH_OFF', 'BLOCKED']).default('ALL'), offset: z.coerce.number().int().min(0).max(100_000).default(0) }).strict();
 const noteSchema = z.object({ note: z.string().max(1000) }).strict();
 const strikeSchema = z.object({ note: z.string().max(1000), orderCode: z.string().max(20).optional() }).strict();
 
@@ -34,6 +36,16 @@ export async function adminCustomersRoutes(app: FastifyInstance): Promise<void> 
     await requireAdminSession(request);
     const q = searchQuery.parse(request.query);
     return { customers: await listCustomers(q.q) };
+  });
+
+  // DS Admin for Windows: every customer with what they ordered; and one customer's numbers and places (also for "Yangi buyurtma").
+  app.get('/customers/directory', async request => {
+    await requireAdminSession(request);
+    return customerDirectory(directoryQuery.parse(request.query));
+  });
+  app.get('/customers/:id/profile', async (request, reply) => {
+    await requireAdminSession(request);
+    return await customerProfile(idParams.parse(request.params).id) ?? reply.code(404).send({ error: 'NOT_FOUND' });
   });
 
   app.get('/customers/:id', async (request, reply) => {

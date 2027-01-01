@@ -1,6 +1,7 @@
 import { db } from '../../lib/db.js';
 import { planStaffTransition, type StaffAction } from './workflow.js';
 import { actorChannel, actorLabel, isActorOf, restaurantScope, type StaffActor } from './actor.js';
+import { ADDITION_SEEN_MS, acknowledgeAdditions, additionWaiting } from '../orders/additions.js';
 import { advanceTaxiWhenReady, scheduleTaxiWhenPreparing } from '../taxi/service.js';
 import { feeOnCardSom } from '../courier/door-fare.js';
 import { scheduleCourierForOrder } from '../courier/dispatch.js';
@@ -45,6 +46,9 @@ export async function takeStaffAction(input: StaffActor & {
   const channel = actorChannel(input);
   if (input.actorSystemId !== undefined && input.action === 'MARK_READY') throw new Error('RUXSAT_YOQ'); // READY is never automatic
   return db.$transaction(async tx => {
+    // Locked before it is read (the update below takes the same lock): dishes added in this very moment change the sum and may call a courier, and both
+    // are handed on from this row to the courier.
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${input.orderId} FOR NO KEY UPDATE`;
     const order = await tx.order.findUnique({
       where: { id: input.orderId },
       include: { restaurant: { select: { id: true, staffTelegramUserId: true } }, payment: true },
@@ -89,6 +93,13 @@ export async function takeStaffAction(input: StaffActor & {
     if (updated.count !== 1) return { changed: false, status: 'STALE' };
     // "Tayyor" while the customer still decides about a dish that ran out: the food is not what it will be. Checked after the row is locked.
     if (input.action === 'MARK_READY' && await shortageOpen(tx, order.id)) throw new Error('HOLAT_ORALIQDA_OZGARDI');
+    // The same for dishes that were added and that nobody has accepted: the bag would leave without them.
+    // An administrator and the Telegram buttons have no "Qabul qildim": there "Tayyor" says both, unless the dishes came only this second.
+    if (input.action === 'MARK_READY') {
+      const app = input.actorRestaurantId !== undefined && input.actedByAdmin === undefined;
+      if (await additionWaiting(tx, order.id, app ? undefined : new Date(now.getTime() - ADDITION_SEEN_MS))) throw new Error('HOLAT_ORALIQDA_OZGARDI');
+      await acknowledgeAdditions(tx, order.id, now);
+    }
     if (input.action === 'START_PREPARING') {
       const courier = await scheduleCourierForOrder(tx, order, 'PREPARING', now);
       if (!courier.handled) {

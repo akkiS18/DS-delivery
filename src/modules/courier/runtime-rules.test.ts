@@ -22,14 +22,15 @@ test('isCourierOnline: active, online, and pinged within 2 minutes', () => {
 
 test('canTakeAnotherDelivery: up to 2 from the same restaurant before Taomni oldim', () => {
   assert.equal(canTakeAnotherDelivery([], 'rest-1'), true);
-  assert.equal(canTakeAnotherDelivery([{ restaurantId: 'rest-1', status: 'ASSIGNED' }], 'rest-1'), true);
-  assert.equal(canTakeAnotherDelivery([{ restaurantId: 'rest-1', status: 'ASSIGNED' }], 'rest-2'), false);
-  assert.equal(canTakeAnotherDelivery([{ restaurantId: 'rest-1', status: 'PICKED_UP' }], 'rest-1'), false);
+  assert.equal(canTakeAnotherDelivery([{ restaurantId: 'rest-1', status: 'ASSIGNED', sameWay: true }], 'rest-1'), true);
+  assert.equal(canTakeAnotherDelivery([{ restaurantId: 'rest-1', status: 'ASSIGNED', sameWay: true }], 'rest-2'), false);
+  assert.equal(canTakeAnotherDelivery([{ restaurantId: 'rest-1', status: 'ASSIGNED', sameWay: false }], 'rest-1'), false, 'the other end of the town');
+  assert.equal(canTakeAnotherDelivery([{ restaurantId: 'rest-1', status: 'PICKED_UP', sameWay: true }], 'rest-1'), false);
   assert.equal(
     canTakeAnotherDelivery(
       [
-        { restaurantId: 'rest-1', status: 'ASSIGNED' },
-        { restaurantId: 'rest-1', status: 'ASSIGNED' },
+        { restaurantId: 'rest-1', status: 'ASSIGNED', sameWay: true },
+        { restaurantId: 'rest-1', status: 'ASSIGNED', sameWay: true },
       ],
       'rest-1',
     ),

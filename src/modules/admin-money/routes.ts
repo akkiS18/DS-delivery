@@ -109,6 +109,7 @@ export async function adminMoneyRoutes(app: FastifyInstance): Promise<void> {
     if (r.result === 'NOT_FOUND') return reply.code(404).send({ error: 'NOT_FOUND' });
     if (r.result === 'NO_POOL_CARD') return reply.code(409).send({ error: 'NO_POOL_CARD' });
     if (r.result === 'OPEN_PAYMENTS') return reply.code(409).send({ error: 'OPEN_PAYMENTS', name: r.name, count: r.count });
+    if (r.result === 'MANUAL_MODE') return reply.code(409).send({ error: 'MANUAL_MODE', name: r.name }); // nothing was switched: the app must not say it was
     return { ok: true, result: r.result, name: r.name };
   });
 }

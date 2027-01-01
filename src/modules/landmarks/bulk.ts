@@ -2,7 +2,7 @@ import { AREA, KINDS, NOTE_RADIUS_METERS, distanceMeters, inArea, isKind, type L
 
 export const MAX_LANDMARKS = 1000;
 export const DUPLICATE_RADIUS_METERS = 150;
-export const TOWN_CENTER = { lat: 40.0304, lng: 65.6672 } as const;
+export { TOWN_CENTER } from './geo.js';
 
 export const KIND_LABELS: Record<LandmarkKind, string> = {
   MARKET: 'Bozor',

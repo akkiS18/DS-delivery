@@ -205,6 +205,14 @@ test('pool: turnover levels, the 70/90 warnings in "Diqqat", and switching a res
   assert.equal((await db.restaurant.findUniqueOrThrow({ where: { id: created.restaurant } })).collectsToPlatform, true, 'refused: nothing changed');
   await db.payment.update({ where: { id: open.id }, data: { status: 'EXPIRED' } });
   assert.equal((await api('POST', '/pool/collect', { slug, on: false })).json().result, 'CHANGED');
+
+  // A restaurant that checks its own money is refused, and the answer says so: "ok" here would show a switch that was never made.
+  await db.restaurant.update({ where: { id: created.restaurant }, data: { manualPaymentCheck: true } });
+  const manual = await api('POST', '/pool/collect', { slug, on: true });
+  assert.equal(manual.statusCode, 409);
+  assert.equal(manual.json().error, 'MANUAL_MODE');
+  assert.equal((await db.restaurant.findUniqueOrThrow({ where: { id: created.restaurant } })).collectsToPlatform, false, 'refused: nothing changed');
+  await db.restaurant.update({ where: { id: created.restaurant }, data: { manualPaymentCheck: false } });
 });
 
 test('platform card edit: rename (validated, audited) and switching a card off/on (only approved cards; history kept)', async () => {

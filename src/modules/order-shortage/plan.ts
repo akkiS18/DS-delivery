@@ -61,9 +61,10 @@ export function planChange(input: {
       if (p) next.push({ productId: id, name: p.name, unitSom: p.unitSom, baseUnitSom: p.baseUnitSom, quantity });
     }
     if (input.add.length > 0 || cost(next) <= cost(wrap)) {
-      const same = (w: OldLine) => next.some(x => x.productId === w.productId && x.quantity === w.quantity);
+      // Dishes added to an open order bring a packaging line of their own: several lines of one box are always replaced by the one that is needed now.
+      const same = (w: OldLine) => wrap.filter(o => o.productId === w.productId).length === 1 && next.some(x => x.productId === w.productId && x.quantity === w.quantity);
       removeIds.push(...wrap.filter(w => !same(w)).map(w => w.id));
-      create.push(...next.filter(x => !wrap.some(w => w.productId === x.productId && w.quantity === x.quantity)));
+      create.push(...next.filter(x => !wrap.some(w => w.productId === x.productId && same(w))));
     }
   }
   const gone = input.lines.filter(l => removeIds.includes(l.id));

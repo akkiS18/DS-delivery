@@ -1,6 +1,7 @@
 import { memo, startTransition, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Search, Star, UtensilsCrossed, X } from 'lucide-react';
 import { ActiveOrderStrip } from '../components/ActiveOrderStrip';
+import { PreparedOrders } from '../components/PreparedOrders';
 import { AddressChip } from '../components/AddressChip';
 import { BannerCarousel } from '../components/BannerCarousel';
 import { CottonPattern } from '../components/CottonPattern';
@@ -181,6 +182,7 @@ export function Home({ go }: { go: (r: Route) => void }) {
       <div className="page">
       {/* Not while an order is on its way: the icon opens a separate copy of the app, and the order would seem to be gone there. */}
       {!active && !ordered && <InstallCard />}
+      {!active && <PreparedOrders go={go} />}
       {!active && <ActiveOrderStrip go={go} onActive={setOrdered} />}
       {!active && <BannerCarousel go={go} config={config} />}
 

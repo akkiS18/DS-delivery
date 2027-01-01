@@ -16,6 +16,7 @@ import type { LatLng } from './geo.js';
 import { loadBalancesForCouriers, recordTaxiFallbackExpenseTx } from './ledger.js';
 import { priceDelivery } from './quote.js';
 import { COURIER_STALE_MS } from './runtime-rules.js';
+import { isSameWay } from './same-way.js';
 import { loadCourierSettings } from './settings.js';
 import { switchOffIfMissedOffers } from './watchdog.js';
 
@@ -290,6 +291,10 @@ export async function runCourierDispatchCycle(
               code: true,
               status: true,
               restaurantId: true,
+              customerId: true,
+              addressText: true,
+              deliveryLat: true,
+              deliveryLng: true,
               taxiCompanyId: true,
               createdViaBot: true,
               paymentIsTest: true,
@@ -331,7 +336,7 @@ export async function runCourierDispatchCycle(
         ? await Promise.all([
             tx.courierDelivery.findMany({
               where: { courierId: { in: courierIds }, status: { in: ['ASSIGNED', 'PICKED_UP'] } },
-              select: { courierId: true, status: true, order: { select: { restaurantId: true } } },
+              select: { courierId: true, status: true, order: { select: { restaurantId: true, customerId: true, addressText: true, deliveryLat: true, deliveryLng: true } } },
             }),
             tx.courierOffer.findMany({
               where: { courierId: { in: courierIds }, status: 'PENDING', expiresAt: { gt: now }, delivery: { status: 'OFFERED' } },
@@ -346,10 +351,14 @@ export async function runCourierDispatchCycle(
         : [[], [], new Map()];
 
       const pendingSet = new Set(pendingOffers.map(p => p.courierId));
+      const summaries = await Promise.all(activeDeliveries.map(async a => ({
+        courierId: a.courierId,
+        restaurantId: a.order.restaurantId,
+        status: a.status,
+        sameWay: a.order.restaurantId === ord.restaurantId && await isSameWay(ord.restaurant, a.order, ord),
+      })));
       const candidates: DispatchCandidate[] = onlineCouriers.map(c => {
-        const active = activeDeliveries
-          .filter(a => a.courierId === c.id)
-          .map(a => ({ restaurantId: a.order.restaurantId, status: a.status }));
+        const active = summaries.filter(a => a.courierId === c.id);
         const bal = balances.get(c.id);
         return {
           id: c.id,

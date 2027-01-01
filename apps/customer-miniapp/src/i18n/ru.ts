@@ -160,6 +160,10 @@ export const RU: Record<string, string> = {
   '{n} m': '{n} м',
   'Joyni belgilang…': 'Укажите точку…',
   'Shu yerga yetkazamiz': 'Доставим сюда',
+  'Uyingizni belgilang': 'Отметьте свой дом',
+  'Taxminan shu yer': 'Примерно здесь',
+  'Taxminan shu yer: {name}. Belgini uyingiz ustiga suring yoki shu joyni saqlang.': 'Примерно здесь: {name}. Передвиньте метку на свой дом или сохраните это место.',
+  'Bu joyni topa olmadik. „Joylashuvim“ tugmasini bosing yoki xaritani surib, belgini uyingiz ustiga qo‘ying.': 'Мы не нашли это место. Нажмите кнопку „Моё местоположение“ или передвиньте карту, чтобы метка встала на ваш дом.',
   'Mos joy topilmadi': 'Подходящих мест не найдено',
   'Manzil (qo‘lda yozish)': 'Адрес (ввести вручную)',
   'Xaritadan qo‘lda belgilash': 'Указать на карте вручную',
@@ -906,4 +910,11 @@ export const RU: Record<string, string> = {
   'Shu tugma': 'Эта кнопка',
   'Telegramni ochish': 'Открыть Telegram',
   'Buyurtma xabarlari Telegramga keladi, buyurtmalaringiz boshqa qurilmada ham ko‘rinadi.': 'Сообщения о заказе придут в Telegram, а заказы будут видны и на другом устройстве.',
+  // ---- an order the administrator put together
+  'Siz uchun buyurtma tayyorlandi': 'Для вас подготовлен заказ',
+  'Jami, naqd': 'Итого, наличными',
+  'O‘zingiz olib ketasiz': 'Вы заберёте сами',
+  'Tasdiqlayman': 'Подтверждаю',
+  'Narx o‘zgardi. Yangisini tayyorlab beramiz.': 'Цена изменилась. Мы подготовим новый заказ.',
+  'Tasdiqlaganingizdan keyin restoran tayyorlashni boshlaydi.': 'После вашего подтверждения ресторан начнёт готовить.',
 };

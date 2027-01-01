@@ -140,6 +140,7 @@ export const orderSelect = {
   id: true, code: true, status: true, totalSom: true, createdAt: true, updatedAt: true, deliveryMode: true, readyAt: true,
   preparingStartedAt: true, paymentVerifiedAt: true, prepChosenMinutes: true,
   shortages: { select: { status: true, answeredAt: true } },
+  additions: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } },
   restaurant: { select: { id: true, name: true, pickupPhone: true } },
   payment: { select: { method: true, status: true, matchedAt: true } },
   taxiDispatches: { orderBy: { attemptNo: 'desc' }, take: 1, select: { status: true, dispatchedAt: true, updatedAt: true, taxiCompany: { select: { name: true } } } },
@@ -169,7 +170,8 @@ function restaurantWaitingSince(o: OrderRow): Date | null {
   if (o.status === 'PAYMENT_PENDING' && (method === 'CASH' || method === CARD_MANUAL)) return o.createdAt;
   if (o.status === 'PAYMENT_MATCHED_UNVERIFIED') return o.payment?.matchedAt ?? o.updatedAt;
   if (o.status === 'PAYMENT_CONFIRMED') return o.paymentVerifiedAt ?? o.updatedAt;
-  if (o.status === 'PREPARING' && o.prepChosenMinutes === null) return o.preparingStartedAt ?? o.paymentVerifiedAt ?? o.updatedAt;
+  // Dishes added to an accepted order wait from the moment they were added, not from the start of cooking.
+  if (o.status === 'PREPARING' && o.prepChosenMinutes === null) return o.additions?.[0]?.createdAt ?? o.preparingStartedAt ?? o.paymentVerifiedAt ?? o.updatedAt;
   return null;
 }
 

@@ -21,6 +21,7 @@ import { restaurantTelegramEnabled, taxiTelegramEnabled } from './lib/features.j
 import { startBotPaymentNotifier } from './bot/notify.js';
 import { startRestaurantOrderNotifier } from './bot/restaurant-notify.js';
 import { deliverSupportNotifications, refreshAdminMessages, startSupportNotifier } from './bot/support-notify.js';
+import { startPreparedOrderNotifier } from './bot/prepared-orders.js';
 import { setSupportSync } from './modules/admin-support/service.js';
 import { startTaxiDispatcher } from './modules/taxi/worker.js';
 import { startCourierDispatcher } from './modules/courier/worker.js';
@@ -54,6 +55,7 @@ let stopRestaurantNotifier: (() => void) | undefined;
 let stopTaxiDispatcher: (() => void) | undefined;
 let stopCourierDispatcher: (() => void) | undefined;
 let stopSupportNotifier: (() => void) | undefined;
+let stopPreparedOrders: (() => void) | undefined;
 let stopAttentionNotifier: (() => void) | undefined;
 let botStarted = false;
 let taxiBotStarted = false;
@@ -104,6 +106,7 @@ const shutdown = createShutdown(() => [
   { name: 'taxi-dispatcher', run: () => stopTaxiDispatcher?.() },
   { name: 'courier-dispatcher', run: () => stopCourierDispatcher?.() },
   { name: 'support-notifier', run: () => stopSupportNotifier?.() },
+  { name: 'prepared-orders', run: () => stopPreparedOrders?.() },
   { name: 'attention-notifier', run: () => stopAttentionNotifier?.() },
   { name: 'card-notifier', run: () => stopCardNotifier?.() },
   { name: 'receipt-retention', run: () => stopReceiptRetention?.() },
@@ -172,6 +175,7 @@ try {
     stopCourierDispatcher = startCourierDispatcher(app.log);
     app.log.info('Courier dispatch worker started (DB-backed)');
     stopSupportNotifier = startSupportNotifier(clientBot);
+    stopPreparedOrders = startPreparedOrderNotifier(clientBot);
     app.log.info('Support ticket notifier started');
     // DS Admin app: after a ticket changes in the app, edit the admins' Telegram copies and send what is pending right away.
     setSupportSync(async ticketId => { await refreshAdminMessages(adminBot, ticketId); await deliverSupportNotifications(adminBot); });

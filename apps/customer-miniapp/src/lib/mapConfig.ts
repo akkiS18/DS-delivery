@@ -8,6 +8,13 @@ export type MapState = 'loading' | 'ready' | 'failed';
 /** Ziyovuddin town centre (OpenStreetMap, 2026-11-09): where the map opens when the customer has not chosen a place yet. */
 export const TOWN_CENTER: LatLng = { lat: 40.0304, lng: 65.6672 };
 
+/**
+ * A point somebody chose, or null. The very middle of the town is where the map opens, so it is what an address got when the pin was never moved
+ * (two customers on 2026-12-27, and the courier drove to the wrong place). The server keeps the same rule (src/modules/landmarks/geo.ts).
+ */
+export const chosenPoint = (p: LatLng | null): LatLng | null =>
+  (p && Math.abs(p.lat - TOWN_CENTER.lat) < 1e-6 && Math.abs(p.lng - TOWN_CENTER.lng) < 1e-6 ? null : p);
+
 /** Paxtachi district with a small margin: [west, south, east, north]. The map cannot be dragged outside it and the offline file covers only it. */
 export const MAP_BOUNDS: readonly [number, number, number, number] = [65.14, 39.69, 65.85, 40.19];
 

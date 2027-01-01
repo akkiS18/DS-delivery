@@ -42,6 +42,7 @@ const REPORT_ORDER_SELECT = {
   taxiDispatches: { orderBy: { attemptNo: 'asc' }, select: { deliveredAt: true } },
   courierDeliveries: { orderBy: { createdAt: 'desc' }, take: 1, select: { deliveredAt: true } },
   events: { where: { action: UNPAID_CANCELLED }, select: { action: true, details: true } },
+  rating: { select: { stars: true } },
 } satisfies Prisma.OrderSelect;
 
 function buildWhere(range: { from: string; to: string } | null, restaurantId: string | null): Prisma.OrderWhereInput {

@@ -130,7 +130,9 @@ export interface TicketThread {
   /** `items` = "2× Oş, 1× Çoy"; empty for a general question. */
   order: { code: string; status: string; totalSom: number; restaurantName: string; items: string };
   /** `earlierOrders` = orders delivered before this one (before now for a general question): this one is number earlierOrders + 1. */
-  customer: { name: string | null; phone: string | null; viaApp: boolean; earlierOrders: number };
+  /** Who asks: an unfinished conversation can be taken over. */
+  me: string;
+  customer: { id: string; name: string | null; phone: string | null; viaApp: boolean; earlierOrders: number };
   /** When the customer last opened the conversation in the app; null = never, or the customer only uses the Telegram chat. */
   customerSeenAt: string | null;
   messages: ThreadMessage[];
@@ -172,7 +174,8 @@ export async function ticketThread(adminId: string, ticketId: string): Promise<T
     ticket: { ...row, resolvedAt: t.resolvedAt?.toISOString() ?? null },
     order: t.order ? { code: t.order.code, status: t.order.status, totalSom: t.order.totalSom, restaurantName: t.order.restaurant.name, items: t.order.items.map(i => `${i.quantity}× ${i.name}`).join(', ') }
       : { code: NO_ORDER_CODE, status: "", totalSom: 0, restaurantName: NO_ORDER_NAME, items: '' },
-    customer: { name: t.customer.displayName, phone: t.customer.phone, viaApp: t.customer.telegramUserId === null, earlierOrders },
+    me: adminId,
+    customer: { id: t.customerId, name: t.customer.displayName, phone: t.customer.phone, viaApp: t.customer.telegramUserId === null, earlierOrders },
     customerSeenAt: t.customerSeenAt?.toISOString() ?? null,
     messages: [
       ...(t.message ? [{ id: `first-${t.id}`, from: 'CUSTOMER' as const, text: t.message, at: t.createdAt.toISOString(), byName: null, failed: false, deleted: false }] : []), // empty = an administrator wrote first

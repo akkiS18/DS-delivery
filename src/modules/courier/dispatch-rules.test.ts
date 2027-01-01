@@ -34,17 +34,17 @@ test('pickNearestCandidate: picks nearest eligible online courier and skips trie
   const otherRest = cand('c-other', {
     lastLat: 40.0251,
     lastLng: 65.660,
-    activeDeliveries: [{ restaurantId: 'rest-2', status: 'ASSIGNED' }],
+    activeDeliveries: [{ restaurantId: 'rest-2', status: 'ASSIGNED', sameWay: true }],
   });
   const pickedUp = cand('c-picked', {
     lastLat: 40.0251,
     lastLng: 65.660,
-    activeDeliveries: [{ restaurantId: 'rest-1', status: 'PICKED_UP' }],
+    activeDeliveries: [{ restaurantId: 'rest-1', status: 'PICKED_UP', sameWay: true }],
   });
   const batchOk = cand('c-batch', {
     lastLat: 40.030,
     lastLng: 65.660,
-    activeDeliveries: [{ restaurantId: 'rest-1', status: 'ASSIGNED' }],
+    activeDeliveries: [{ restaurantId: 'rest-1', status: 'ASSIGNED', sameWay: true }],
   });
 
   const first = pickNearestCandidate({

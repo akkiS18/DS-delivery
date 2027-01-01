@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from '
 import { ArrowLeft, Check, MapPin, RotateCw } from 'lucide-react';
 import { t } from '../i18n';
 import { locateBest } from '../lib/locate';
-import { roundPoint, type LatLng, type MapState } from '../lib/mapConfig';
+import { chosenPoint, roundPoint, type LatLng, type MapState } from '../lib/mapConfig';
 import { pushBackHandler } from '../lib/telegram';
 import { hasErrors, validateAddress } from '../lib/validation';
 import { FlowButton, FlowLink } from './Flow';
@@ -93,7 +93,8 @@ function OfflineAddressFallback({ value, addressText, saving, onSave, onCancel, 
   );
 }
 
-export function LocationPicker(props: LocationPickerProps) {
+export function LocationPicker(given: LocationPickerProps) {
+  const props = { ...given, value: chosenPoint(given.value) }; // an address saved by an older app may still hold the middle of the town
   const [failed, setFailed] = useState(false);
 
   if (failed) return <OfflineAddressFallback {...props} onRetry={() => { setFailed(false); props.onState?.('loading'); }} />;

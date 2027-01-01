@@ -78,6 +78,7 @@ model Restaurant {
   promotions          Promotion[]
   banners             Banner[]
   // Company dispatch pickup site
+  prepared                   PreparedOrder[]
 }
 
 model Category {
@@ -237,6 +238,7 @@ model Customer {
   guestSessions  GuestSession[]
   linkAttempts   TelegramLinkAttempt[]
   strikes        CustomerStrike[]
+  prepared       PreparedOrder[]
   /// Admin block (owner decision 2026-10-30): the customer cannot order at all. Five active strikes block as well (customer-strikes/service.ts).
   blockedAt      DateTime?       @db.Timestamptz(3)
   blockedBy      String?
@@ -412,6 +414,10 @@ model Order {
   rating                     OrderRating?
   chats                      RestaurantChat[]
   shortages                  OrderShortage[]
+  additions                  OrderAddition[]
+  /// DS Admin "Yangi buyurtma": the administrator who put it together for the customer; null = the customer ordered.
+  createdByAdminTelegramId   String?
+  prepared                   PreparedOrder?
   refundRequests             RefundRequest[]
   commission                 CommissionEntry?
   customerStrikes            CustomerStrike[]
@@ -454,8 +460,54 @@ model OrderItem {
   baseUnitSom  Int?
   // Stage 4B-2: a consented price revision replaces the lines; old lines are kept, only marked superseded.
   supersededAt DateTime? @db.Timestamptz(3)
+  /// The later checkout that brought this line into an open order; null = it was there from the start.
+  /// Written by hand by an administrator (not on the menu; productId is null).
+  custom       Boolean   @default(false)
+  additionId   String?
+  addition     OrderAddition? @relation(fields: [additionId], references: [id], onDelete: SetNull)
 
   @@index([orderId])
+  @@index([additionId])
+}
+
+/// Dishes of a second cash checkout put into the customer's open order instead of a new one (owner 2026-12-28, orders/add-to-open.ts).
+/// checkoutKey = the key of that second checkout (a repeated tap adds nothing twice); acknowledgedAt = the kitchen accepted the added dishes.
+model OrderAddition {
+  id             String      @id @default(cuid())
+  orderId        String
+  order          Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  checkoutKey    String      @unique
+  addedSom       Int
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  acknowledgedAt DateTime?   @db.Timestamptz(3)
+  items          OrderItem[]
+
+  @@index([orderId, createdAt])
+}
+
+/// A cash order an administrator put together and the customer has not agreed to yet (admin-new-order). No order exists and the restaurant sees nothing until
+/// CONFIRMED. status: WAITING | CONFIRMED | DECLINED | CANCELLED; WAITING past expiresAt = expired.
+model PreparedOrder {
+  id             String     @id @default(cuid())
+  checkoutKey    String     @unique
+  customerId     String
+  customer       Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  restaurantId   String
+  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  createdBy      String
+  status         String     @default("WAITING")
+  input          Json
+  lines          Json
+  totalSom       Int
+  deliveryFeeSom Int?
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
+  expiresAt      DateTime   @db.Timestamptz(3)
+  answeredAt     DateTime?  @db.Timestamptz(3)
+  orderId        String?    @unique
+  order          Order?     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, status])
+  @@index([status, expiresAt])
 }
 
 // Stage 4B-2 - restaurant-proposed price change that needs explicit customer consent.
@@ -1623,7 +1675,7 @@ model CourierDelivery {
   noShowLat          Float?
   noShowLng          Float?
   noShowDistanceM    Int?
-  /// Three digits the restaurant tells the courier; he types them at "Taomni oldim". New for every assignment.
+  /// Not used since 2026-12-30 (the restaurant's code for the courier was removed): new assignments write NULL, old rows keep theirs.
   handoverCode       String?
   /// K8 watchdog stamps (one alert per silence episode / per late phase).
   silentAlertedAt       DateTime?   @db.Timestamptz(3)
@@ -1692,7 +1744,7 @@ model CourierLedgerEntry {
   id                  String           @id @default(cuid())
   courierId           String
   courier             Courier          @relation(fields: [courierId], references: [id], onDelete: Restrict)
-  /// DELIVERY_CARD | DELIVERY_CASH | DELIVERY_NO_SHOW | CASH_HANDOVER | PAYOUT | LOST_ORDER (K8)
+  /// DELIVERY_CARD | DELIVERY_CASH | DELIVERY_NO_SHOW | CASH_HANDOVER (money from the courier, a top-up too) | PAYOUT | LOST_ORDER (K8)
   kind                String
   deliveryId          String?
   delivery            CourierDelivery? @relation(fields: [deliveryId], references: [id], onDelete: Restrict)

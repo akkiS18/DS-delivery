@@ -4,7 +4,7 @@ import { apiOrigin, isAndroidApp } from './platform';
 import { dropGuestToken, getGuestToken } from './session';
 import { getInitData } from './telegram';
 import { ensureWebSession, renewWebSession, WEB_HEADERS } from './webSession';
-import type { HomeFare, PublicPricing, FeedbackChat, FeedbackOptions, FeedbackThread, Address, AppConfig, Banner, LinkStatus, MenuResponse, OrderSummary, OrderView, ShortageChange, ShortageQuote, Profile, QuoteResponse, ReservationView, Restaurant, ReviewsResponse, SearchResponse, TaxiOption, TicketSummary, TicketThread } from './types';
+import type { HomeFare, PublicPricing, FeedbackChat, FeedbackOptions, FeedbackThread, Address, AppConfig, Banner, LinkStatus, MenuResponse, OrderSummary, OrderView, PreparedOrder, ShortageChange, ShortageQuote, Profile, QuoteResponse, ReservationView, Restaurant, ReviewsResponse, SearchResponse, TaxiOption, TicketSummary, TicketThread } from './types';
 import type { Landmark } from './landmarks';
 
 export { ApiError };
@@ -135,6 +135,9 @@ export const api = {
   },
   taxiCompanies: (signal?: AbortSignal) => request<{ companies: TaxiOption[] }>('/taxi-companies', { signal }),
   createOrder: (body: CheckoutBody) => request<{ order: OrderView; replayed: boolean }>('/orders', { method: 'POST', body }),
+  preparedOrders: () => request<{ prepared: PreparedOrder[] }>('/prepared-orders'),
+  confirmPrepared: (id: string) => request<{ order: OrderView }>(`/prepared-orders/${encodeURIComponent(id)}/confirm`, { method: 'POST' }),
+  declinePrepared: (id: string) => request<{ ok: true }>(`/prepared-orders/${encodeURIComponent(id)}/decline`, { method: 'POST' }),
   orders: (signal?: AbortSignal) => request<{ orders: OrderSummary[] }>('/orders', { signal }),
   order: (id: string, signal?: AbortSignal) => request<{ order: OrderView }>(`/orders/${encodeURIComponent(id)}`, { signal }),
   /** answer = why (optional); `note` only for an unpaid order's "Boshqa sabab". */

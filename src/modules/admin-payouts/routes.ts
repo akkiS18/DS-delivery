@@ -6,7 +6,7 @@ import { NO_CONTACT, restaurantContacts } from '../admin-money/contacts.js';
 import { notifyAdmins } from '../admin-platform/service.js';
 import { setPayoutCard } from './payout-card.js';
 import { parseOptionalDateRange } from '../admin-today/history-query.js';
-import { MAX_DAYS, isDateKey, markPayoutPaid, payoutDayDetail, payoutReport, unmarkPayoutPaid } from './service.js';
+import { MAX_DAYS, isDateKey, markPayoutPaid, payoutDayDetail, payoutMarkers, payoutReport, unmarkPayoutPaid } from './service.js';
 
 const listQuery = z.object({
   days: z.coerce.number().int().min(1).max(MAX_DAYS).default(7),
@@ -35,10 +35,15 @@ export async function adminPayoutsRoutes(app: FastifyInstance): Promise<void> {
     const q = listQuery.parse(request.query);
     const range = parseOptionalDateRange(q.from, q.to) ?? undefined;
     const report = await payoutReport(q.days, new Date(), undefined, range);
-    const contacts = await restaurantContacts(report.days.flatMap(d => d.restaurants.map(r => r.restaurantId)));
+    const [contacts, markers] = await Promise.all([
+      restaurantContacts(report.days.flatMap(d => d.restaurants.map(r => r.restaurantId))),
+      payoutMarkers(report.days.flatMap(d => d.restaurants.filter(r => r.paid).map(r => ({ date: d.date, restaurantId: r.restaurantId })))),
+    ]);
     return {
       ...report,
-      days: report.days.map(d => ({ ...d, restaurants: d.restaurants.map(r => ({ ...r, ...(contacts.get(r.restaurantId) ?? NO_CONTACT) })) })),
+      days: report.days.map(d => ({ ...d, restaurants: d.restaurants.map(r => ({
+        ...r, ...(contacts.get(r.restaurantId) ?? NO_CONTACT), paid: r.paid && { ...r.paid, byName: markers.get(`${d.date}|${r.restaurantId}`) ?? null },
+      })) })),
     };
   });
 
@@ -47,7 +52,8 @@ export async function adminPayoutsRoutes(app: FastifyInstance): Promise<void> {
     const p = dayParams.parse(request.params);
     const d = await payoutDayDetail(p.date, p.restaurantId);
     if (!d) return reply.code(404).send({ error: 'NOT_FOUND' });
-    return { ...d, ...((await restaurantContacts([d.restaurantId])).get(d.restaurantId) ?? NO_CONTACT) };
+    const [contacts, markers] = await Promise.all([restaurantContacts([d.restaurantId]), payoutMarkers(d.paid ? [d] : [])]);
+    return { ...d, ...(contacts.get(d.restaurantId) ?? NO_CONTACT), paid: d.paid && { ...d.paid, byName: markers.get(`${d.date}|${d.restaurantId}`) ?? null } };
   });
 
   // "I transferred it": remembers the amount for that day so it is not paid twice. The platform never moves money.

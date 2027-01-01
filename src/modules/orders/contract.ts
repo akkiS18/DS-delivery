@@ -10,7 +10,7 @@ import { paymentOptions, type PaymentOptions } from '../payment/options.js';
 import { loadFeeConfig } from '../pricing/config.js';
 import { publicPricing, type PublicPricing } from '../pricing/fee.js';
 import { weighedItemsOk } from '../pricing/weight.js';
-import { validateCheckout, type CheckoutIssue, type CheckoutLine, type PlaceOrderInput } from './service.js';
+import { validateCheckout, type CheckoutIssue, type CheckoutLine, type CustomLine, type PlaceOrderInput } from './service.js';
 import { nearbyOf, walkingOffered, type Nearby } from './nearby.js';
 import { pickupAvailable, pickupOpen } from './pickup.js';
 
@@ -116,7 +116,7 @@ async function buildCourierQuote(
 }
 
 /** Price/availability preview without creating anything. Same validation the order creation runs. */
-export async function quoteCheckout(input: z.infer<typeof quoteRequestSchema>, opts: { isTest?: boolean } = {}): Promise<QuoteResponse> {
+export async function quoteCheckout(input: z.infer<typeof quoteRequestSchema> & { custom?: readonly CustomLine[] | undefined }, opts: { isTest?: boolean } = {}): Promise<QuoteResponse> {
   const r = await validateCheckout(db, input);
   const pricing = publicPricing(await loadFeeConfig(db)); // lets the app show the same prices locally while the customer edits the cart
   if (!r.ok) return { ok: false, issues: r.issues, lines: r.lines, totalSom: r.totalSom, baseTotalSom: r.fee.baseTotalSom, pricing };

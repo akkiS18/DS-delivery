@@ -3,6 +3,7 @@ import { db } from '../../lib/db.js';
 import { isPaymentCleared } from '../payment/status.js';
 import { effectiveCommissionSom } from '../commission/waiver.js';
 import { CUSTOMER_SPOKE, isSupportAdmin } from '../support/service.js';
+import { adminDisplayName } from '../admin-support/service.js';
 
 /**
  * DS Admin app, A5a: the daily payout report. READ ONLY: the platform never moves money; this is the number the administrator transfers by hand.
@@ -238,6 +239,17 @@ export async function payoutDayDetail(date: string, restaurantId: string): Promi
     date, restaurantId, name, collectedSom, commissionSom, refundsSom, payableSom: collectedSom - commissionSom - refundsSom,
     paid: mark ? { amountSom: mark.amountSom, at: mark.createdAt.toISOString() } : null, orders, refunds: refundLines,
   };
+}
+
+/** Who marked these days as transferred: "day|restaurantId" -> the administrator's name. Only for the administrators' own screens, never for a restaurant. */
+export async function payoutMarkers(rows: ReadonlyArray<{ date: string; restaurantId: string }>): Promise<Map<string, string>> {
+  if (!rows.length) return new Map();
+  const marks = await db.payoutMark.findMany({
+    where: { revokedAt: null, day: { in: [...new Set(rows.map(r => r.date))] }, restaurantId: { in: [...new Set(rows.map(r => r.restaurantId))] } },
+    select: { restaurantId: true, day: true, markedBy: true },
+  });
+  const names = new Map(await Promise.all([...new Set(marks.map(m => m.markedBy))].map(async id => [id, await adminDisplayName(id)] as const)));
+  return new Map(marks.map(m => [`${m.day}|${m.restaurantId}`, names.get(m.markedBy) ?? '']));
 }
 
 // ---- "I transferred it" ----

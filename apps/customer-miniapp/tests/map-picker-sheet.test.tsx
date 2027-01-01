@@ -67,6 +67,78 @@ import MapPicker from '../src/components/MapPicker';
 
 const flush = () => act(async () => { await new Promise(r => setTimeout(r, 0)); });
 
+const typeAddress = (text: string) => {
+  const field = screen.getByLabelText('Manzil (qo‘lda yozish)') as HTMLInputElement;
+  act(() => field.focus());
+  fireEvent.change(field, { target: { value: text } });
+  return field;
+};
+const save = () => fireEvent.click(screen.getByText('Shu manzilni saqlash'));
+
+describe('only a spot the customer pointed at is saved', () => {
+  beforeEach(() => mock.easeTo.mockClear());
+  afterEach(() => { cleanup(); document.body.style.overflow = ''; vi.unstubAllGlobals(); });
+
+  it('an address no landmark matches: nothing is saved, the GPS button is asked for and then answers', async () => {
+    const onSave = vi.fn();
+    render(<MapPicker value={null} addressText="" onSave={onSave} onCancel={vi.fn()} />);
+    await flush();
+    expect(screen.getByText('Uyingizni belgilang')).toBeTruthy();
+    typeAddress('Navoiy ko‘chasi, 12-uy');
+    save(); save();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toContain('„Joylashuvim“ tugmasini bosing');
+    const button = screen.getByRole('button', { name: 'Joylashuvim' });
+    expect(button.className).toContain('ask');
+
+    vi.stubGlobal('navigator', { ...navigator, geolocation: {
+      watchPosition: (ok: PositionCallback) => { ok({ coords: { latitude: 40.02, longitude: 65.66, accuracy: 8 } } as GeolocationPosition); return 1; },
+      clearWatch: () => undefined, getCurrentPosition: () => undefined,
+    } });
+    fireEvent.click(button);
+    expect(button.className).not.toContain('ask');
+    save();
+    expect(onSave).toHaveBeenCalledWith({ addressText: 'Navoiy ko‘chasi, 12-uy', lat: 40.02, lng: 65.66 });
+  });
+
+  it('a place named in the address is shown first and saved by the next press, with the customer’s own words', async () => {
+    const onSave = vi.fn();
+    render(<MapPicker value={null} addressText="" onSave={onSave} onCancel={vi.fn()} />);
+    await flush();
+    typeAddress('bozor yonida 3-uy');
+    save();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(mock.easeTo).toHaveBeenCalledWith(expect.objectContaining({ center: [65.668, 40.031] }));
+    expect(screen.getByText('Taxminan shu yer')).toBeTruthy();
+    save();
+    expect(onSave).toHaveBeenCalledWith({ addressText: 'bozor yonida 3-uy', lat: 40.031, lng: 65.668 });
+  });
+
+  it('a guess does not outlive the words it came from', async () => {
+    const onSave = vi.fn();
+    render(<MapPicker value={null} addressText="bozor yonida" onSave={onSave} onCancel={vi.fn()} />);
+    await flush();
+    expect(screen.getByText('Taxminan shu yer')).toBeTruthy(); // the written address was looked up on opening
+    const field = typeAddress('Navoiy ko‘chasi, 12-uy');
+    act(() => field.blur());
+    expect(screen.getByText('Uyingizni belgilang')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Joylashuvim' }).className).toContain('ask');
+    save();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('a spot the customer marked is not moved by the words', async () => {
+    const onSave = vi.fn();
+    render(<MapPicker value={{ lat: 40.05, lng: 65.7 }} addressText="" onSave={onSave} onCancel={vi.fn()} />);
+    await flush();
+    const field = typeAddress('bozor yonida');
+    act(() => field.blur());
+    expect(mock.easeTo).not.toHaveBeenCalled();
+    save();
+    expect(onSave).toHaveBeenCalledWith({ addressText: 'bozor yonida', lat: 40.05, lng: 65.7 });
+  });
+});
+
 describe('MapPicker full-screen Yandex-style sheet', () => {
   beforeEach(() => {
     mock.easeTo.mockClear();

@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { AlertTriangle, CarFront, ChefHat, ChevronRight, Clock3, CreditCard, Footprints, History, MessageCircle, PackageCheck, ReceiptText, ShoppingBag, Truck, type LucideIcon } from 'lucide-react';
 import { OrdersSwitch } from '../components/OrdersSwitch';
+import { PreparedOrders } from '../components/PreparedOrders';
 import { OrdersListSkeleton } from '../components/Skeletons';
 import { Button, Empty, ErrorBox, Icon } from '../components/ui';
 import { clock, som } from '../lib/format';
@@ -62,6 +63,7 @@ export function Orders({ go }: { go: (r: Route) => void }) {
       <div className="page" style={{ paddingTop: 4 }}>
         <button type="button" className="helpbar" onClick={() => go({ name: 'support' })}><Icon as={MessageCircle} size={18} /><span>{t('Muammo yoki savol bormi? Yordamga yozing')}</span><Icon as={ChevronRight} size={18} /></button>
         {error && <div className="banner warn" role="status">{t('Yangilab bo‘lmadi. Oxirgi ma’lumot ko‘rsatilmoqda.')}</div>}
+        <PreparedOrders go={go} pollMs={15_000} />
         {data.length === 0 && <Empty icon={<Icon as={ReceiptText} size={44} />} title={t('Hali buyurtma yo‘q')} hint={t('Birinchi buyurtmangizni bering.')} action={<Button onClick={() => go({ name: 'home' })}>{t('Restoranlar')}</Button>} />}
         {data.length > 0 && (
           <section className="stack" aria-label={t('Faol buyurtmalar')}>

@@ -16,6 +16,7 @@ import {
 } from './runtime.js';
 import { changeAddress, previewAddressChange } from './address-change.js';
 import { courierAccount } from './ledger.js';
+import { askCourierHelp, COURIER_HELP_REASONS } from './help.js';
 import { loadCourierSettings } from './settings.js';
 import { noteMockLocation, recordCourierTrack } from './track.js';
 import { TRACK_BATCH_MAX } from './track-stats.js';
@@ -31,6 +32,7 @@ const optionalLocationSchema = z.object({ lat: z.number().optional(), lng: z.num
 const pickedUpSchema = optionalLocationSchema.extend({ code: z.string().regex(/^[0-9]{3}$/).optional() }).strict();
 const newPlaceSchema = z.object({ lat: z.number(), lng: z.number() }).strict();
 const newAddressSchema = newPlaceSchema.extend({ expectedSom: z.number().int().min(0).max(5_000_000), note: z.string().trim().max(120).optional() }).strict();
+const helpSchema = z.object({ reason: z.enum(COURIER_HELP_REASONS) }).strict();
 const trackSchema = z.object({
   points: z.array(z.object({
     lat: z.number(), lng: z.number(), at: z.number().int(),
@@ -60,7 +62,7 @@ const KNOWN: Record<string, [number, string, string]> = {
   KURYER_RUXSAT_YOQ: [403, 'FORBIDDEN', 'Bu amalga ruxsat yo‘q.'],
   TAKLIF_ESKIRGAN: [409, 'OFFER_STALE', 'Taklif muddati tugagan yoki allaqachon yopilgan.'],
   YETKAZISH_ESKIRGAN: [409, 'DELIVERY_STALE', 'Buyurtma holati o‘zgargan. Ro‘yxatni yangilang.'],
-  IKKI_BUYURTMA_CHEKLOVI: [409, 'BATCH_LIMIT_EXCEEDED', 'Bir vaqtda faqat bitta restorandan 2 tagacha buyurtma olish mumkin.'],
+  IKKI_BUYURTMA_CHEKLOVI: [409, 'BATCH_LIMIT_EXCEEDED', 'Bir vaqtda faqat bitta restorandan va bir yo‘ldagi 2 tagacha buyurtma olish mumkin.'],
   NAQD_LIMIT_OSHDI: [409, 'CASH_LIMIT_EXCEEDED', 'Qo‘lingizdagi naqd pul limitdan oshgan. Avval adminga topshiring.'],
   AVVAL_TAOMNI_OLING: [409, 'PICKUP_REQUIRED', 'Avval „Taomni oldim“ni bosing.'],
   BUYURTMA_HALI_TAYYOR_EMAS: [409, 'ORDER_NOT_READY', 'Taom hali tayyor emas. Restoran „Tayyor“ni belgilagandan keyin topshiring.'],
@@ -218,6 +220,14 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     const { id: deliveryId } = idParams.parse(request.params);
     const body = newAddressSchema.parse(request.body);
     return guarded(reply, () => changeAddress({ actor: { kind: 'COURIER', courierId: s.courier.id, deliveryId }, ...body }));
+  });
+
+  // "Yordam": tells the administrators what went wrong; changes nothing in the order (help.ts).
+  app.post('/deliveries/:id/help', async (request, reply) => {
+    const s = await requireCourierSession(request);
+    const { id: deliveryId } = idParams.parse(request.params);
+    const body = helpSchema.parse(request.body);
+    return guarded(reply, () => askCourierHelp({ courierId: s.courier.id, deliveryId, reason: body.reason }));
   });
 
   app.post('/deliveries/:id/no-show', async (request, reply) => {

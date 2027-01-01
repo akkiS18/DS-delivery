@@ -1,6 +1,6 @@
 import { db } from '../../lib/db.js';
 import { needAdmin } from '../promotions/service.js';
-import { distanceMeters, inArea, isKind, landmarkLine, nearbyLandmarks, NOTE_RADIUS_METERS, type LandmarkPoint } from './geo.js';
+import { distanceMeters, inArea, isKind, isUnmarked, landmarkLine, nearbyLandmarks, NOTE_RADIUS_METERS, UNMARKED_NOTE, type LandmarkPoint } from './geo.js';
 
 /**
  * Landmarks (owner 2026-11-09): the administrator adds named places in the DS Admin app; customers see them on the map and the taxi gets the
@@ -32,9 +32,10 @@ export async function activeLandmarks(nowMs = Date.now()): Promise<LandmarkPoint
 /** The last loaded list without waiting (empty before the first load). For code that cannot be async; callers warm it with activeLandmarks() first. */
 export const peekLandmarks = (): LandmarkPoint[] => cache?.rows ?? [];
 
-/** "Mo‘ljal: Markaziy bozor (~150 m)" for a delivery point, or null (no point, or no landmark close enough). */
+/** "Mo‘ljal: Markaziy bozor (~150 m)" for a delivery point, a warning when the pin was never placed, or null (no point, or no landmark close enough). */
 export function landmarkNote(lat: number | null | undefined, lng: number | null | undefined, list: readonly LandmarkPoint[] = peekLandmarks()): string | null {
   if (typeof lat !== 'number' || typeof lng !== 'number') return null;
+  if (isUnmarked(lat, lng)) return UNMARKED_NOTE;
   const [hit] = nearbyLandmarks(list, { lat, lng }, NOTE_RADIUS_METERS, 1);
   return hit ? landmarkLine(hit.name, hit.meters) : null;
 }

@@ -405,3 +405,9 @@ export interface LinkStatus {
   telegram?: { name: string | null; username: string | null } | null;
   existingAccount?: boolean;
 }
+
+/** An order put together by the administrator after a phone call: it exists only after the customer says yes. */
+export interface PreparedOrder {
+  id: string; restaurantName: string; restaurantKind: PlaceKind; lines: Array<{ name: string; quantity: number; subtotalSom: number }>;
+  totalSom: number; deliveryFeeSom: number | null; delivery: 'COURIER' | 'TAXI' | 'WALK_OK' | 'PICKUP'; address: string | null; expiresAt: string;
+}

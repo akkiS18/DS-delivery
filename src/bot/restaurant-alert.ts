@@ -1,6 +1,7 @@
 import { db } from '../lib/db.js';
 import { restaurantTelegramEnabled } from '../lib/features.js';
 import { notificationKey, sendOnce, type Sender } from '../lib/notify-once.js';
+import { additionKeyPart } from '../modules/orders/additions.js';
 import { CARD_MANUAL, CASH_PENDING, RESTAURANT_CHECK } from '../modules/payment/status.js';
 import { formatSom } from '../modules/payment/uzcard.js';
 import { autoConfirmEnabledForSource } from '../modules/restaurant/auto-policy.js';
@@ -148,6 +149,7 @@ export async function deliverOfflineRestaurantAlerts(bot: Sender, now = new Date
       restaurantId: true,
       restaurant: { select: { staffTelegramUserId: true } },
       payment: { select: { method: true } },
+      _count: { select: { additions: true } },
     },
   });
   if (!orders.length) return 0;
@@ -170,7 +172,7 @@ export async function deliverOfflineRestaurantAlerts(bot: Sender, now = new Date
     if (onlineIds.has(o.restaurantId)) continue;
     const chatId = o.restaurant.staffTelegramUserId!;
     const outcome = await sendOnce(bot, {
-      key: notificationKey('order-offline-staff', o.id, chatId),
+      key: notificationKey('order-offline-staff', o.id, chatId, ...additionKeyPart(o._count.additions)),
       kind: 'order-offline-staff',
       chatId,
       orderId: o.id,
