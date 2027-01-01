@@ -19,6 +19,8 @@ apps/*
 !apps/customer-miniapp
 apps/customer-miniapp/android
 apps/customer-miniapp/dist-android
+# Compares its sums with the server code, which the web stage does not have.
+apps/customer-miniapp/tests/admin-desktop-control.test.ts
 docs
 *.md
 Dockerfile
