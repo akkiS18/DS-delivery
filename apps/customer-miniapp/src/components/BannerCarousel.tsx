@@ -22,6 +22,9 @@ const RING = 2 * Math.PI * 41;
 export const bannerRoute = (b: Banner): Route | null =>
   b.target ? { name: 'menu', id: b.target.restaurantId, ...(b.target.promo ? { cat: PROMO_CATEGORY } : b.target.categoryId ? { cat: b.target.categoryId } : {}) } : null;
 
+/** A slide that opens nothing is a notice to everybody ("closed for the holidays"): it goes before the "new app version" slides too. */
+const isNotice = (b: Banner): boolean => b.target === null;
+
 /** The price of the way is only one slide's business: it never holds the others back for longer than this. */
 const FARE_WAIT_MS = 1500;
 const homeFare = (signal: AbortSignal): Promise<HomeFare | null> => Promise.race([
@@ -38,7 +41,10 @@ export function BannerCarousel({ go, config = null }: { go: (r: Route) => void; 
   const [loading, setLoading] = useState(true);
   const { kind, open } = useAppSlide(config);
   const [fare, setFare] = useState<HomeFare | null>(null);
-  const slides = useMemo<Slide[]>(() => [...(kind ? appSlides(kind, fare) : []), ...(feed?.banners ?? [])], [kind, fare, feed]);
+  const slides = useMemo<Slide[]>(() => {
+    const banners = feed?.banners ?? [];
+    return [...banners.filter(isNotice), ...(kind ? appSlides(kind, fare) : []), ...banners.filter(b => !isNotice(b))];
+  }, [kind, fare, feed]);
 
   useEffect(() => {
     const ac = new AbortController();

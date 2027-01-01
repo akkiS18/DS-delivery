@@ -54,6 +54,15 @@ describe('the slide', () => {
     for (const part of ['14 500', 'so‘m', 'Temurbek', '4,1']) expect(price).toContain(part);
   });
 
+  it('a notice (a slide that opens nothing) comes before the app slides', async () => {
+    vi.spyOn(api, 'banners').mockResolvedValue({ banners: [banner, { ...banner, id: 'n', title: 'Bayram', target: null }], pricing: null });
+    vi.spyOn(api, 'homeFare').mockResolvedValue({ fare: null });
+    const { container } = render(<BannerCarousel go={vi.fn()} config={config} />);
+    await waitFor(() => expect(container.querySelector('.bub')).toBeTruthy());
+    expect(container.querySelector('.bub-slide img')!.getAttribute('src')).toContain('/a');
+    expect([...container.querySelectorAll('.bub-text')].map(b => b.getAttribute('aria-label'))).toEqual(['Bayram', null, null, 'Slayd a']);
+  });
+
   it('no address: the lowest price, said so; no tariff or no answer: no price slide', async () => {
     vi.spyOn(api, 'banners').mockResolvedValue({ banners: [], pricing: null });
     vi.spyOn(api, 'homeFare').mockResolvedValue({ fare: { som: 10_000, exact: false } });
