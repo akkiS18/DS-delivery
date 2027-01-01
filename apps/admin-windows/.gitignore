@@ -1,0 +1,9 @@
+bin/
+obj/
+.vs/
+*.user
+*.log
+session.bin
+# The screens, built from apps/customer-miniapp (scripts/build.ps1)
+web-dist/
+installer/Output/
