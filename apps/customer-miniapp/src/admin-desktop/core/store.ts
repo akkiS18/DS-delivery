@@ -27,17 +27,22 @@ export class Store {
   private session = 0;
   private openHandler: (n: Notice | null) => void = () => undefined;
 
+  /** A courier's point from the live line: straight to the map, without drawing the whole screen again every second. */
+  private courierHandler: (id: string, lat: number, lng: number) => void = () => undefined;
+
   constructor(readonly host: Host) { this.api = new Api(host, () => this.signedOut()); }
 
   subscribe = (fn: () => void): (() => void) => { this.subs.add(fn); return () => this.subs.delete(fn); };
   snapshot = (): State => this.state;
   onOpen(fn: (n: Notice | null) => void): void { this.openHandler = fn; }
+  onCourier(fn: (id: string, lat: number, lng: number) => void): void { this.courierHandler = fn; }
   private set(p: Partial<State>): void { this.state = { ...this.state, ...p }; this.subs.forEach(f => f()); }
 
   async start(): Promise<void> {
     this.host.listen(e => {
       if (e.event === 'tick') void this.tick();
       else if (e.event === 'active') { this.set({ active: e.active }); this.pushNotices(); if (e.active) void this.refresh(); }
+      else if (e.event === 'courier') { if (this.state.phase === 'in') this.courierHandler(e.id, e.lat, e.lng); }
       else if (e.action === 'open') this.openNotice(e.key);
       else if (e.action === 'later') void this.laterNotice(e.key);
       else this.closeNotice(e.key);

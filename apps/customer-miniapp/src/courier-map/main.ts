@@ -1,6 +1,7 @@
 /**
  * DS Kuryer K8 (owner 2026-12-05): read-only live map of couriers for the DS Admin app ("Kuryerlar > Xarita"). Bridge:
  *   app -> page: window.dsCourierMap.load(jsonString)  ({couriers:[{id,name,state,lat,lng,ageSec,orders}], zones:[{name,polygon}]})
+ *               window.dsCourierMap.move(courierId, lat, lng)   (a point from the live socket, between two lists)
  *               window.dsCourierMap.focus(courierId)
  *   page -> app: DSCourierMapBridge.ready(), DSCourierMapBridge.select(courierId)   (a tapped marker)
  * The page never calls the API and holds no token: the app polls the server and pushes the data here. ?demo=1 shows sample couriers.
@@ -13,6 +14,7 @@ import { PMTiles, Protocol } from 'pmtiles';
 import type { FeatureCollection } from 'geojson';
 import { MAP_BOUNDS, MAP_FILE, TOWN_CENTER } from '../lib/mapConfig';
 import { Glider } from '../lib/glide';
+import { LiveSpots } from '../lib/liveSpots';
 import { BufferSource, loadWholeFile } from '../lib/mapSource';
 import { parseBoard, markerLabel, isStale, type BoardInput } from './board';
 import './courier-map.css';
@@ -21,7 +23,7 @@ interface Bridge { ready(): void; select(id: string): void }
 declare global {
   interface Window {
     DSCourierMapBridge?: Bridge;
-    dsCourierMap?: { load(json: string): void; focus(id: string): void };
+    dsCourierMap?: { load(json: string): void; move(id: string, lat: number, lng: number): void; focus(id: string): void };
   }
 }
 
@@ -37,6 +39,7 @@ const DOT_OFFSET: [number, number] = [0, -15];
 const GLIDE_MIN_MS = 800;
 const GLIDE_MAX_MS = 6000;
 const FRAME_MS = 30;
+const spots = new LiveSpots();
 let glideRaf: number | null = null;
 let lastFrameMs = 0;
 
@@ -101,7 +104,7 @@ function render(data: BoardInput): void {
       entry = { marker, el, glider: new Glider({ lat: c.lat, lng: c.lng }, now, GLIDE_MIN_MS, GLIDE_MAX_MS) };
       markers.set(c.id, entry);
     }
-    entry.glider.push({ lat: c.lat, lng: c.lng }, null, now);
+    entry.glider.push(spots.pick(c.id, { lat: c.lat, lng: c.lng }, now), null, now);
     entry.el.dataset.state = c.state;
     entry.el.classList.toggle('stale', isStale(c));
     entry.el.classList.toggle('sel', c.id === selectedId);
@@ -146,6 +149,14 @@ function demoData(): BoardInput {
 
 window.dsCourierMap = {
   load(json: string) { const d = parseBoard(json); if (d) render(d); },
+  move(id: string, lat: number, lng: number) {
+    const now = performance.now();
+    const entry = markers.get(id);
+    if (!spots.hear(id, lat, lng, now) || !entry) return;
+    entry.glider.push({ lat, lng }, null, now);
+    entry.el.classList.remove('stale');
+    if (glideRaf === null) glideRaf = window.requestAnimationFrame(glideFrame);
+  },
   focus(id: string) { select(id, false); },
 };
 

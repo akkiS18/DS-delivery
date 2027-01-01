@@ -6,7 +6,7 @@ import type { Notice } from './problems';
  */
 export interface Reply { status: number; body: unknown }
 export interface AppInfo { signedIn: boolean; version: string; autostart: boolean; seenNews: string[] | null; /** Where the public pictures stand. */ server?: string }
-export type HostEvent = { event: 'tick' } | { event: 'active'; active: boolean } | { event: 'notice'; key: string; action: 'open' | 'later' | 'close' };
+export type HostEvent = { event: 'tick' } | { event: 'active'; active: boolean } | { event: 'courier'; id: string; lat: number; lng: number } | { event: 'notice'; key: string; action: 'open' | 'later' | 'close' };
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** A picture ready to be sent: shrunk, without its data: address. */

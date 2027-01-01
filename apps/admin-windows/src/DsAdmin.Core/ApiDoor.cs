@@ -134,6 +134,14 @@ public sealed class ApiDoor
         }
     }
 
+    /// <summary>The address of the live line, with the session put into the handshake; null when signed out.</summary>
+    internal Uri? PrepareLive(System.Net.WebSockets.ClientWebSocketOptions options)
+    {
+        if (_token is not { } token || Resolve(LiveLine.Path) is not { } uri) return null;
+        options.SetRequestHeader("Authorization", "Bearer " + token);
+        return new UriBuilder(uri) { Scheme = uri.Scheme == "https" ? "wss" : "ws" }.Uri;
+    }
+
     private string WithDevice(string body)
     {
         var o = JsonNode.Parse(body)!.AsObject();

@@ -37,6 +37,7 @@ import { adminTaxiRoutes } from './modules/admin-taxi/routes.js';
 import { adminCourierRoutes } from './modules/courier/admin-routes.js';
 import { adminSurgeRoutes } from './modules/courier/surge-routes.js';
 import { courierAppRoutes } from './modules/courier/routes.js';
+import { liveRoutes, type LiveOptions } from './modules/live/routes.js';
 import { adminRefundsRoutes } from './modules/admin-refunds/routes.js';
 import { adminPayoutsRoutes } from './modules/admin-payouts/routes.js';
 import { adminCustomersRoutes } from './modules/admin-customers/routes.js';
@@ -47,7 +48,7 @@ function trustProxySetting(): boolean | ((address: string, hop: number) => boole
   return typeof t === 'number' ? (_address, hop) => hop < t : t ?? false;
 }
 
-export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => Promise<void> } = {}) {
+export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => Promise<void>; live?: LiveOptions } = {}) {
   const app = Fastify({ logger: true, bodyLimit: 32 * 1024, trustProxy: trustProxySetting() });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof ZodError) {
@@ -74,6 +75,9 @@ export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => P
     app.log.error(error);
     return reply.code(500).send({ error: 'Internal server error' });
   });
+  // A connection that asked to become a WebSocket is ours to close: the WebSocket plugin does it only for the addresses of its own scope,
+  // and every other one (an unknown path, a plain route) would stay open for ever and hold up a release.
+  app.addHook('onResponse', async request => { if (request.headers.upgrade) request.raw.socket.destroySoon(); });
   app.get('/health', async () => ({ ok: true, app: 'DS Delivery Backend', version: '0.4.0' }));
   app.register(async health => { await healthRoutes(health, { pingDatabase: deps.pingDatabase ?? (async () => { await db.$queryRaw`SELECT 1`; }) }); });
   app.register(catalogRoutes, { prefix: '/api/v1' });
@@ -111,6 +115,8 @@ export function buildApp(engine: PaymentEngineV3, deps: { pingDatabase?: () => P
   app.register(async internal => { await internalRoutes(internal, engine); }, { prefix: '/api/v1/internal' });
   // Telegram Mini App (customer). Off unless MINIAPP_ENABLED=true; every route needs verified Telegram initData.
   app.register(async mini => { await miniAppRoutes(mini, engine); }, { prefix: '/api/v1/miniapp' });
+  // Live courier positions (WebSocket); everything also works without it.
+  app.register(async live => { await liveRoutes(live, deps.live); }, { prefix: '/api/v1' });
   app.register(async scope => { await registerMiniAppStatic(scope); });
   return app;
 }

@@ -6,6 +6,7 @@ import { PMTiles, Protocol } from 'pmtiles';
 import type { FeatureCollection, Feature } from 'geojson';
 import { MAP_BOUNDS, MAP_FILE, TOWN_CENTER, type LatLng } from '../../lib/mapConfig';
 import { Glider } from '../../lib/glide';
+import { LiveSpots } from '../../lib/liveSpots';
 import { BufferSource, loadWholeFile } from '../../lib/mapSource';
 import { RoadIndex, type RoadGraph } from '../../courier-route/router';
 import { iconPath } from './icons';
@@ -84,6 +85,7 @@ export class LiveMap {
   private ways = new Map<string, Array<[number, number]>>();
   private shops = new Map<string, maplibregl.Marker>();
   private orders = new Map<string, maplibregl.Marker>();
+  private readonly spots = new LiveSpots();
   private couriers = new Map<string, { marker: maplibregl.Marker; glider: Glider }>();
   private scene: MapScene = { shops: [], orders: [], couriers: [] };
   private pickPin: maplibregl.Marker | null = null;
@@ -207,7 +209,7 @@ export class LiveMap {
         hit = { marker: new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, -18], subpixelPositioning: true }).setLngLat([c.lng, c.lat]).addTo(map), glider: new Glider(c, now, 800, 11_000) };
         this.couriers.set(c.id, hit);
       }
-      hit.glider.push({ lat: c.lat, lng: c.lng }, null, now);
+      hit.glider.push(this.spots.pick(c.id, { lat: c.lat, lng: c.lng }, now), null, now);
       const el = hit.marker.getElement();
       el.dataset.busy = String(c.busy);
       el.dataset.stale = String(c.stale);
@@ -216,6 +218,16 @@ export class LiveMap {
     if (this.frame === null) this.frame = requestAnimationFrame(this.glide);
     this.drawWays();
     if (!this.fitted && (scene.orders.length || scene.shops.length)) { this.fitted = true; this.fitAll(false); }
+  }
+
+  /** A point from the live line, between two lists. */
+  move(id: string, lat: number, lng: number): void {
+    const now = performance.now();
+    const hit = this.couriers.get(id);
+    if (!this.spots.hear(id, lat, lng, now) || !hit) return;
+    hit.glider.push({ lat, lng }, null, now);
+    hit.marker.getElement().dataset.stale = 'false';
+    if (this.frame === null && !this.dead) this.frame = requestAnimationFrame(this.glide);
   }
 
   private glide = (): void => {

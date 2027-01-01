@@ -11,6 +11,14 @@ export const LIVE_STALE_MS = 3 * 60_000;
 
 const liveMap = new Map<string, LiveCourierPoint>();
 
+type Listener = (courierId: string, point: LiveCourierPoint) => void;
+const listeners = new Set<Listener>();
+/** Every accepted point, at once (live/routes.ts hands them to the open maps). */
+export function onLiveLocation(tell: Listener): () => void {
+  listeners.add(tell);
+  return () => { listeners.delete(tell); };
+}
+
 /**
  * Stores a courier's latest GPS fix in Node RAM (~200 bytes/courier) and throttles PostgreSQL writes to once per 25 seconds
  * unless forced (duty toggle / delivery completion), eliminating ~85-90% of WAL churn during 5-second live customer tracking.
@@ -20,8 +28,10 @@ export function recordLiveLocation(
   point: { lat: number; lng: number; heading?: number | null },
   nowMs = Date.now(),
   forceFlush = false,
-): { shouldFlushDb: boolean; entry: LiveCourierPoint } {
+): { shouldFlushDb: boolean; entry: LiveCourierPoint; accepted: boolean } {
   const prev = liveMap.get(courierId);
+  // `nowMs` = when the point was measured: one that was late on the road never replaces a newer one.
+  if (prev && nowMs < prev.updatedAtMs) return { shouldFlushDb: false, entry: prev, accepted: false };
   const heading = point.heading !== undefined ? point.heading : (prev?.heading ?? null);
   const shouldFlushDb = forceFlush || prev === undefined || nowMs - prev.lastDbFlushMs >= LIVE_DB_FLUSH_MS;
   const entry: LiveCourierPoint = {
@@ -32,7 +42,8 @@ export function recordLiveLocation(
     lastDbFlushMs: shouldFlushDb ? nowMs : prev.lastDbFlushMs,
   };
   liveMap.set(courierId, entry);
-  return { shouldFlushDb, entry };
+  for (const tell of listeners) tell(courierId, entry);
+  return { shouldFlushDb, entry, accepted: true };
 }
 
 /** Returns fresh in-memory courier coordinates (null if missing or older than LIVE_STALE_MS). */

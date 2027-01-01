@@ -120,8 +120,9 @@ function Main({ store, s }: { store: Store; s: State }): JSX.Element {
     });
     map.current = m;
     m.start(box.current!).catch(err => { console.warn('[map]', err); setMapFailed(true); });
+    store.onCourier((id, lat, lng) => m.move(id, lat, lng));
     store.onOpen(n => { if (n?.chat) chatRef.current(n.chat); else if (n && moneyTarget(n.key)) moneyRef.current(n.key); else if (n?.orderCode) openRef.current(n.orderCode); });
-    return () => { m.stop(); map.current = null; };
+    return () => { store.onCourier(() => undefined); m.stop(); map.current = null; };
   }, [store]);
 
   useEffect(() => { map.current?.draw(sceneOf(s, order)); }, [s.today, s.couriers, s.points, s.merged, order, s]);

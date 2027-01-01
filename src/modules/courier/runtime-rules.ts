@@ -29,6 +29,28 @@ export function isCourierOnline(c: OnlineCheckInput, now = new Date()): boolean 
   return ageMs <= COURIER_STALE_MS;
 }
 
+/** A courier without an order may stand indoors where no satellite is seen: with GPS switched on he is believed to stand still this long. */
+export const STILL_HERE_MS = 10 * 60_000;
+/** A button pressed with an older point proves nothing about where he stands. */
+export const STALE_FIX_MS = 5 * 60_000;
+
+/**
+ * When the courier was really at the point he sends. `ageMs` = how long ago the phone measured it, by the phone's own stopwatch, so a wrong clock
+ * does not matter; an app before 2027-01 does not say and is believed. null = too old: nothing is written, and after 2 minutes he is silent.
+ */
+export function fixTime(i: { now: Date; ageMs?: number | null | undefined; gpsOn?: boolean | undefined; carrying?: boolean | undefined }): Date | null {
+  const age = i.ageMs ?? 0;
+  if (age <= COURIER_STALE_MS) return new Date(i.now.getTime() - age);
+  // Shown as a minute old, never as "now".
+  return i.gpsOn === true && i.carrying === false && age <= STILL_HERE_MS ? new Date(i.now.getTime() - COURIER_STALE_MS / 2) : null;
+}
+export const isStaleFix = (ageMs: number | null | undefined): boolean => (ageMs ?? 0) > STALE_FIX_MS;
+
+/** "Yetib keldim" pressed on the way: the waiting does not count until he is really near. Without a point of the tap or of the customer the button is believed. */
+export function arrivedFar(arrivedPoint: LatLng | null, customerPoint: LatLng | null): boolean {
+  return arrivedPoint !== null && customerPoint !== null && distanceMeters(arrivedPoint, customerPoint) > NO_SHOW_MAX_DISTANCE_M;
+}
+
 export interface ActiveDeliverySummary {
   restaurantId: string;
   status: string;
@@ -62,6 +84,8 @@ export function deliveryGpsAssessment(courierPoint: LatLng, customerPoint: LatLn
 export type NoShowCheck =
   | { ok: true; distanceM: number | null }
   | { ok: false; reason: 'NOT_ARRIVED' }
+  /** He is at the door now, but "Yetib keldim" was pressed far away: the 10 minutes start now. */
+  | { ok: false; reason: 'ARRIVED_FAR' }
   | { ok: false; reason: 'WAIT_NOT_OVER'; remainingSeconds: number }
   | { ok: false; reason: 'TOO_FAR'; distanceM: number };
 
@@ -71,9 +95,14 @@ export function noShowEligibility(input: {
   now: Date;
   courierPoint: LatLng;
   customerPoint: LatLng | null;
+  arrivedPoint?: LatLng | null;
   waitSeconds?: number;
 }): NoShowCheck {
   if (!input.arrivedAt) return { ok: false, reason: 'NOT_ARRIVED' };
+  if (arrivedFar(input.arrivedPoint ?? null, input.customerPoint)) {
+    const m = Math.round(distanceMeters(input.courierPoint, input.customerPoint!));
+    return m > NO_SHOW_MAX_DISTANCE_M ? { ok: false, reason: 'TOO_FAR', distanceM: m } : { ok: false, reason: 'ARRIVED_FAR' };
+  }
   const waitSeconds = input.waitSeconds ?? NO_SHOW_WAIT_SECONDS;
   const elapsedSeconds = Math.floor((input.now.getTime() - input.arrivedAt.getTime()) / 1000);
   if (elapsedSeconds < waitSeconds) {

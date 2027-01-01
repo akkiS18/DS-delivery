@@ -6,6 +6,7 @@ import {
   getLiveLocation,
   LIVE_DB_FLUSH_MS,
   LIVE_STALE_MS,
+  onLiveLocation,
   recordLiveLocation,
 } from './live-location.js';
 
@@ -42,4 +43,19 @@ test('live location RAM cache throttles DB flushes to 25s, preserves heading, ex
 
   clearLiveLocation('c1');
   assert.equal(getLiveLocation('c1', t0), null);
+});
+
+test('a point measured earlier never replaces a newer one, and only accepted points are told to the listeners', () => {
+  _resetLiveLocations();
+  const t0 = 1_700_000_000_000;
+  const heard: number[] = [];
+  const off = onLiveLocation((_id, p) => heard.push(p.lat));
+  recordLiveLocation('c2', { lat: 40.02, lng: 65.6 }, t0 + 2_000);
+  const late = recordLiveLocation('c2', { lat: 40.01, lng: 65.6 }, t0, true);
+  assert.deepEqual([late.accepted, late.shouldFlushDb], [false, false]);
+  assert.equal(getLiveLocation('c2', t0 + 3_000)?.lat, 40.02);
+  off();
+  recordLiveLocation('c2', { lat: 40.03, lng: 65.6 }, t0 + 4_000);
+  assert.deepEqual(heard, [40.02]);
+  _resetLiveLocations();
 });

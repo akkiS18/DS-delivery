@@ -26,8 +26,10 @@ const id = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const idParams = z.object({ id }).strict();
 const loginSchema = z.object({ phone: z.string().min(1).max(40), password: z.string().min(1).max(200) }).strict();
 // K8: `mock` = the phone says the fix comes from a mock (fake) location app.
-const locationSchema = z.object({ lat: z.number(), lng: z.number(), heading: z.number().min(0).max(360).nullable().optional(), mock: z.boolean().optional() }).strict();
-const optionalLocationSchema = z.object({ lat: z.number().optional(), lng: z.number().optional(), mock: z.boolean().optional() }).strict();
+// `ageMs` = how long ago the phone measured the point (its own stopwatch, not its clock); `gpsOn` = location is switched on and allowed.
+const ageMs = z.number().int().min(0).max(30 * 86_400_000).optional();
+export const locationSchema = z.object({ lat: z.number(), lng: z.number(), heading: z.number().min(0).max(360).nullable().optional(), mock: z.boolean().optional(), ageMs, gpsOn: z.boolean().optional() }).strict();
+const optionalLocationSchema = z.object({ lat: z.number().optional(), lng: z.number().optional(), mock: z.boolean().optional(), ageMs }).strict();
 // `code` = the restaurant's digits, not used since 2026-12-30; an installed app that still had the question open may send them.
 const pickedUpSchema = optionalLocationSchema.extend({ code: z.string().regex(/^[0-9]{3}$/).optional() }).strict();
 const newPlaceSchema = z.object({ lat: z.number(), lng: z.number() }).strict();
@@ -42,7 +44,7 @@ const trackSchema = z.object({
     mock: z.boolean().optional(),
   }).strict()).max(TRACK_BATCH_MAX),
 }).strict();
-const dutySchema = z.object({ online: z.boolean(), lat: z.number().optional(), lng: z.number().optional() }).strict();
+const dutySchema = z.object({ online: z.boolean(), lat: z.number().optional(), lng: z.number().optional(), ageMs }).strict();
 
 type Session = { sessionId: string; expiresAt: Date; courier: PublicCourier };
 const httpError = (statusCode: number, message: string): Error => Object.assign(new Error(message), { statusCode });
@@ -55,6 +57,7 @@ export async function requireCourierSession(request: FastifyRequest): Promise<Se
 }
 
 const KNOWN: Record<string, [number, string, string]> = {
+  NUQTA_ESKIRGAN: [409, 'POINT_STALE', 'GPS joylashuvingiz eskirgan. Ochiq joyga chiqib, qayta bosing.'],
   NUQTA_NOTOGRI: [400, 'POINT_INVALID', 'GPS joylashuv aniqlanmadi. Joylashuvni yoqing va qayta urinib ko‘ring.'],
   KURYER_TOPILMADI: [404, 'NOT_FOUND', 'Kuryer topilmadi.'],
   TAKLIF_TOPILMADI: [404, 'OFFER_NOT_FOUND', 'Taklif topilmadi.'],
@@ -155,13 +158,13 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
   app.post('/duty', async (request, reply) => {
     const s = await requireCourierSession(request);
     const body = dutySchema.parse(request.body);
-    return guarded(reply, () => setCourierDuty({ courierId: s.courier.id, online: body.online, lat: body.lat, lng: body.lng }));
+    return guarded(reply, () => setCourierDuty({ courierId: s.courier.id, online: body.online, lat: body.lat, lng: body.lng, ageMs: body.ageMs }));
   });
 
   app.post('/location', async (request, reply) => {
     const s = await requireCourierSession(request);
     const body = locationSchema.parse(request.body);
-    return guarded(reply, () => updateCourierLocation({ courierId: s.courier.id, lat: body.lat, lng: body.lng, heading: body.heading ?? null, mock: body.mock }));
+    return guarded(reply, () => updateCourierLocation({ courierId: s.courier.id, lat: body.lat, lng: body.lng, heading: body.heading ?? null, mock: body.mock, ageMs: body.ageMs, gpsOn: body.gpsOn }));
   });
 
   // K8: GPS points of the active delivery (route statistics). The phone keeps them while offline and sends them when the network is back.
@@ -175,7 +178,7 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     const s = await requireCourierSession(request);
     const { id: offerId } = idParams.parse(request.params);
     const body = request.body === undefined || request.body === null ? {} : optionalLocationSchema.parse(request.body);
-    return guarded(reply, () => acceptCourierOffer({ courierId: s.courier.id, offerId, lat: body.lat, lng: body.lng }));
+    return guarded(reply, () => acceptCourierOffer({ courierId: s.courier.id, offerId, lat: body.lat, lng: body.lng, ageMs: body.ageMs }));
   });
 
   app.post('/offers/:id/decline', async (request, reply) => {
@@ -189,7 +192,7 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     const { id: deliveryId } = idParams.parse(request.params);
     const body = request.body === undefined || request.body === null ? {} : pickedUpSchema.parse(request.body);
     if (body.mock === true) await noteMockLocation({ courierId: s.courier.id, deliveryIds: [deliveryId] }).catch(() => undefined);
-    return guarded(reply, () => markCourierPickedUp({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
+    return guarded(reply, () => markCourierPickedUp({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng, ageMs: body.ageMs }));
   });
 
   app.post('/deliveries/:id/arrived', async (request, reply) => {
@@ -197,14 +200,14 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     const { id: deliveryId } = idParams.parse(request.params);
     const body = locationSchema.parse(request.body);
     if (body.mock === true) await noteMockLocation({ courierId: s.courier.id, deliveryIds: [deliveryId] }).catch(() => undefined);
-    return guarded(reply, () => markCourierArrived({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
+    return guarded(reply, () => markCourierArrived({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng, ageMs: body.ageMs }));
   });
 
   app.post('/deliveries/:id/delivered', async (request, reply) => {
     const s = await requireCourierSession(request);
     const { id: deliveryId } = idParams.parse(request.params);
     const body = locationSchema.parse(request.body);
-    return guarded(reply, () => completeCourierDelivery({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng, mock: body.mock }));
+    return guarded(reply, () => completeCourierDelivery({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng, mock: body.mock, ageMs: body.ageMs }));
   });
 
   // "Manzil o'zgardi": the courier marks the place, the server names the price (address-change.ts).
@@ -235,6 +238,6 @@ export async function courierAppRoutes(app: FastifyInstance): Promise<void> {
     const { id: deliveryId } = idParams.parse(request.params);
     const body = locationSchema.parse(request.body);
     if (body.mock === true) await noteMockLocation({ courierId: s.courier.id, deliveryIds: [deliveryId] }).catch(() => undefined);
-    return guarded(reply, () => reportCourierNoShow({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng }));
+    return guarded(reply, () => reportCourierNoShow({ courierId: s.courier.id, deliveryId, lat: body.lat, lng: body.lng, ageMs: body.ageMs }));
   });
 }

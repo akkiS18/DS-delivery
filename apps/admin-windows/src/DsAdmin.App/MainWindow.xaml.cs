@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly ToastWindow _toasts = new();
     private readonly TaskbarIcon _tray;
+    private readonly CancellationTokenSource _stop = new();
     private bool _quitting;
 
     public MainWindow()
@@ -88,6 +89,9 @@ public partial class MainWindow : Window
             ShowInTaskbar = true;
         }
         _tick.Start();
+        // Each point is handed to the page at once; while the window is put away nobody looks at the map.
+        var live = new LiveLine(_door, (id, lat, lng) => Dispatcher.BeginInvoke(() => { if (IsVisible) Tell(new { @event = "courier", id, lat, lng }); }));
+        _ = Task.Run(() => live.RunAsync(_stop.Token));
     }
 
     private void SetUpPage(CoreWebView2 web)
@@ -217,6 +221,7 @@ public partial class MainWindow : Window
         KeepPlace();
         _quitting = true;
         _tick.Stop();
+        _stop.Cancel();
         _tray.Dispose();
         _toasts.Close();
         Close();

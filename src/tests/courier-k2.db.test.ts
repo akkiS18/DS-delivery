@@ -451,6 +451,56 @@ test('no-show: requires arrived, 10-minute wait, <= 300 m; creates COURIER strik
   );
 });
 
+test('"Yetib keldim" pressed on the way: the 10 minutes start only near the customer', async () => {
+  const c = await makeCourier();
+  const rest = await makeRestaurant('early');
+  const cust = await makeCustomer();
+  const { order, delivery } = await makeCourierOrder({ restaurantId: rest.id, customerId: cust.id, cash: true, totalSom: 45_000, feeSom: 10_000, shareSom: 2_000 });
+  await acceptCourierOffer({ courierId: c.id, offerId: (await makeOffer(delivery.id, c.id)).id });
+  await markCourierPickedUp({ courierId: c.id, deliveryId: delivery.id });
+  const t0 = Date.now();
+  const at = (s: number) => new Date(t0 + s * 1000);
+  const early = await markCourierArrived({ courierId: c.id, deliveryId: delivery.id, lat: CUST_LAT + 0.02, lng: CUST_LNG, now: at(0) });
+  assert.deepEqual([early.changed, early.noShowAvailableAt], [true, null], 'the button itself is not refused');
+  assert.equal((await getCourierState(c.id, at(1))).activeDeliveries[0]!.noShowAvailableAt, null);
+
+  // 11 minutes later he is at the door: the waiting starts now, not when he pressed.
+  const door = { courierId: c.id, deliveryId: delivery.id, lat: CUST_LAT, lng: CUST_LNG };
+  await assert.rejects(() => reportCourierNoShow({ ...door, now: at(660) }), /KUTISH_VAQTI_TUGAMADI/);
+  assert.equal((await getCourierState(c.id, at(661))).activeDeliveries[0]!.noShowAvailableAt, at(660 + 600).toISOString());
+  await assert.rejects(() => reportCourierNoShow({ ...door, now: at(1_200) }), /KUTISH_VAQTI_TUGAMADI/);
+  await assert.rejects(() => reportCourierNoShow({ ...door, ageMs: 400_000, now: at(1_270) }), /NUQTA_ESKIRGAN/);
+  assert.equal(await db.customerStrike.count({ where: { orderId: order.id } }), 0);
+  assert.equal((await reportCourierNoShow({ ...door, ageMs: 2_000, now: at(1_270) })).changed, true);
+  assert.equal(await db.orderEvent.count({ where: { orderId: order.id, action: 'COURIER_ARRIVAL_CONFIRMED' } }), 1);
+});
+
+test('old GPS points: not written, the courier goes silent; "Yetkazildi" with one is marked suspicious', async () => {
+  const c = await makeCourier();
+  const t0 = Date.now();
+  const at = (s: number) => new Date(t0 + s * 1000);
+  const ping = (s: number, more: { lat?: number; ageMs?: number; gpsOn?: boolean } = {}) =>
+    updateCourierLocation({ courierId: c.id, lat: CUST_LAT, lng: CUST_LNG, ...more, now: at(s) });
+  await setCourierDuty({ courierId: c.id, online: true, lat: CUST_LAT, lng: CUST_LNG, now: at(0) });
+  assert.equal((await ping(30, { ageMs: 1_000, gpsOn: true })).effectiveOnline, true);
+  // GPS switched off: the phone has only the old point.
+  const off = await ping(200, { lat: CUST_LAT + 0.01, ageMs: 171_000, gpsOn: false });
+  assert.deepEqual([off.online, off.effectiveOnline, off.lastLocationAt], [true, false, at(29).toISOString()]);
+  // The same phone indoors, GPS on, no order: still at work.
+  assert.equal((await ping(200, { ageMs: 171_000, gpsOn: true })).effectiveOnline, true);
+
+  const rest = await makeRestaurant('oldfix');
+  const cust = await makeCustomer();
+  const { order, delivery } = await makeCourierOrder({ restaurantId: rest.id, customerId: cust.id });
+  await acceptCourierOffer({ courierId: c.id, offerId: (await makeOffer(delivery.id, c.id)).id });
+  const withOrder = await ping(400, { ageMs: 371_000, gpsOn: true });
+  assert.equal(withOrder.effectiveOnline, false, 'with an order a standing point does not hide him');
+  await markCourierPickedUp({ courierId: c.id, deliveryId: delivery.id });
+  const done = await completeCourierDelivery({ courierId: c.id, deliveryId: delivery.id, lat: CUST_LAT, lng: CUST_LNG, ageMs: 420_000 });
+  assert.deepEqual([done.changed, done.suspicious], [true, true]);
+  assert.ok(sent.some(m => m.includes(order.code) && m.includes('7 daqiqa eski')));
+});
+
 test('HTTP K2 routes: 404 when disabled, cross-courier isolation, and full HTTP roundtrip', async () => {
   const c1 = await makeCourier();
   const c2 = await makeCourier();

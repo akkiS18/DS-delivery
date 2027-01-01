@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  arrivedFar,
   canTakeAnotherDelivery,
   COURIER_STALE_MS,
   deliveryGpsAssessment,
+  fixTime,
   isCourierOnline,
+  isStaleFix,
   NO_SHOW_WAIT_SECONDS,
   noShowEligibility,
   summarizeCourierBalance,
@@ -119,4 +122,31 @@ test('summarizeCourierBalance: separates card earnings and DS share debt (food p
     ],
   });
   assert.equal(uncapped.cashBlocked, false);
+});
+
+test('fixTime: a point counts from the moment it was measured; an old one only for a courier waiting with GPS on', () => {
+  const now = new Date('2027-01-01T12:00:00Z');
+  const ago = (ms: number) => new Date(now.getTime() - ms);
+  assert.deepEqual(fixTime({ now }), now, 'an older app does not say: believed as before');
+  assert.deepEqual(fixTime({ now, ageMs: 8_000 }), ago(8_000));
+  assert.deepEqual(fixTime({ now, ageMs: COURIER_STALE_MS }), ago(COURIER_STALE_MS));
+  assert.equal(fixTime({ now, ageMs: COURIER_STALE_MS + 1 }), null);
+  assert.equal(fixTime({ now, ageMs: 5 * 60_000, gpsOn: false, carrying: false }), null, 'GPS switched off');
+  assert.equal(fixTime({ now, ageMs: 5 * 60_000, gpsOn: true, carrying: true }), null, 'with an order he must be seen moving');
+  assert.deepEqual(fixTime({ now, ageMs: 5 * 60_000, gpsOn: true, carrying: false }), ago(60_000), 'never shown as "now"');
+  assert.equal(fixTime({ now, ageMs: 11 * 60_000, gpsOn: true, carrying: false }), null);
+  assert.deepEqual([isStaleFix(undefined), isStaleFix(300_000), isStaleFix(300_001)], [false, false, true]);
+});
+
+test('noShowEligibility: "Yetib keldim" pressed on the way never counts as waiting', () => {
+  const customer: [number, number] = [40.03, 65.66];
+  const onTheWay: [number, number] = [40.05, 65.66];
+  const arrivedAt = new Date('2027-01-01T12:00:00Z');
+  const now = new Date(arrivedAt.getTime() + 3_600_000);
+  assert.equal(arrivedFar(onTheWay, customer), true);
+  assert.deepEqual([arrivedFar(customer, customer), arrivedFar(null, customer), arrivedFar(onTheWay, null)], [false, false, false]);
+  assert.deepEqual(noShowEligibility({ arrivedAt, arrivedPoint: onTheWay, now, courierPoint: customer, customerPoint: customer }), { ok: false, reason: 'ARRIVED_FAR' });
+  const far = noShowEligibility({ arrivedAt, arrivedPoint: onTheWay, now, courierPoint: onTheWay, customerPoint: customer });
+  assert.equal(far.ok === false && far.reason, 'TOO_FAR');
+  assert.equal(noShowEligibility({ arrivedAt, arrivedPoint: customer, now, courierPoint: customer, customerPoint: customer }).ok, true);
 });

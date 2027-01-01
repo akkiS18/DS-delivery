@@ -22,9 +22,12 @@ import { isProdRealMode } from './test-order.js';
 import { noteMockLocation } from './track.js';
 import { isBlocked, STRIKE_WINDOW_MS } from './watchdog-rules.js';
 import {
+  arrivedFar,
   canTakeAnotherDelivery,
   deliveryGpsAssessment,
+  fixTime,
   isCourierOnline,
+  isStaleFix,
   NO_SHOW_WAIT_SECONDS,
   noShowEligibility,
   type CourierBalanceSummary,
@@ -53,6 +56,17 @@ function validPointOrNull(lat?: number | null, lng?: number | null): LatLng | nu
   if (!isValidPoint(lat, lng)) throw new Error('NUQTA_NOTOGRI');
   return [lat as number, lng as number];
 }
+
+/** The place for the Courier row, with the time it was measured; nothing when the point is too old to say where he is. */
+function placeData(pt: LatLng, now: Date, ageMs: number | null | undefined) {
+  const at = fixTime({ now, ageMs });
+  return at ? { lastLat: pt[0], lastLng: pt[1], lastLocationAt: at } : {};
+}
+
+const customerPointOf = (o: { deliveryLat: number | null; deliveryLng: number | null }): LatLng | null =>
+  o.deliveryLat !== null && o.deliveryLng !== null && !isUnmarked(o.deliveryLat, o.deliveryLng) ? [o.deliveryLat, o.deliveryLng] : null;
+const arrivedPointOf = (d: { arrivedLat: number | null; arrivedLng: number | null }): LatLng | null =>
+  d.arrivedLat !== null && d.arrivedLng !== null ? [d.arrivedLat, d.arrivedLng] : null;
 
 function pointOrThrow(lat: unknown, lng: unknown): LatLng {
   if (!isValidPoint(lat, lng)) throw new Error('NUQTA_NOTOGRI');
@@ -164,7 +178,8 @@ async function toDeliveryView(d: DeliveryRow, landmarks: readonly LandmarkPoint[
           ? ['DELIVERED', 'NO_SHOW']
           : ['ARRIVED', 'DELIVERED']
         : [];
-  const noShowAvailableAt = d.arrivedAt ? new Date(d.arrivedAt.getTime() + NO_SHOW_WAIT_SECONDS * 1000).toISOString() : null;
+  // Pressed on the way: the minutes have not started yet (confirmArrival starts them when he is near).
+  const noShowAvailableAt = d.arrivedAt && !arrivedFar(arrivedPointOf(d), customerPointOf(ord)) ? new Date(d.arrivedAt.getTime() + NO_SHOW_WAIT_SECONDS * 1000).toISOString() : null;
   return {
     id: d.id,
     orderCode: ord.code,
@@ -224,7 +239,7 @@ async function loadBalanceForCourier(tx: Prisma.TransactionClient | typeof db, c
   return loadCourierBalanceFromLedger(tx, courierId, cashLimitSom, now);
 }
 
-export async function setCourierDuty(input: { courierId: string; online: boolean; lat?: number | null; lng?: number | null; now?: Date }) {
+export async function setCourierDuty(input: { courierId: string; online: boolean; lat?: number | null; lng?: number | null; ageMs?: number | undefined; now?: Date }) {
   const now = input.now ?? new Date();
   const pt = validPointOrNull(input.lat, input.lng);
   if (input.online) {
@@ -239,12 +254,12 @@ export async function setCourierDuty(input: { courierId: string; online: boolean
       onlineSince: input.online ? now : null,
       // The courier decided himself: the system's reason for switching him off no longer applies.
       dutyOffReason: null,
-      ...(pt ? { lastLat: pt[0], lastLng: pt[1], lastLocationAt: now } : {}),
+      ...(pt ? placeData(pt, now, input.ageMs) : {}),
     },
     select: { id: true, isActive: true, isOnline: true, lastLocationAt: true },
   });
   if (!input.online) clearLiveLocation(input.courierId);
-  else if (pt) recordLiveLocation(input.courierId, { lat: pt[0], lng: pt[1] }, now.getTime(), true);
+  else if (pt) recordPlace(input.courierId, pt, now, input.ageMs);
   return {
     online: updated.isOnline,
     effectiveOnline: isCourierOnline(updated, now),
@@ -252,21 +267,75 @@ export async function setCourierDuty(input: { courierId: string; online: boolean
   };
 }
 
-export async function updateCourierLocation(input: { courierId: string; lat: number; lng: number; heading?: number | null; mock?: boolean; now?: Date }) {
+function recordPlace(courierId: string, pt: LatLng, now: Date, ageMs: number | null | undefined): void {
+  const at = fixTime({ now, ageMs });
+  if (at) recordLiveLocation(courierId, { lat: pt[0], lng: pt[1] }, at.getTime(), true);
+}
+
+/**
+ * "Yetib keldim" was pressed far from the customer and he has come near since: only now he has arrived, and the 10 minutes start.
+ * Looked at with every stored point (25 s) and when he presses "Mijoz olmadi".
+ */
+async function confirmArrival(courierId: string, pt: LatLng, now: Date): Promise<void> {
+  const rows = await db.courierDelivery.findMany({
+    where: { courierId, status: 'PICKED_UP', arrivedAt: { not: null }, arrivedLat: { not: null } },
+    select: { id: true, arrivedAt: true, arrivedLat: true, arrivedLng: true, orderId: true, order: { select: { status: true, deliveryLat: true, deliveryLng: true } } },
+  });
+  for (const d of rows) {
+    const customer = customerPointOf(d.order);
+    if (!arrivedFar(arrivedPointOf(d), customer) || arrivedFar(pt, customer)) continue;
+    await db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${d.orderId} FOR UPDATE`;
+      // The address may have changed meanwhile: then the arrival was taken back and this row no longer matches.
+      const { count } = await tx.courierDelivery.updateMany({
+        where: { id: d.id, courierId, status: 'PICKED_UP', arrivedAt: d.arrivedAt, arrivedLat: d.arrivedLat, arrivedLng: d.arrivedLng },
+        data: { arrivedAt: now, arrivedLat: pt[0], arrivedLng: pt[1] },
+      });
+      if (count !== 1) return;
+      await tx.orderEvent.create({ data: {
+        orderId: d.orderId, actorTelegramId: courierId, actorType: 'COURIER', action: 'COURIER_ARRIVAL_CONFIRMED', fromStatus: d.order.status, toStatus: d.order.status,
+        details: { deliveryId: d.id, pressedAt: d.arrivedAt!.toISOString(), arrivedAt: now.toISOString() },
+      } });
+    });
+  }
+}
+
+export interface CourierPing {
+  courierId: string; lat: number; lng: number; heading?: number | null; mock?: boolean | undefined; now?: Date;
+  /** How long ago the phone measured the point; an older app does not say. */
+  ageMs?: number | undefined;
+  /** The phone's location is switched on and allowed. */
+  gpsOn?: boolean | undefined;
+}
+
+export async function updateCourierLocation(input: CourierPing) {
   const now = input.now ?? new Date();
   const pt = pointOrThrow(input.lat, input.lng);
+  let at = fixTime({ now, ageMs: input.ageMs });
+  if (!at && input.gpsOn === true) {
+    const carrying = await db.courierDelivery.count({ where: { courierId: input.courierId, status: { in: ACTIVE_DELIVERY_STATUSES } } }) > 0;
+    at = fixTime({ now, ageMs: input.ageMs, gpsOn: true, carrying });
+  }
+  if (!at) {
+    // An old point says nothing about now: it is not written, so the courier goes silent like any other without GPS.
+    const c = await db.courier.findUniqueOrThrow({ where: { id: input.courierId }, select: { isActive: true, isOnline: true, lastLocationAt: true } });
+    const live = getLiveLocation(input.courierId, now.getTime());
+    const last = live && (!c.lastLocationAt || Date.parse(live.updatedAt) > c.lastLocationAt.getTime()) ? new Date(live.updatedAt) : c.lastLocationAt;
+    return { online: c.isOnline, effectiveOnline: isCourierOnline({ ...c, lastLocationAt: last }, now), lastLocationAt: iso(last) };
+  }
   if (input.mock === true) await noteMockLocation({ courierId: input.courierId, now });
-  const { shouldFlushDb } = recordLiveLocation(input.courierId, { lat: pt[0], lng: pt[1], heading: input.heading ?? null }, now.getTime(), false);
+  const { shouldFlushDb } = recordLiveLocation(input.courierId, { lat: pt[0], lng: pt[1], heading: input.heading ?? null }, at.getTime(), false);
+  if (shouldFlushDb && input.mock !== true) await confirmArrival(input.courierId, pt, now);
   const updated = shouldFlushDb
     ? await db.courier.update({
         where: { id: input.courierId },
-        data: { lastLat: pt[0], lastLng: pt[1], lastLocationAt: now },
+        data: { lastLat: pt[0], lastLng: pt[1], lastLocationAt: at },
         select: { isActive: true, isOnline: true, lastLocationAt: true },
       })
     : await db.courier.findUniqueOrThrow({
         where: { id: input.courierId },
         select: { isActive: true, isOnline: true },
-      }).then(c => ({ ...c, lastLocationAt: now }));
+      }).then(c => ({ ...c, lastLocationAt: at }));
   return {
     online: updated.isOnline,
     effectiveOnline: isCourierOnline(updated, now),
@@ -332,7 +401,7 @@ export async function getCourierState(courierId: string, now = new Date()) {
   };
 }
 
-export async function acceptCourierOffer(input: { courierId: string; offerId: string; lat?: number | null; lng?: number | null; now?: Date }) {
+export async function acceptCourierOffer(input: { courierId: string; offerId: string; lat?: number | null; lng?: number | null; ageMs?: number | undefined; now?: Date }) {
   const now = input.now ?? new Date();
   const pt = validPointOrNull(input.lat, input.lng);
   const settings = await loadCourierSettings();
@@ -392,7 +461,7 @@ export async function acceptCourierOffer(input: { courierId: string; offerId: st
       },
     });
     if (pt) {
-      await tx.courier.update({ where: { id: input.courierId }, data: { lastLat: pt[0], lastLng: pt[1], lastLocationAt: now } });
+      await tx.courier.update({ where: { id: input.courierId }, data: placeData(pt, now, input.ageMs) });
     }
     await tx.orderEvent.create({
       data: {
@@ -444,7 +513,7 @@ export async function declineCourierOffer(input: { courierId: string; offerId: s
   });
 }
 
-export async function markCourierPickedUp(input: { courierId: string; deliveryId: string; lat?: number | null; lng?: number | null; now?: Date }) {
+export async function markCourierPickedUp(input: { courierId: string; deliveryId: string; lat?: number | null; lng?: number | null; ageMs?: number | undefined; now?: Date }) {
   const now = input.now ?? new Date();
   const pt = validPointOrNull(input.lat, input.lng);
   return db.$transaction(async tx => {
@@ -467,7 +536,7 @@ export async function markCourierPickedUp(input: { courierId: string; deliveryId
       data: { status: 'PICKED_UP', pickedUpAt: now, ...(pt ? { pickedUpLat: pt[0], pickedUpLng: pt[1] } : {}) },
     });
     if (pt) {
-      await tx.courier.update({ where: { id: input.courierId }, data: { lastLat: pt[0], lastLng: pt[1], lastLocationAt: now } });
+      await tx.courier.update({ where: { id: input.courierId }, data: placeData(pt, now, input.ageMs) });
     }
     await tx.orderEvent.create({
       data: {
@@ -484,7 +553,7 @@ export async function markCourierPickedUp(input: { courierId: string; deliveryId
   });
 }
 
-export async function markCourierArrived(input: { courierId: string; deliveryId: string; lat: number; lng: number; now?: Date }) {
+export async function markCourierArrived(input: { courierId: string; deliveryId: string; lat: number; lng: number; ageMs?: number | undefined; now?: Date }) {
   const now = input.now ?? new Date();
   const pt = pointOrThrow(input.lat, input.lng);
   return db.$transaction(async tx => {
@@ -493,7 +562,7 @@ export async function markCourierArrived(input: { courierId: string; deliveryId:
     await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${candidate.orderId} FOR UPDATE`;
     const delivery = await tx.courierDelivery.findUniqueOrThrow({
       where: { id: input.deliveryId },
-      include: { order: { select: { id: true, status: true } } },
+      include: { order: { select: { id: true, status: true, deliveryLat: true, deliveryLng: true } } },
     });
     if (delivery.courierId !== input.courierId) throw new Error('KURYER_RUXSAT_YOQ');
     if (delivery.status === 'ASSIGNED') throw new Error('AVVAL_TAOMNI_OLING');
@@ -504,15 +573,17 @@ export async function markCourierArrived(input: { courierId: string; deliveryId:
       return {
         changed: false,
         arrivedAt: delivery.arrivedAt.toISOString(),
-        noShowAvailableAt: new Date(delivery.arrivedAt.getTime() + NO_SHOW_WAIT_SECONDS * 1000).toISOString(),
+        noShowAvailableAt: arrivedFar(arrivedPointOf(delivery), customerPointOf(delivery.order)) ? null : new Date(delivery.arrivedAt.getTime() + NO_SHOW_WAIT_SECONDS * 1000).toISOString(),
       };
     }
 
+    // Not refused: the customer may have called him to another place by phone. But the waiting starts only near the marked point.
+    const far = arrivedFar(pt, customerPointOf(delivery.order));
     await tx.courierDelivery.update({
       where: { id: delivery.id },
       data: { arrivedAt: now, arrivedLat: pt[0], arrivedLng: pt[1] },
     });
-    await tx.courier.update({ where: { id: input.courierId }, data: { lastLat: pt[0], lastLng: pt[1], lastLocationAt: now } });
+    await tx.courier.update({ where: { id: input.courierId }, data: placeData(pt, now, input.ageMs) });
     await tx.orderEvent.create({
       data: {
         orderId: delivery.orderId,
@@ -521,13 +592,13 @@ export async function markCourierArrived(input: { courierId: string; deliveryId:
         action: 'COURIER_ARRIVED',
         fromStatus: delivery.order.status,
         toStatus: delivery.order.status,
-        details: { deliveryId: delivery.id, arrivedAt: now.toISOString() },
+        details: { deliveryId: delivery.id, arrivedAt: now.toISOString(), ...(far ? { far: true } : {}) },
       },
     });
     return {
       changed: true,
       arrivedAt: now.toISOString(),
-      noShowAvailableAt: new Date(now.getTime() + NO_SHOW_WAIT_SECONDS * 1000).toISOString(),
+      noShowAvailableAt: far ? null : new Date(now.getTime() + NO_SHOW_WAIT_SECONDS * 1000).toISOString(),
     };
   });
 }
@@ -547,6 +618,7 @@ export async function completeCourierDelivery(input: {
   lng: number;
   /** K8: the phone says this fix comes from a mock (fake) location app. */
   mock?: boolean;
+  ageMs?: number | undefined;
   now?: Date;
 }): Promise<CourierDeliveryCompleteResult> {
   const now = input.now ?? new Date();
@@ -581,6 +653,7 @@ export async function completeCourierDelivery(input: {
         courierName: delivery.courier?.name ?? '',
         farAway: false,
         mockSeen: false,
+        staleFix: false,
       };
     }
     if (delivery.status === 'ASSIGNED') throw new Error('AVVAL_TAOMNI_OLING');
@@ -590,12 +663,13 @@ export async function completeCourierDelivery(input: {
     if (order.status !== 'READY') throw new Error('BUYURTMA_HALI_TAYYOR_EMAS');
     if (!isPaymentCleared(order.payment?.status)) throw new Error('TOLOV_TASDIQLANMAGAN');
 
-    const customerPoint: LatLng | null =
-      order.deliveryLat !== null && order.deliveryLng !== null && !isUnmarked(order.deliveryLat, order.deliveryLng) ? [order.deliveryLat, order.deliveryLng] : null;
+    const customerPoint = customerPointOf(order);
     const gps = deliveryGpsAssessment(pt, customerPoint);
     // K8: a delivery during which a mock location was seen is always suspicious, even right at the door.
     const mockSeen = delivery.mockDetected || input.mock === true;
-    const assessment = { ...gps, suspicious: gps.suspicious || mockSeen };
+    // The food is handed over, so he is not stopped (a yard or a stairwell has no GPS), but the administrator sees it.
+    const staleFix = isStaleFix(input.ageMs);
+    const assessment = { ...gps, suspicious: gps.suspicious || mockSeen || staleFix };
 
     const moved = await tx.courierDelivery.updateMany({
       where: { id: delivery.id, status: 'PICKED_UP' },
@@ -614,7 +688,7 @@ export async function completeCourierDelivery(input: {
     });
     if (moved.count !== 1 || done.count !== 1) throw new Error('YETKAZISH_ESKIRGAN');
 
-    await tx.courier.update({ where: { id: input.courierId }, data: { lastLat: pt[0], lastLng: pt[1], lastLocationAt: now } });
+    await tx.courier.update({ where: { id: input.courierId }, data: placeData(pt, now, input.ageMs) });
     await tx.orderEvent.create({
       data: {
         orderId: order.id,
@@ -628,6 +702,7 @@ export async function completeCourierDelivery(input: {
           distanceM: assessment.distanceM,
           suspicious: assessment.suspicious,
           confirmedAt: now.toISOString(),
+          ...(staleFix ? { fixAgeSec: Math.round(input.ageMs! / 1000) } : {}),
           mock: order.paymentIsTest,
         },
       },
@@ -655,26 +730,30 @@ export async function completeCourierDelivery(input: {
       courierName: delivery.courier?.name ?? '',
       farAway: gps.suspicious,
       mockSeen,
+      staleFix,
     };
   });
 
-  if (txResult.changed) recordLiveLocation(input.courierId, { lat: pt[0], lng: pt[1] }, now.getTime(), true);
+  if (txResult.changed) recordPlace(input.courierId, pt, now, input.ageMs);
   if (txResult.changed && txResult.suspicious) {
     const reasons = [
       ...(txResult.farAway ? [`mijoz nuqtasidan ${txResult.distanceM} m uzoqda`] : []),
       ...(txResult.mockSeen ? ['yetkazish paytida telefonda soxta GPS ishlagan'] : []),
+      ...(txResult.staleFix ? [`GPS nuqtasi ${Math.round(input.ageMs! / 60_000)} daqiqa eski`] : []),
     ].join(', ');
     await notifyAdmins(
       `⚠️ Shubhali yetkazish #${escapeHtml(txResult.orderCode)}: kuryer ${escapeHtml(txResult.courierName)} „Yetkazildi“ni bosdi (${reasons}).`,
     ).catch(() => undefined);
   }
-  const { courierName: _courierName, farAway: _farAway, mockSeen: _mockSeen, ...out } = txResult;
+  const { courierName: _courierName, farAway: _farAway, mockSeen: _mockSeen, staleFix: _staleFix, ...out } = txResult;
   return out;
 }
 
-export async function reportCourierNoShow(input: { courierId: string; deliveryId: string; lat: number; lng: number; now?: Date }) {
+export async function reportCourierNoShow(input: { courierId: string; deliveryId: string; lat: number; lng: number; ageMs?: number | undefined; now?: Date }) {
   const now = input.now ?? new Date();
   const pt = pointOrThrow(input.lat, input.lng);
+  // The customer gets a strike and the courier his money for this: where he stands must be known now.
+  if (isStaleFix(input.ageMs)) throw new Error('NUQTA_ESKIRGAN');
 
   const txResult = await db.$transaction(async tx => {
     const candidate = await tx.courierDelivery.findUnique({ where: { id: input.deliveryId }, select: { orderId: true } });
@@ -704,11 +783,11 @@ export async function reportCourierNoShow(input: { courierId: string; deliveryId
     if (CANCELLED_ORDER_STATUSES.includes(order.status)) throw new Error('BUYURTMA_BEKOR_QILINGAN');
     if (order.refundRequests.some(r => OPEN_REFUND.includes(r.status))) throw new Error('QAYTARISH_JARAYONIDA');
 
-    const customerPoint: LatLng | null =
-      order.deliveryLat !== null && order.deliveryLng !== null && !isUnmarked(order.deliveryLat, order.deliveryLng) ? [order.deliveryLat, order.deliveryLng] : null;
-    const check = noShowEligibility({ arrivedAt: delivery.arrivedAt, now, courierPoint: pt, customerPoint });
+    const customerPoint = customerPointOf(order);
+    const check = noShowEligibility({ arrivedAt: delivery.arrivedAt, arrivedPoint: arrivedPointOf(delivery), now, courierPoint: pt, customerPoint });
     if (!check.ok) {
       if (check.reason === 'NOT_ARRIVED') throw new Error('AVVAL_YETIB_BORING');
+      if (check.reason === 'ARRIVED_FAR') return null;
       if (check.reason === 'WAIT_NOT_OVER') throw Object.assign(new Error('KUTISH_VAQTI_TUGAMADI'), { remainingSeconds: check.remainingSeconds });
       throw Object.assign(new Error('MANZILDAN_UZOQ'), { distanceM: check.distanceM });
     }
@@ -723,7 +802,7 @@ export async function reportCourierNoShow(input: { courierId: string; deliveryId
         noShowDistanceM: check.distanceM,
       },
     });
-    await tx.courier.update({ where: { id: input.courierId }, data: { lastLat: pt[0], lastLng: pt[1], lastLocationAt: now } });
+    await tx.courier.update({ where: { id: input.courierId }, data: placeData(pt, now, input.ageMs) });
     await tx.order.update({ where: { id: order.id }, data: { status: 'FAILED' } });
     await tx.orderEvent.create({
       data: {
@@ -768,8 +847,12 @@ export async function reportCourierNoShow(input: { courierId: string; deliveryId
     };
   });
 
+  if (!txResult) {
+    await confirmArrival(input.courierId, pt, now);
+    throw Object.assign(new Error('KUTISH_VAQTI_TUGAMADI'), { remainingSeconds: NO_SHOW_WAIT_SECONDS });
+  }
   if (txResult.changed) {
-    recordLiveLocation(input.courierId, { lat: pt[0], lng: pt[1] }, now.getTime(), true);
+    recordPlace(input.courierId, pt, now, input.ageMs);
     const returnNote = txResult.cashOrder ? ' Naqd buyurtma: taom restoranga qaytariladi.' : '';
     const strikeNote = txResult.strikes !== null ? ` Mijoz ogohlantirishlari: ${txResult.strikes}.` : '';
     await notifyAdmins(
